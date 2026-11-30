@@ -41,33 +41,43 @@ Private Declare PtrSafe Function ApiSetFocus Lib "user32" Alias "SetFocus" (ByVa
 ' ============================================================================
 
 Private Const SCRIPT_ID As String = "macro-panel"
-Private Const SCRIPT_VERSION As String = "2026-11-17a"
-Private Const SCRIPT_CHANGELOG As String = "New question box with tick boxes (UiTicks), first used by GSD_OKU; Its macro-window row is declared in this module ('@TOOL line), so a changed or new tool needs no PANEL release; New tool Kenar ayak modeli (MIDAS_KENARAYAK); New tool Temel tipine gore sayfalar (abutment workbooks, module KENAR_AYAK); Tools also start in workbooks whose file name has an apostrophe (8'6_...); Modal analiz sonuclari: one module (MIDAS_SEKIL merged into MIDAS_MOD); Versions: the picked tool shows its macro module and version (as installed in this workbook) beside its name, and the start line of a run in the log names them; Sonuclar: the log also follows after a question (the window takes the activation back during a run); Sonuclar: the log follows the run and can be scrolled during and after it; RTI sonuclari: no LM71 scale field (the rail stress pictures are pasted by hand); Modal analiz sonuclari: read and mode pictures in one tool (Mod sekilleri row removed)"
-Private Const FORM_VERSION As String = "2026-11-06d"
+Private Const SCRIPT_VERSION As String = "2026-11-30b"
+Private Const SCRIPT_CHANGELOG As String = "Window laid out like the Theme A picture: white header with a version pill, compact tool list that scrolls, labels above the fields in a PARAMETRELER box, step text and percent under the bar, SONUCLAR box; the first window after an UPDATE builds (the form is cleared and reused, not removed and added again); New question box with tick boxes (UiTicks), first used by GSD_OKU; Its macro-window row is declared in this module ('@TOOL line), so a changed or new tool needs no PANEL release; New tool Kenar ayak modeli (MIDAS_KENARAYAK); New tool Temel tipine gore sayfalar (abutment workbooks, module KENAR_AYAK); Tools also start in workbooks whose file name has an apostrophe (8'6_...); Modal analiz sonuclari: one module (MIDAS_SEKIL merged into MIDAS_MOD); Versions: the picked tool shows its macro module and version (as installed in this workbook) beside its name, and the start line of a run in the log names them"
+Private Const FORM_VERSION As String = "2026-11-30b"
+Private Const ASK_VERSION As String = "2026-11-06d"
 Private Const F_PANEL As String = "frmPanel"
 Private Const F_ASK As String = "frmAsk"
-Private Const C_DARK As Long = 5059095      ' RGB(23, 50, 77)
-Private Const C_ACC As Long = 10248727      ' RGB(23, 98, 156)
-Private Const C_BACK As Long = 16512763
-Private Const C_LINE As Long = 14472137
+Private Const C_DARK As Long = 5059095       ' RGB(23, 50, 77)
+Private Const C_ACC As Long = 10841885       ' RGB(29, 111, 165)
+Private Const C_ACCDARK As Long = 8473615    ' RGB(15, 76, 129)
+Private Const C_HEADBG As Long = 16381684    ' RGB(244, 246, 249)
+Private Const C_SIDEBG As Long = 16579320    ' RGB(248, 250, 252)
+Private Const C_CARDBG As Long = 16645114    ' RGB(250, 251, 253)
+Private Const C_HOVER As Long = 16446702     ' RGB(238, 244, 250)
+Private Const C_SELBG As Long = 16577256     ' RGB(232, 242, 252)
+Private Const C_BARBG As Long = 15920358     ' RGB(230, 236, 242)
+Private Const C_BACK As Long = 16777215      ' RGB(255, 255, 255)
+Private Const C_LINE As Long = 15393500      ' RGB(220, 226, 234)
 Private Const C_WHITE As Long = 16777215
 Private Const C_RED As Long = 2039992
 Private Const C_AMBER As Long = 23464
-Private Const BASE_W As Double = 900
+Private Const BASE_W As Double = 920
 Private Const BASE_H As Double = 600
-Private Const LIST_W As Double = 232
-Private Const RX As Double = 262
-Private Const ROWS_MAX As Long = 24
-Private Const ROW_H As Double = 22
-Private Const FONT_BASE As Double = 12
-Private Const FIELD_TOP As Double = 124
+Private Const HEAD_H As Double = 50
+Private Const LIST_W As Double = 212
+Private Const RX As Double = 234
+Private Const ROWS_MAX As Long = 40
+Private Const ROW_H As Double = 21
+Private Const GRP_H As Double = 24
+Private Const FONT_BASE As Double = 10
+Private Const C_PILL As Long = 15788258      ' RGB(226, 232, 240)
 Private Const C_GREEN As Long = 5081622      ' RGB(22, 138, 77)
-Private Const C_TEXT As Long = 3353901      ' RGB(45, 45, 51)
-Private Const C_MUTED As Long = 9866370      ' RGB(130, 140, 150)
-Private Const C_STRIPE As Long = 16513269      ' RGB(245, 248, 251)
-Private Const C_AMBERBG As Long = 14808574      ' RGB(254, 245, 225)
-Private Const C_REDBG As Long = 15395325      ' RGB(253, 233, 234)
-Private Const C_BLUEBG As Long = 16445668      ' RGB(228, 240, 250)
+Private Const C_TEXT As Long = 3945517       ' RGB(45, 52, 60)
+Private Const C_MUTED As Long = 9470067      ' RGB(115, 128, 144)
+Private Const C_STRIPE As Long = 16513269    ' RGB(245, 248, 251)
+Private Const C_AMBERBG As Long = 14808574   ' RGB(254, 245, 225)
+Private Const C_REDBG As Long = 15395325     ' RGB(253, 233, 234)
+Private Const C_BLUEBG As Long = 16445668    ' RGB(228, 240, 250)
 Private Const ASK_W As Double = 660
 Private Const ASK_HEAD As Double = 62
 Private Const ASK_KEY As Double = 138
@@ -79,11 +89,11 @@ Private Const L_WARN As Long = 2
 Private Const L_BAD As Long = 3
 Private Const L_HEAD As Long = 4
 Private Const L_PICK As Long = 5
-Private Const FIELD_ROW As Double = 29
-Private Const LOG_TOP As Double = 276
+Private Const FIELD_ROW As Double = 44
 
 Private pForm As Object
-Private toolList As Variant, rowTool() As Long, curTool As Long, curRow As Long
+Private listW As Double, rxNow As Double
+Private toolList As Variant, rowTool() As Long, curTool As Long, curRow As Long, hovRow As Long
 Private inLayout As Boolean, closed As Boolean, barPct As Double, zoomNow As Double, logW As Double
 Private fKey() As String, fTyp() As String, fCnt As Long
 Private vals As Object
@@ -273,16 +283,18 @@ Public Sub PANEL_AC()
     EnsureForms
     Set pForm = VBA.UserForms.Add(F_PANEL)
     pForm.Caption = U("Makrolar")
-    pForm.Controls("lblTitle").Caption = U("K\u00F6pr\u00FC makrolar\u0131")
+    pForm.Controls("lblTitle").Caption = U("K\u00F6pr\u00FC Makrolar\u0131")
     pForm.Controls("lblSub").Caption = U("Bir ara\u00E7 se\u00E7in, alanlar\u0131 doldurun, \u00C7al\u0131\u015Ft\u0131r'a bas\u0131n")
-    pForm.Controls("lblVer").Caption = SCRIPT_VERSION
-    pForm.Controls("cmdRun").Caption = U("\u00C7al\u0131\u015Ft\u0131r")
+    pForm.Controls("lblVer").Caption = "v" & SCRIPT_VERSION
+    pForm.Controls("cmdRun").Caption = ChrW(&H25B6) & "  " & U("\u00C7al\u0131\u015Ft\u0131r")
     pForm.Controls("cmdCopy").Caption = U("Kopyala")
     pForm.Controls("cmdSave").Caption = U("Kaydet")
     pForm.Controls("cmdClear").Caption = U("Temizle")
     pForm.Controls("cmdClose").Caption = U("Kapat")
-    pForm.Controls("lblLog").Caption = U("Sonu\u00E7lar")
-    AddModLabel
+    pForm.Controls("lblLogCap").Caption = " " & U("SONU\u00C7LAR") & " "
+    pForm.Controls("lblParamCap").Caption = " PARAMETRELER "
+    FitCaption pForm.Controls("lblLogCap")
+    FitCaption pForm.Controls("lblParamCap")
     FillTools
     Layout
     pForm.Show vbModeless
@@ -291,16 +303,6 @@ Public Sub PANEL_AC()
 Fail:
     MsgBox "The macro window could not open: " & Err.Description & vbCrLf & vbCrLf & _
            "File > Options > Trust Center > Macro Settings > Trust access to the VBA project object model.", vbExclamation, "PANEL"
-End Sub
-
-' module(s) and version(s) of the picked tool, grey, on the line of its name left of the Run button;
-' added at run time like the fields, so the form is not rebuilt (FORM_VERSION unchanged)
-Private Sub AddModLabel()
-    Dim x As Object
-    Set x = pForm.Controls.Add("Forms.Label.1", "lblMod", True)
-    x.BackStyle = 0: x.ForeColor = C_MUTED: x.TextAlign = 3: x.WordWrap = False
-    x.Font.Name = "Segoe UI": x.Font.Size = 10
-    x.Left = RX: x.top = 67: x.Width = BASE_W - RX - 134: x.Height = 18
 End Sub
 
 Public Sub PANEL_KUR()
@@ -447,6 +449,19 @@ Public Function PANEL_ASKRUNTEST() As String
     PANEL_ASKRUNTEST = "answer " & a & IIf(GetActiveWindow() = pHwnd, ", macro window active", ", another window active") & ", activation taken back " & reActs & " times" & vbLf & LogState()
 End Function
 
+' test: font of every shown list row (name size bold weight), and the list width
+Public Function PANEL_ROWFONTS() As String
+    Dim i As Long, s As String
+    PANEL_AC
+    s = "listW " & listW & vbLf
+    For i = 0 To ROWS_MAX - 1
+        With pForm.Controls("r" & i)
+            If .Visible Then s = s & i & " " & .Font.Name & " " & .Font.Size & " bold=" & .Font.Bold & " w=" & .Font.Weight & " [" & .Caption & "]" & vbLf
+        End With
+    Next i
+    PANEL_ROWFONTS = s
+End Function
+
 ' test: state of the window
 Public Function PANEL_STATE() As String
     If PanelOpen() Then
@@ -484,94 +499,213 @@ Public Sub EvResize()
     Layout
 End Sub
 
-' zoom from the window size; the room left over on one axis goes to the right side and the log
+' native 1:1 layout (Zoom 100, crisp text), placed top to bottom so nothing overlaps; the log takes the rest
 Private Sub Layout()
-    Dim z As Double, w As Double, h As Double, rw As Double, c As Variant, realW As Double, realH As Double
+    Dim w As Double, h As Double, rw As Double, c As Variant
+    Dim y As Double, descH As Double, boxH As Double, logTop As Double, logHt As Double
     inLayout = True
     On Error GoTo Done
-    ' InsideWidth / InsideHeight are in zoomed units, so real size = inside x current zoom
-    realW = pForm.InsideWidth * pForm.Zoom / 100
-    realH = pForm.InsideHeight * pForm.Zoom / 100
-    z = realW / BASE_W
-    If realH / BASE_H < z Then z = realH / BASE_H
-    If z < 0.7 Then z = 0.7
-    If z > 2.5 Then z = 2.5
-    pForm.Zoom = CLng(z * 100)
-    zoomNow = CLng(z * 100) / 100
-    w = realW / zoomNow
-    h = realH / zoomNow
+    pForm.Zoom = 100
+    zoomNow = 1
+    w = pForm.InsideWidth
+    h = pForm.InsideHeight
+    If w < 640 Then w = 640
+    If h < 400 Then h = 400
     logW = w
-    rw = w - RX - 14
+    If listW <= 0 Then listW = LIST_W
+    rxNow = listW + 22
+    rw = w - rxNow - 18
+
+    ' header: white band, hairline, version pill at the right
     pForm.Controls("lblHeadBack").Width = w
-    pForm.Controls("lblVer").Left = w - 134
-    pForm.Controls("lblListBack").Height = h - 64 - 14
-    pForm.Controls("lblName").Width = rw - 122
-    pForm.Controls("lblDesc").Width = rw - 122
-    pForm.Controls("cmdRun").Left = w - 14 - 110
-    pForm.Controls("lblBarBack").Width = rw
-    pForm.Controls("lblBar").Width = rw * barPct / 100 + 0.1
-    pForm.Controls("lblStep").Width = rw
-    pForm.Controls("txtLog").Width = rw
-    pForm.Controls("txtLog").Height = h - LOG_TOP - 48
-    For Each c In Array("cmdCopy", "cmdSave", "cmdClear", "cmdClose")
-        pForm.Controls(CStr(c)).top = h - 40
+    pForm.Controls("lblHeadLine").Width = w
+    pForm.Controls("lblVerBack").Left = w - 18 - 104
+    pForm.Controls("lblVer").Left = w - 18 - 104
+
+    ' tool list: a frame that scrolls when the rows do not fit
+    pForm.Controls("fraList").Width = listW
+    pForm.Controls("fraList").Height = h - HEAD_H - 1
+    pForm.Controls("lblSideLine").Left = listW
+    pForm.Controls("lblSideLine").Height = h - HEAD_H - 1
+    For Each c In Array("lblName", "lblMod", "lblDesc", "lblParamBox", "lblBarBack", "lblBar", "lblStep", "lblLogBox", "cmdCopy")
+        pForm.Controls(CStr(c)).Left = rxNow
     Next c
-    pForm.Controls("cmdClose").Left = w - 14 - 90
-    PlaceFields
-    pForm.Controls("lblMod").Width = w - 14 - 110 - 10 - RX
+    pForm.Controls("lblParamCap").Left = rxNow + 10
+    pForm.Controls("lblLogCap").Left = rxNow + 10
+    pForm.Controls("txtLog").Left = rxNow + 7
+    pForm.Controls("cmdSave").Left = rxNow + 80
+    pForm.Controls("cmdClear").Left = rxNow + 160
+
+    ' title, modules line, description; Run button right of the title
+    pForm.Controls("cmdRun").Left = w - 18 - 112
+    pForm.Controls("lblName").Width = rw - 124
+    pForm.Controls("lblMod").Width = rw - 124
+    pForm.Controls("lblDesc").Width = rw
+    descH = FitLabel(pForm.Controls("lblDesc"), rw)
+    y = pForm.Controls("lblDesc").top + descH + 12
+
+    ' PARAMETRELER box
+    boxH = PlaceFields(y, rw)
+    If boxH > 0 Then y = y + boxH + 14
+
+    ' progress: bar, step text at the left, percent at the right
+    With pForm.Controls("lblBarBack"): .top = y: .Width = rw: End With
+    With pForm.Controls("lblBar"): .top = y: .Width = rw * barPct / 100 + 0.1: End With
+    With pForm.Controls("lblStep"): .top = y + 10: .Width = rw - 64: End With
+    With pForm.Controls("lblPct"): .top = y + 10: .Left = rxNow + rw - 60: End With
+    y = y + 34
+
+    ' SONUCLAR box down to the footer, the log inside it
+    logTop = y
+    logHt = h - 44 - logTop
+    If logHt < 60 Then logHt = 60
+    With pForm.Controls("lblLogBox"): .top = logTop + 6: .Width = rw: .Height = logHt - 6: End With
+    pForm.Controls("lblLogCap").top = logTop
+    With pForm.Controls("txtLog"): .top = logTop + 16: .Width = rw - 14: .Height = logHt - 21: End With
+
+    ' footer buttons
+    For Each c In Array("cmdCopy", "cmdSave", "cmdClear", "cmdClose")
+        pForm.Controls(CStr(c)).top = h - 34
+    Next c
+    pForm.Controls("cmdClose").Left = w - 18 - 76
 Done:
     inLayout = False
 End Sub
 
-Private Sub PlaceFields()
-    Dim i As Long, half As Double, l As Double, t As Double
-    half = (logW - RX - 14) / 2
-    For i = 0 To fCnt - 1
-        l = RX + (i Mod 2) * half
-        t = FIELD_TOP + (i \ 2) * FIELD_ROW
-        With pForm.Controls("q_" & fKey(i))
-            .Left = l: .top = t + 3: .Width = half - 136: .Height = 20
-        End With
-        With pForm.Controls("p_" & fKey(i))
-            .Left = l + half - 132: .top = t: .Width = 122: .Height = 25
-        End With
-    Next i
+' a caption that sits on a box border: as wide as its text
+Private Sub FitCaption(x As Object)
+    On Error Resume Next
+    x.AutoSize = True
+    x.AutoSize = False
 End Sub
 
+' fields of the tool in the PARAMETRELER box: label above its box, two columns when there is room;
+' returns the height of the box (0 = no fields, box hidden)
+Private Function PlaceFields(ByVal topY As Double, ByVal rw As Double) As Double
+    Dim i As Long, cols As Long, pad As Double, gap As Double, colW As Double
+    Dim l As Double, t As Double, rows As Long, boxH As Double
+    pForm.Controls("lblParamBox").Visible = (fCnt > 0)
+    pForm.Controls("lblParamCap").Visible = (fCnt > 0)
+    If fCnt = 0 Then Exit Function
+    pad = 12: gap = 18
+    cols = IIf(rw - 2 * pad >= 400, 2, 1)
+    colW = (rw - 2 * pad - gap * (cols - 1)) / cols
+    rows = (fCnt + cols - 1) \ cols
+    boxH = 16 + rows * FIELD_ROW + 4
+    With pForm.Controls("lblParamBox"): .top = topY + 6: .Width = rw: .Height = boxH - 6: End With
+    pForm.Controls("lblParamCap").top = topY
+    For i = 0 To fCnt - 1
+        l = rxNow + pad + (i Mod cols) * (colW + gap)
+        t = topY + 18 + (i \ cols) * FIELD_ROW
+        With pForm.Controls("q_" & fKey(i))
+            .Left = l: .top = t: .Width = colW: .Height = 15
+        End With
+        With pForm.Controls("p_" & fKey(i))
+            .Left = l: .top = t + 16: .Width = colW: .Height = 22
+        End With
+    Next i
+    PlaceFields = boxH
+End Function
+
 Private Sub FillTools()
-    Dim i As Long, p As Variant, g As String, n As Long
+    Dim i As Long, p As Variant, g As String, n As Long, y As Double
     toolList = Present(Tools())
     ReDim rowTool(0 To ROWS_MAX - 1)
+    listW = ListWidth()
+    y = 2
     For i = LBound(toolList) To UBound(toolList)
         p = Split(toolList(i), "|")
         If p(0) <> g Then
             g = p(0)
-            RowText n, UpperTr(g), -1
+            RowText n, UpperTr(g), -1, y
+            y = y + GRP_H
             n = n + 1
         End If
-        RowText n, "   " & U(CStr(p(1))), i
+        RowText n, U(CStr(p(1))), i, y
+        y = y + ROW_H
         n = n + 1
     Next i
     For i = n To ROWS_MAX - 1
         rowTool(i) = -1
+        pForm.Controls("b" & i).Visible = False
         pForm.Controls("r" & i).Visible = False
     Next i
-    curRow = -1
+    With pForm.Controls("fraList")
+        .ScrollHeight = y + 8
+        .ScrollTop = 0
+    End With
+    curRow = -1: hovRow = -1
     EvRow 1
 End Sub
 
-Private Sub RowText(ByVal n As Long, ByVal txt As String, ByVal tool As Long)
+' width of the tool list: the longest tool name in bold, its indent, room for the scroll bar
+Private Function ListWidth() As Double
+    Dim i As Long, m As Double, x As Object
+    On Error GoTo Done
+    Set x = pForm.Controls("r0")
+    x.WordWrap = False
+    x.Font.Size = 10
+    x.Font.Bold = True
+    For i = LBound(toolList) To UBound(toolList)
+        x.Caption = U(CStr(Split(toolList(i), "|")(1)))
+        x.AutoSize = True
+        If x.Width > m Then m = x.Width
+        x.AutoSize = False
+    Next i
+Done:
+    x.Font.Bold = False
+    m = m + 18 + 14 + 10
+    If m < LIST_W Then m = LIST_W
+    If m > 340 Then m = 340
+    ListWidth = m
+End Function
+
+' one list row: background label b<n> (selection, hover) and text label r<n> on it; group rows are
+' small grey capitals with room above them
+Private Sub RowText(ByVal n As Long, ByVal txt As String, ByVal tool As Long, ByVal y As Double)
+    Dim hdr As Boolean
     If n >= ROWS_MAX Then Err.Raise 513, , "More list rows than ROWS_MAX"
     rowTool(n) = tool
+    hdr = (tool < 0)
+    With pForm.Controls("b" & n)
+        .Visible = True
+        .Left = 0: .top = y: .Width = listW: .Height = IIf(hdr, GRP_H, ROW_H)
+        .BackColor = C_SIDEBG
+    End With
     With pForm.Controls("r" & n)
+        .Visible = True
         .Caption = txt
-        .ForeColor = IIf(tool < 0, C_ACC, C_DARK)
+        .Left = IIf(hdr, 10, 18)
+        .Width = listW - .Left
+        .Font.Size = IIf(hdr, 8.5, 10)
+        .Font.Bold = False
+        .Font.Weight = 400
+        .ForeColor = IIf(hdr, C_MUTED, C_TEXT)
+        .Height = IIf(hdr, 13, 15)
+        .top = IIf(hdr, y + GRP_H - 15, y + (ROW_H - 15) / 2)
     End With
 End Sub
 
+' Turkish capitals: i -> I with dot, dotless i -> I
 Private Function UpperTr(ByVal s As String) As String
-    UpperTr = UCase$(Replace(U(s), ChrW(305), "I"))
+    s = U(s)
+    s = Replace(s, "i", ChrW(304), , , vbBinaryCompare)
+    s = Replace(s, ChrW(305), "I", , , vbBinaryCompare)
+    UpperTr = UCase$(s)
 End Function
+
+Public Sub EvHover(ByVal k As Long)
+    If pForm Is Nothing Or running Then Exit Sub
+    If k = hovRow Then Exit Sub
+    If hovRow >= 0 And hovRow <> curRow Then pForm.Controls("b" & hovRow).BackColor = C_SIDEBG
+    hovRow = -1
+    If k >= 0 And k < ROWS_MAX Then
+        If rowTool(k) >= 0 And k <> curRow Then
+            pForm.Controls("b" & k).BackColor = C_HOVER
+            hovRow = k
+        End If
+    End If
+End Sub
 
 Public Sub EvRow(ByVal k As Long)
     Dim p As Variant
@@ -579,15 +713,19 @@ Public Sub EvRow(ByVal k As Long)
     If k < 0 Or k >= ROWS_MAX Then Exit Sub
     If rowTool(k) < 0 Then Exit Sub
     If curRow >= 0 Then
+        pForm.Controls("b" & curRow).BackColor = C_SIDEBG
         With pForm.Controls("r" & curRow)
-            .BackColor = C_WHITE
-            .ForeColor = C_DARK
+            .ForeColor = C_TEXT
+            .Font.Bold = False
+            .Font.Weight = 400
         End With
     End If
     curRow = k
+    If hovRow = k Then hovRow = -1
+    pForm.Controls("b" & k).BackColor = C_SELBG
     With pForm.Controls("r" & k)
-        .BackColor = C_ACC
-        .ForeColor = C_WHITE
+        .ForeColor = C_ACCDARK
+        .Font.Bold = True
     End With
     curTool = rowTool(k)
     p = Split(toolList(curTool), "|")
@@ -602,7 +740,7 @@ Private Sub ShowVersions()
     pForm.Controls("lblMod").Caption = ToolVersions(CStr(toolList(curTool)))
 End Sub
 
-' input fields of the tool, two per row
+' input fields of the tool, in the PARAMETRELER box
 Private Sub DrawFields(ByVal spec As String)
     Dim i As Long, a As Variant, q As Variant, c As Object, o As Variant, keep As String
     For i = pForm.Controls.Count - 1 To 0 Step -1
@@ -616,11 +754,12 @@ Private Sub DrawFields(ByVal spec As String)
             q = Split(a(i), "~")
             fKey(i) = q(0): fTyp(i) = q(2): fCnt = fCnt + 1
             Set c = pForm.Controls.Add("Forms.Label.1", "q_" & q(0), True)
-            c.BackStyle = 0: c.Font.Name = "Segoe UI": c.Font.Size = FONT_BASE: c.Caption = U(CStr(q(1)))
+            c.BackStyle = 0: c.ForeColor = C_TEXT: c.WordWrap = False
+            c.Font.Name = "Segoe UI": c.Font.Size = 9.5: c.Caption = U(CStr(q(1)))
             If q(2) = "n" Then
                 Set c = pForm.Controls.Add("Forms.TextBox.1", "p_" & q(0), True)
                 c.Text = Remembered(CStr(q(0)), CStr(q(3)))
-                c.TextAlign = 3
+                c.TextAlign = 1
             Else
                 Set c = pForm.Controls.Add("Forms.ComboBox.1", "p_" & q(0), True)
                 c.style = 2
@@ -632,11 +771,11 @@ Private Sub DrawFields(ByVal spec As String)
                 keep = Remembered(CStr(q(0)), "0")
                 If c.ListCount > 0 Then c.ListIndex = IIf(Val(keep) < c.ListCount, Val(keep), 0)
             End If
-            c.Font.Name = "Segoe UI": c.Font.Size = FONT_BASE
+            c.Font.Name = "Segoe UI": c.Font.Size = FONT_BASE: c.ForeColor = C_TEXT: c.BackColor = C_WHITE
             c.SpecialEffect = 0: c.BorderStyle = 1: c.BorderColor = C_LINE
         Next i
     End If
-    If zoomNow > 0 Then PlaceFields
+    If zoomNow > 0 Then Layout
 End Sub
 
 Private Sub FillSpans(c As Object)
@@ -790,7 +929,7 @@ Private Sub SetBusy(ByVal busy As Boolean)
             runBack = .BackColor
             .Caption = "Durdur": .BackColor = C_RED
         Else
-            .Caption = U("\u00C7al\u0131\u015Ft\u0131r")
+            .Caption = ChrW(&H25B6) & "  " & U("\u00C7al\u0131\u015Ft\u0131r")
             If runBack <> 0 Then .BackColor = runBack
         End If
         .Enabled = True
@@ -999,7 +1138,8 @@ Private Sub SetBar(ByVal pct As Double, ByVal txt As String)
     If pct > 100 Then pct = 100
     barPct = pct
     pForm.Controls("lblBar").Width = pForm.Controls("lblBarBack").Width * pct / 100 + 0.1
-    pForm.Controls("lblStep").Caption = Format(pct, "0") & " %   " & txt
+    pForm.Controls("lblStep").Caption = txt
+    pForm.Controls("lblPct").Caption = Format(pct, "0") & "%"
     pForm.Repaint
     DoEvents
 End Sub
@@ -1475,11 +1615,8 @@ End Function
 
 ' ---- building the forms ----
 Private Sub EnsureForms()
-    If FormVersion(F_PANEL) = FORM_VERSION And FormVersion(F_ASK) = FORM_VERSION Then Exit Sub
-    DropForm F_PANEL
-    DropForm F_ASK
-    BuildAsk
-    BuildPanel
+    If FormVersion(F_ASK) <> ASK_VERSION Then BuildAsk
+    If FormVersion(F_PANEL) <> FORM_VERSION Then BuildPanel
 End Sub
 
 Private Function FormVersion(ByVal nm As String) As String
@@ -1489,13 +1626,6 @@ Private Function FormVersion(ByVal nm As String) As String
     If Not c Is Nothing Then FormVersion = mid$(c.CodeModule.lines(1, 1), 3)
 End Function
 
-Private Sub DropForm(ByVal nm As String)
-    Dim c As Object
-    On Error Resume Next
-    Set c = ThisWorkbook.VBProject.VBComponents(nm)
-    If Not c Is Nothing Then ThisWorkbook.VBProject.VBComponents.Remove c
-End Sub
-
 Private Function Ctl(d As Object, ByVal typ As String, ByVal nm As String, ByVal l As Double, ByVal t As Double, ByVal w As Double, ByVal h As Double) As Object
     Set Ctl = d.Controls.Add("Forms." & typ & ".1", nm, True)
     Ctl.Left = l: Ctl.top = t: Ctl.Width = w: Ctl.Height = h
@@ -1504,20 +1634,41 @@ Private Function Ctl(d As Object, ByVal typ As String, ByVal nm As String, ByVal
     Ctl.Font.Size = FONT_BASE
 End Function
 
-Private Function NewForm(ByVal nm As String, ByVal w As Double, ByVal h As Double) As Object
-    Dim c As Object
-    Set c = ThisWorkbook.VBProject.VBComponents.Add(3)
-    c.Name = nm
+' the form to build into. A form that is there is emptied (controls and code) and reused: removing a
+' form and adding one of the same name in one Excel session fails with error 75 at the name (measured
+' 2026-11-30), so the first window after an UPDATE that changes the form did not open.
+Private Function PrepForm(ByVal nm As String, ByVal w As Double, ByVal h As Double) As Object
+    Dim c As Object, d As Object, x As Object, n As Long, guard As Long
+    On Error Resume Next
+    Set c = ThisWorkbook.VBProject.VBComponents(nm)
+    On Error GoTo 0
+    If c Is Nothing Then
+        Set c = ThisWorkbook.VBProject.VBComponents.Add(3)
+        c.Name = nm
+    Else
+        Set d = c.Designer
+        Do While d.Controls.Count > 0
+            n = d.Controls.Count
+            Set x = d.Controls(0)
+            On Error Resume Next
+            d.Controls.Remove x.Name
+            If d.Controls.Count = n Then x.Parent.Controls.Remove x.Name
+            On Error GoTo 0
+            guard = guard + 1
+            If d.Controls.Count = n Or guard > 5000 Then Err.Raise 514, , "The form " & nm & " could not be emptied"
+        Loop
+        If c.CodeModule.CountOfLines > 0 Then c.CodeModule.DeleteLines 1, c.CodeModule.CountOfLines
+    End If
     c.Properties("Width") = w
     c.Properties("Height") = h
     c.Properties("BackColor") = C_BACK
     c.Properties("ShowModal") = False
-    Set NewForm = c
+    Set PrepForm = c
 End Function
 
 Private Sub BuildAsk()
     Dim c As Object, d As Object, x As Object, s As String
-    Set c = NewForm(F_ASK, ASK_W, 240)
+    Set c = PrepForm(F_ASK, ASK_W, 240)
     Set d = c.Designer
     Set x = Ctl(d, "Label", "lblBand", 0, 0, ASK_W, ASK_HEAD)
     x.BackColor = C_DARK: x.Caption = ""
@@ -1554,7 +1705,7 @@ Private Sub BuildAsk()
     Set x = Ctl(d, "CommandButton", "cmd1", 300, 160, ASK_BTN, 32): x.Font.Name = "Segoe UI Symbol": x.Font.Bold = True
     Set x = Ctl(d, "CommandButton", "cmd2", 410, 160, ASK_BTN, 32): x.Font.Name = "Segoe UI Symbol"
     Set x = Ctl(d, "CommandButton", "cmd3", 520, 160, ASK_BTN, 32): x.Font.Name = "Segoe UI Symbol"
-    s = "' " & FORM_VERSION & vbCrLf & _
+    s = "' " & ASK_VERSION & vbCrLf & _
         "Private Sub cmd1_Click(): PANEL.AskDone 1, txtIn.Text, lstPick.ListIndex + 1: Me.Hide: End Sub" & vbCrLf & _
         "Private Sub cmd2_Click(): PANEL.AskDone 2, """", 0: Me.Hide: End Sub" & vbCrLf & _
         "Private Sub cmd3_Click(): PANEL.AskDone 3, """", 0: Me.Hide: End Sub" & vbCrLf & _
@@ -1563,49 +1714,90 @@ Private Sub BuildAsk()
         "Private Sub UserForm_QueryClose(Cancel As Integer, CloseMode As Integer)" & vbCrLf & _
         "    If CloseMode = 0 Then Cancel = True: PANEL.AskDone 0, """", 0: Me.Hide" & vbCrLf & _
         "End Sub" & vbCrLf
-    c.CodeModule.DeleteLines 1, c.CodeModule.CountOfLines
+    If c.CodeModule.CountOfLines > 0 Then c.CodeModule.DeleteLines 1, c.CodeModule.CountOfLines
     c.CodeModule.AddFromString s
 End Sub
 
 Private Sub BuildPanel()
-    Dim c As Object, d As Object, x As Object, s As String, i As Long
-    Set c = NewForm(F_PANEL, BASE_W, BASE_H)
+    Dim c As Object, d As Object, x As Object, fr As Object, s As String, i As Long
+    Set c = PrepForm(F_PANEL, BASE_W, BASE_H)
     Set d = c.Designer
-    Set x = Ctl(d, "Label", "lblHeadBack", 0, 0, BASE_W, 52)
-    x.BackColor = C_DARK: x.Caption = ""
-    Set x = Ctl(d, "Label", "lblTitle", 16, 5, 500, 26)
-    x.BackStyle = 0: x.ForeColor = C_WHITE: x.Font.Bold = True: x.Font.Size = 16
-    Set x = Ctl(d, "Label", "lblSub", 16, 31, 600, 18)
-    x.BackStyle = 0: x.ForeColor = C_LINE: x.Font.Size = 10.5
-    Set x = Ctl(d, "Label", "lblVer", BASE_W - 134, 31, 120, 18)
-    x.BackStyle = 0: x.ForeColor = C_LINE: x.Font.Size = 10.5: x.TextAlign = 3
-    Set x = Ctl(d, "Label", "lblListBack", 14, 64, LIST_W, BASE_H - 78)
-    x.BackColor = C_WHITE: x.BorderStyle = 1: x.BorderColor = C_LINE: x.Caption = ""
-    For i = 0 To ROWS_MAX - 1
-        Set x = Ctl(d, "Label", "r" & i, 16, 68 + i * ROW_H, LIST_W - 4, ROW_H)
-        x.BackColor = C_WHITE: x.WordWrap = False: x.Caption = ""
-    Next i
-    Set x = Ctl(d, "Label", "lblName", RX, 60, 500, 26)
-    x.BackStyle = 0: x.Font.Size = 15: x.Font.Bold = True: x.ForeColor = C_DARK
-    Set x = Ctl(d, "Label", "lblDesc", RX, 86, 500, 36)
-    x.BackStyle = 0: x.WordWrap = True: x.Font.Size = 11
-    Set x = Ctl(d, "CommandButton", "cmdRun", BASE_W - 124, 62, 110, 38)
-    x.Font.Bold = True: x.Font.Size = 13: x.BackColor = C_ACC: x.ForeColor = C_WHITE
-    Set x = Ctl(d, "Label", "lblBarBack", RX, 216, 624, 9)
+    ' header: white band, hairline, title, subtitle, version pill
+    Set x = Ctl(d, "Label", "lblHeadBack", 0, 0, BASE_W, HEAD_H)
+    x.BackColor = C_BACK: x.Caption = ""
+    Set x = Ctl(d, "Label", "lblHeadLine", 0, HEAD_H, BASE_W, 1)
     x.BackColor = C_LINE: x.Caption = ""
-    Set x = Ctl(d, "Label", "lblBar", RX, 216, 0.1, 9)
+    Set x = Ctl(d, "Label", "lblTitle", 16, 6, 500, 24)
+    x.BackStyle = 0: x.ForeColor = C_DARK: x.Font.Bold = True: x.Font.Size = 15
+    Set x = Ctl(d, "Label", "lblSub", 16, 29, 600, 16)
+    x.BackStyle = 0: x.ForeColor = C_MUTED: x.Font.Size = 9.5
+    Set x = Ctl(d, "Label", "lblVerBack", BASE_W - 122, 15, 104, 20)
+    x.BackColor = C_PILL: x.Caption = ""
+    Set x = Ctl(d, "Label", "lblVer", BASE_W - 122, 18, 104, 15)
+    x.BackStyle = 0: x.ForeColor = C_TEXT: x.Font.Size = 9: x.TextAlign = 2
+
+    ' tool list: a frame that scrolls; per row a background label b<n> and a text label r<n> on it
+    Set fr = Ctl(d, "Frame", "fraList", 0, HEAD_H + 1, LIST_W, BASE_H - HEAD_H - 1)
+    fr.Caption = "": fr.BackColor = C_SIDEBG: fr.BorderStyle = 0: fr.SpecialEffect = 0
+    fr.ScrollBars = 2: fr.KeepScrollBarsVisible = 0
+    For i = 0 To ROWS_MAX - 1
+        Set x = Ctl(fr, "Label", "b" & i, 0, i * ROW_H, LIST_W, ROW_H)
+        x.BackColor = C_SIDEBG: x.Caption = ""
+    Next i
+    For i = 0 To ROWS_MAX - 1
+        Set x = Ctl(fr, "Label", "r" & i, 18, i * ROW_H + 3, LIST_W - 18, 15)
+        x.BackStyle = 0: x.ForeColor = C_TEXT: x.WordWrap = False: x.Caption = ""
+    Next i
+    Set x = Ctl(d, "Label", "lblSideLine", LIST_W, HEAD_H + 1, 1, BASE_H - HEAD_H - 1)
+    x.BackColor = C_LINE: x.Caption = ""
+
+    ' right side: title, modules line, description, Run button
+    Set x = Ctl(d, "Label", "lblName", RX, HEAD_H + 12, 500, 26)
+    x.BackStyle = 0: x.Font.Size = 16: x.Font.Bold = True: x.ForeColor = C_DARK: x.WordWrap = False
+    Set x = Ctl(d, "Label", "lblMod", RX, HEAD_H + 40, 500, 15)
+    x.BackStyle = 0: x.ForeColor = C_MUTED: x.WordWrap = False: x.Font.Size = 9.5
+    Set x = Ctl(d, "Label", "lblDesc", RX, HEAD_H + 62, 620, 30)
+    x.BackStyle = 0: x.WordWrap = True: x.ForeColor = C_TEXT
+    Set x = Ctl(d, "CommandButton", "cmdRun", BASE_W - 130, HEAD_H + 14, 112, 28)
+    x.Font.Name = "Segoe UI Symbol": x.Font.Bold = True: x.Font.Size = 10.5: x.BackColor = C_ACC: x.ForeColor = C_WHITE
+
+    ' PARAMETRELER: a box with its caption on the top border; the fields are added at run time, on top
+    Set x = Ctl(d, "Label", "lblParamBox", RX, 166, 620, 100)
+    x.BackColor = C_BACK: x.BorderStyle = 1: x.BorderColor = C_LINE: x.Caption = "": x.Visible = False
+    Set x = Ctl(d, "Label", "lblParamCap", RX + 10, 160, 90, 13)
+    x.BackColor = C_BACK: x.ForeColor = C_TEXT: x.Font.Size = 8.5: x.WordWrap = False: x.Caption = "": x.Visible = False
+
+    ' progress: bar, step text, percent
+    Set x = Ctl(d, "Label", "lblBarBack", RX, 280, 620, 6)
+    x.BackColor = C_BARBG: x.Caption = ""
+    Set x = Ctl(d, "Label", "lblBar", RX, 280, 0.1, 6)
     x.BackColor = C_ACC: x.Caption = ""
-    Set x = Ctl(d, "Label", "lblStep", RX, 228, 624, 20)
-    x.BackStyle = 0: x.Font.Size = 11
-    Set x = Ctl(d, "Label", "lblLog", RX, 252, 200, 20)
-    x.BackStyle = 0: x.Font.Bold = True
-    Set x = Ctl(d, "TextBox", "txtLog", RX, LOG_TOP, 624, 276)
-    x.MultiLine = True: x.WordWrap = True: x.Locked = True: x.ScrollBars = 2: x.BorderStyle = 1: x.BorderColor = C_LINE: x.SpecialEffect = 0: x.BackColor = C_WHITE
-    x.Font.Name = "Consolas": x.Font.Size = 11.5
-    Set x = Ctl(d, "CommandButton", "cmdCopy", RX, 560, 90, 30)
-    Set x = Ctl(d, "CommandButton", "cmdSave", RX + 96, 560, 90, 30)
-    Set x = Ctl(d, "CommandButton", "cmdClear", RX + 192, 560, 90, 30)
-    Set x = Ctl(d, "CommandButton", "cmdClose", BASE_W - 104, 560, 90, 30): x.Cancel = True
+    Set x = Ctl(d, "Label", "lblStep", RX, 290, 556, 16)
+    x.BackStyle = 0: x.Font.Size = 9.5: x.ForeColor = C_TEXT: x.WordWrap = False
+    Set x = Ctl(d, "Label", "lblPct", RX + 560, 290, 60, 16)
+    x.BackStyle = 0: x.Font.Size = 9.5: x.ForeColor = C_TEXT: x.TextAlign = 3: x.Caption = ""
+
+    ' SONUCLAR: a box with its caption on the top border, the log inside it without a border
+    Set x = Ctl(d, "Label", "lblLogBox", RX, 320, 620, 220)
+    x.BackColor = C_BACK: x.BorderStyle = 1: x.BorderColor = C_LINE: x.Caption = ""
+    Set x = Ctl(d, "Label", "lblLogCap", RX + 10, 314, 70, 13)
+    x.BackColor = C_BACK: x.ForeColor = C_TEXT: x.Font.Size = 8.5: x.WordWrap = False: x.Caption = ""
+    Set x = Ctl(d, "TextBox", "txtLog", RX + 7, 330, 606, 200)
+    x.MultiLine = True: x.WordWrap = True: x.Locked = True: x.ScrollBars = 2
+    x.BorderStyle = 0: x.SpecialEffect = 0: x.BackColor = C_BACK
+    x.Font.Name = "Consolas": x.Font.Size = 9.5: x.ForeColor = C_TEXT
+
+    ' footer buttons
+    Set x = Ctl(d, "CommandButton", "cmdCopy", RX, BASE_H - 34, 74, 26)
+    x.BackColor = C_BACK: x.ForeColor = C_TEXT: x.Font.Size = 9.5
+    Set x = Ctl(d, "CommandButton", "cmdSave", RX + 80, BASE_H - 34, 74, 26)
+    x.BackColor = C_BACK: x.ForeColor = C_TEXT: x.Font.Size = 9.5
+    Set x = Ctl(d, "CommandButton", "cmdClear", RX + 160, BASE_H - 34, 74, 26)
+    x.BackColor = C_BACK: x.ForeColor = C_TEXT: x.Font.Size = 9.5
+    Set x = Ctl(d, "CommandButton", "cmdClose", BASE_W - 94, BASE_H - 34, 74, 26)
+    x.BackColor = C_BACK: x.ForeColor = C_TEXT: x.Font.Size = 9.5: x.Cancel = True
+    d.Controls("cmdRun").TabIndex = 0
+
     s = "' " & FORM_VERSION & vbCrLf & _
         "Private Sub cmdRun_Click(): PANEL.EvRun: End Sub" & vbCrLf & _
         "Private Sub cmdCopy_Click(): PANEL.EvCopy: End Sub" & vbCrLf & _
@@ -1615,14 +1807,19 @@ Private Sub BuildPanel()
         "    If PANEL.EvCanClose() Then Unload Me" & vbCrLf & _
         "End Sub" & vbCrLf & _
         "Private Sub UserForm_Resize(): PANEL.EvResize: End Sub" & vbCrLf & _
+        "Private Sub UserForm_MouseMove(ByVal B As Integer, ByVal S As Integer, ByVal X As Single, ByVal Y As Single): PANEL.EvHover -1: End Sub" & vbCrLf & _
+        "Private Sub fraList_MouseMove(ByVal B As Integer, ByVal S As Integer, ByVal X As Single, ByVal Y As Single): PANEL.EvHover -1: End Sub" & vbCrLf & _
         "Private Sub UserForm_QueryClose(Cancel As Integer, CloseMode As Integer)" & vbCrLf & _
         "    If CloseMode = 0 Then" & vbCrLf & _
         "        If Not PANEL.EvCanClose() Then Cancel = True" & vbCrLf & _
         "    End If" & vbCrLf & _
         "End Sub" & vbCrLf
     For i = 0 To ROWS_MAX - 1
-        s = s & "Private Sub r" & i & "_Click(): PANEL.EvRow " & i & ": End Sub" & vbCrLf
+        s = s & "Private Sub r" & i & "_Click(): PANEL.EvRow " & i & ": End Sub" & vbCrLf & _
+            "Private Sub b" & i & "_Click(): PANEL.EvRow " & i & ": End Sub" & vbCrLf & _
+            "Private Sub r" & i & "_MouseMove(ByVal B As Integer, ByVal S As Integer, ByVal X As Single, ByVal Y As Single): PANEL.EvHover " & i & ": End Sub" & vbCrLf & _
+            "Private Sub b" & i & "_MouseMove(ByVal B As Integer, ByVal S As Integer, ByVal X As Single, ByVal Y As Single): PANEL.EvHover " & i & ": End Sub" & vbCrLf
     Next i
-    c.CodeModule.DeleteLines 1, c.CodeModule.CountOfLines
+    If c.CodeModule.CountOfLines > 0 Then c.CodeModule.DeleteLines 1, c.CodeModule.CountOfLines
     c.CodeModule.AddFromString s
 End Sub
