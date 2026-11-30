@@ -36,6 +36,15 @@ Option Explicit
 '  outer outlines (group EV). Seismic inertia hook SeisInertia = 0, 0 (owner Q1 a). Envelopes (F15) ENV_SER_<pier>,
 '  ENV_STR_<pier>, ENV_DEP_<pier> (LCOM-GEN, iTYPE 1, bCB true). Boundary change (F17): seismic cases on EQ (Sismik +
 '  Statik, pile Iyy / Izz x T_RIJITLIK_KAZIK), the others on ST. Not sent (F21): EIGV, PSSF, SSPS, ACTL-M1.
+'  Pile springs (owner 2026-11-30, docs/global-input/py-springs-plan.md; window field Zemin yaylari, scripted springGate):
+'    1 Dogrusal (default): kh x D x segment and tip kv as above, payloads byte for byte as 2026-11-30a.
+'    2 p-y: static model kh, EQ model the secant of the PY sheet at y_EQ / z_EQ; 3 p-y: both secant (y_ST / z_ST, y_EQ / z_EQ).
+'    p-y springs: PY sheet band of the group (workbook name M_PY_GRUP = its header row; layout of PY_SAYFA.bas, PY_ consts);
+'    node at depth d: k of the nearest curve (halfway = the upper one) x segment x Pm X / Pm Y of the pile's row counted
+'    from the front (front = largest X / Y); shaft SDz = t-z kz of the layer x segment; tip SDz = Q-z K only. The macro
+'    computes every secant from the points and stops when the PY sheet's own value differs (formula check). Karma with
+'    gate 2 / 3: two items on every pile node, ID 1 in boundary group YAY_ST (ST set) and ID 2 in YAY_EQ (EQ set); measured
+'    live 2026-11-30 (M-P1, M-P3; TWO_SETS_MEASURED = True).
 '  Load setup (owner 2026-11-30, window field Yuk kurgusu; scripted argument loadSetup):
 '    1 Tum ayaklar, ayri dolgu (default): every row of every pier = one factored load case with its own self weight (BODF x
 '      fDC) and fill (PRES x fEV), as above.
@@ -50,19 +59,19 @@ Option Explicit
 '  rows only, all on EQ); seismic = the reader's prefix test (name starts TKDY- or H-TKDY-).
 '  Live gate: SIGN_MEASURED (True since L0 measured BASE_MAP on 2026-11-30); while False OLUSTUR and BUILD stop and
 '  PAYLOAD marks PROVISIONAL.
-'  Entries: MIDAS_TEMEL_OLUSTUR (macro window), MIDAS_TEMEL_PAYLOAD outDir [, modelKind [, grp [, loadSetup [, critPier]]]]
-'  (dry run, no HTTP: NNN_<table>.json + summary.txt), MIDAS_TEMEL_BUILD reportFile, apiKey [, saveModel [, modelKind [, grp
-'  [, loadSetup [, critPier]]]]] (scripted, grp required; critPier required for loadSetup 3), MIDAS_TEMEL_ISARET_TEST reportFile, apiKey [, outDir] (scripted only: sign test L0 on an EMPTY model;
+'  Entries: MIDAS_TEMEL_OLUSTUR (macro window), MIDAS_TEMEL_PAYLOAD outDir [, modelKind [, grp [, loadSetup [, critPier
+'  [, springGate]]]]] (dry run, no HTTP: NNN_<table>.json + summary.txt), MIDAS_TEMEL_BUILD reportFile, apiKey [, saveModel
+'  [, modelKind [, grp [, loadSetup [, critPier [, springGate]]]]]]] (scripted, grp required; critPier required for loadSetup 3), MIDAS_TEMEL_ISARET_TEST reportFile, apiKey [, outDir] (scripted only: sign test L0 on an EMPTY model;
 '  doc/ANAL writes the open file; with outDir only its payloads are written, no HTTP).
 '  MAPI key: read by MIDAS_CORE (name G_MAPI_KEY, then INPUT!T3, then MIDAS_MAPI_KEY, then asked; memory only).
 ' ============================================================================
 
 Private Const SCRIPT_ID As String = "midas-foundation-build"
-Private Const SCRIPT_VERSION As String = "2026-11-30a"
-Private Const SCRIPT_CHANGELOG As String = "New: piled foundation model of one foundation group of the foundation workbook (footing plates, piles with springs, pier load nodes with rigid links, every combination of every pier as one factored load case, envelopes per pier); live build blocked until the sign test L0 is done"
+Private Const SCRIPT_VERSION As String = "2026-11-30b"
+Private Const SCRIPT_CHANGELOG As String = "p-y springs: window field Zemin yaylari (1 Dogrusal = 2026-11-30a, 2 p-y: static kh + EQ secant, 3 p-y: static and EQ secant) from the PY sheet: nearest curve, row factors from the front, t-z shaft, Q-z tip; Karma with two spring sets YAY_ST / YAY_EQ (measured live on scratch models)"
 Private Const SCRIPT_NEEDS As String = "midas-core"   ' UPDATE adds this module when the workbook lacks it
 ' macro-window row(s) of this module (PANEL reads them): order|group|title|macro|sheet|text|fields[|modules]
-'@TOOL 72|MIDAS modelleri|Temel modeli|MIDAS_TEMEL_OLUSTUR||Civil NX'te a\u00E7\u0131k modele etkin sayfan\u0131n temel grubunun kaz\u0131kl\u0131 temel modelini kurar: temel plak, kaz\u0131klar ve yaylar\u0131, her aya\u011F\u0131n her kombinasyonu bir y\u00FCk durumu, ayak ba\u015F\u0131na zarflar. Etkin sayfa bir grup sayfas\u0131 de\u011Filse grup sorulur. A\u00E7\u0131k model silinir.|yuk~Y\u00FCk kurgusu~c~T\u00FCm ayaklar, ayr\u0131 dolgu/T\u00FCm ayaklar, ortak dolgu/Kritik ayak;model~Model~c~Karma (statik + deprem)/Statik (\u00E7atlamam\u0131\u015F)/Deprem (\u00E7atlam\u0131\u015F)
+'@TOOL 72|MIDAS modelleri|Temel modeli|MIDAS_TEMEL_OLUSTUR||Civil NX'te a\u00E7\u0131k modele etkin sayfan\u0131n temel grubunun kaz\u0131kl\u0131 temel modelini kurar: temel plak, kaz\u0131klar ve yaylar\u0131, her aya\u011F\u0131n her kombinasyonu bir y\u00FCk durumu, ayak ba\u015F\u0131na zarflar. Etkin sayfa bir grup sayfas\u0131 de\u011Filse grup sorulur. A\u00E7\u0131k model silinir.|yuk~Y\u00FCk kurgusu~c~T\u00FCm ayaklar, ayr\u0131 dolgu/T\u00FCm ayaklar, ortak dolgu/Kritik ayak;model~Model~c~Karma (statik + deprem)/Statik (\u00E7atlamam\u0131\u015F)/Deprem (\u00E7atlam\u0131\u015F);yay~Zemin yaylar\u0131~c~Do\u011Frusal (kh tablosu)/p-y: statik do\u011Frusal, deprem sekant/p-y: statik ve deprem sekant
 
 Private Const MSG_TITLE As String = "MIDAS_TEMEL"
 ' live gate (plan section 5): True since the sign test L0 measured BASE_MAP (2026-11-30, scratch model L0_SIGN, history);
@@ -70,6 +79,11 @@ Private Const MSG_TITLE As String = "MIDAS_TEMEL"
 Private Const SIGN_MEASURED As Boolean = True
 ' case names (R5): True = '<combination>_<pier>' as the data sheet writes it; False = bracket-free fallback ('-max')
 Private Const NAME_BRACKETS As Boolean = True
+' two spring sets on one node (Karma with Zemin yaylari 2 / 3, items in YAY_ST and YAY_EQ): measured 2026-11-30 (M-P1 on a
+' scratch model: both items read back, each case deflects with its own set only; M-P3 group 1 gate 3 Karma: 2,520 spring values
+' read back equal, reactions of every pile node = -SDR x u of the case's own set). Set False again to block the live Karma build
+' with gate 2 / 3 (the dry run then marks it PROVISIONAL)
+Private Const TWO_SETS_MEASURED As Boolean = True
 ' map of BaseToNodal (rows FX, FY, FZ, MX, MY, MZ; columns Pu, My, Mz, Vy, Vz, T), measured by L0 on 2026-11-30:
 ' FX = -Vz, FY = -Vy, FZ = -Pu, MX = -Mz, MY = +My, MZ = +T
 Private Const BASE_MAP As String = "0,0,0,0,-1,0;0,0,0,-1,0,0;-1,0,0,0,0,0;0,0,-1,0,0,0;0,1,0,0,0,0;0,0,0,0,0,1"
@@ -118,6 +132,20 @@ Private Const C_STR4MAX As Long = 3
 Private Const C_STRMIN As Long = 4
 Private Const C_TKDY As Long = 5
 Private Const C_HTKDY As Long = 6
+' PY sheet (py-springs-plan 3, 'Installed layout'): copies of the constants of tools/foundation_build/PY_SAYFA.bas
+Private Const N_PY As String = "M_PY_GRUP"
+Private Const PY_A0 As Long = 4
+Private Const PY_B0 As Long = 15
+Private Const PY_NC As Long = 40
+Private Const PY_CR As Long = 28
+Private Const PY_NPT As Long = 25
+Private Const PY_C0 As Long = 1137
+Private Const PY_NL As Long = 10
+Private Const PY_LR As Long = 15
+Private Const PY_NTZ As Long = 12
+Private Const PY_D0 As Long = 1289
+Private Const PY_NQZ As Long = 12
+Private Const PY_KTOL As Double = 0.000001      ' relative: the PY sheet's secant against the one computed here
 
 ' ---- inputs ----
 Private grpNo As Long, grpRow As Long, grpName As String, dsName As String
@@ -131,6 +159,12 @@ Private eConc As Double, denConc As Double, clsConc As String
 Private projName As String, clientName As String, bridgeName As String
 Private warnText As String, askUser As Boolean, mdlKind As Long
 Private ldSetup As Long, critPier As String, grpAll As Object, nCritOut As Long   ' load setup 1-3; setup 3 pier
+' pile springs: gate 1-3; spring sets of this model (kind 0 kh, 1 p-y ST, 2 p-y EQ) and their boundary groups
+Private yayGate As Long, nSet As Long, setKind(1 To 2) As Long, setGrp(1 To 2) As String, khOk As Boolean
+Private pyN As Long, pyNo() As Long, pyD() As Double, pyQ() As Double, pyKs() As Double, pyCol As Long, pyShName As String
+Private tzN As Long, tzTop() As Double, tzBot() As Double, tzQ() As Double, tzKs() As Double
+Private qzQ(1 To 2) As Double, qzK(1 To 2) As Double, pmX(1 To 4) As Double, pmY(1 To 4) As Double
+Private sprId() As Long, sprV() As Double, sprSum(0 To 2, 1 To 3) As Double, nSprItem As Long, pyTipWarn As Boolean, tzTipWarn As Boolean
 
 ' ---- cases ----
 Private nCase As Long, csName() As String, csComb() As String, csPier() As Long, csCls() As Long, csF() As Double
@@ -168,27 +202,37 @@ Public Sub MIDAS_TEMEL_OLUSTUR()
     ldSetup = UiIdx("yuk", 1)
     If ldSetup < 1 Or ldSetup > 3 Then ldSetup = 1
     critPier = ""
+    ' pile springs (py-springs-plan 4): window field yay, 1 = Dogrusal (default), 2 = p-y EQ secant, 3 = p-y both secant
+    yayGate = UiIdx("yay", 1)
+    If yayGate < 1 Or yayGate > 3 Then yayGate = 1
     RunBuild "", False, 0
 End Sub
 
 ' dry run, no HTTP: NNN_<table>.json and summary.txt into outDir (ERROR.txt when it stops); grp 0 = the active sheet's group
-Public Sub MIDAS_TEMEL_PAYLOAD(ByVal outDir As String, Optional ByVal modelKind As Long = 1, Optional ByVal grp As Long = 0, Optional ByVal loadSetup As Long = 1, Optional ByVal critPierName As String = "")
+Public Sub MIDAS_TEMEL_PAYLOAD(ByVal outDir As String, Optional ByVal modelKind As Long = 1, Optional ByVal grp As Long = 0, Optional ByVal loadSetup As Long = 1, Optional ByVal critPierName As String = "", Optional ByVal springGate As Long = 1)
     mdlKind = IIf(modelKind = 2 Or modelKind = 3, modelKind, 1)
     ldSetup = IIf(loadSetup = 2 Or loadSetup = 3, loadSetup, 1): critPier = Trim$(critPierName)
+    yayGate = IIf(springGate = 2 Or springGate = 3, springGate, 1)
     RunBuild outDir, True, grp
 End Sub
 
 ' scripted build, no dialogs (tests); grp required
-Public Sub MIDAS_TEMEL_BUILD(ByVal reportFile As String, ByVal apiKey As String, Optional ByVal saveModel As Boolean = True, Optional ByVal modelKind As Long = 1, Optional ByVal grp As Long = 0, Optional ByVal loadSetup As Long = 1, Optional ByVal critPierName As String = "")
+Public Sub MIDAS_TEMEL_BUILD(ByVal reportFile As String, ByVal apiKey As String, Optional ByVal saveModel As Boolean = True, Optional ByVal modelKind As Long = 1, Optional ByVal grp As Long = 0, Optional ByVal loadSetup As Long = 1, Optional ByVal critPierName As String = "", Optional ByVal springGate As Long = 1)
     Dim rep As String
     On Error GoTo Fail
     askUser = False
     mdlKind = IIf(modelKind = 2 Or modelKind = 3, modelKind, 1)
     ldSetup = IIf(loadSetup = 2 Or loadSetup = 3, loadSetup, 1): critPier = Trim$(critPierName)
+    yayGate = IIf(springGate = 2 Or springGate = 3, springGate, 1)
     If grp < 1 Then Err.Raise vbObjectError + 30, , "MIDAS_TEMEL_BUILD needs the group number as its last argument."
     PrepareModel grp
     If Not SIGN_MEASURED Then
         WriteText reportFile, "STOPPED: " & GateText() & vbCrLf & vbCrLf & Summary(True)
+        Application.StatusBar = False
+        Exit Sub
+    End If
+    If nSet = 2 And Not TWO_SETS_MEASURED Then
+        WriteText reportFile, "STOPPED: " & TwoSetText() & vbCrLf & vbCrLf & Summary(True)
         Application.StatusBar = False
         Exit Sub
     End If
@@ -231,6 +275,11 @@ Private Sub RunBuild(ByVal outDir As String, ByVal dry As Boolean, ByVal grp As 
         UiMsg "STOPPED: " & GateText() & vbCrLf & vbCrLf & Summary(False), vbExclamation, MSG_TITLE
         Exit Sub
     End If
+    If nSet = 2 And Not TWO_SETS_MEASURED Then
+        Application.StatusBar = False
+        UiMsg "STOPPED: " & TwoSetText() & vbCrLf & vbCrLf & Summary(False), vbExclamation, MSG_TITLE
+        Exit Sub
+    End If
     msg = Summary(False) & vbCrLf & vbCrLf & _
           "YES = WIPE the open Civil NX model, build the foundation model of group " & grpNo & " and SAVE it." & vbCrLf & _
           "NO = stop, nothing is sent to Civil NX."
@@ -253,6 +302,11 @@ Fail:
         UiMsg "Stopped: " & d, vbCritical, MSG_TITLE
     End If
 End Sub
+
+Private Function TwoSetText() As String
+    TwoSetText = "The live Karma build with two spring sets (Zemin yaylari " & YayName() & ": items in YAY_ST and YAY_EQ on every pile node) is blocked until " & _
+        "measurement M-P1 (two point springs on one node in different boundary groups) is done. Build the Statik and the Deprem model separately, or use the dry run. Nothing was sent to Civil NX."
+End Function
 
 Private Function GateText() As String
     GateText = "The live build is blocked: the sign and axis map from the column base forces to the nodal loads (BaseToNodal) is PROVISIONAL " & _
@@ -340,7 +394,14 @@ Private Sub ReadInputs(ByVal grp As Long)
     If meshM < 0.1 Then Err.Raise vbObjectError + 36, , "T_AG_BOYU of group " & grpNo & " = " & JN(meshM) & " m is too small (0.1 m at least)."
     If fPile <= 0 Then Err.Raise vbObjectError + 36, , "T_RIJITLIK_KAZIK of group " & grpNo & " must be > 0."
     If hFill < 0 Then Err.Raise vbObjectError + 36, , "T_DOLGU_YUKSEKLIK of group " & grpNo & " must be >= 0."
-    ReadLayers wb
+    ' pile springs (py-springs-plan 4): sets of this model; kh layers when a set uses them, else read for the comparison only
+    SetSprings
+    If NeedKind(0) Then
+        ReadLayers wb: khOk = True
+    Else
+        khOk = TryLayers(wb)
+    End If
+    If yayGate > 1 Then ReadPY wb
     ReadFactors wb
     gFill = NV("T_BIRIM_AGIRLIK_DOLGU")
     If gFill <= 0 And hFill > 0 Then Err.Raise vbObjectError + 36, , "T_BIRIM_AGIRLIK_DOLGU must be > 0."
@@ -1187,7 +1248,8 @@ End Sub
 Private Sub BuildPiles()
     Dim i As Long, j As Long, s As Long, p As Long, x As Double, y As Double, m As Long, id As Long, k As Double, kz As Double, d As Double
     ReDim pileTop(0 To nP - 1): ReDim pileMaster(0 To nP - 1): ReDim pileLoad(0 To nP - 1)
-    ReDim springs(1 To nP * (nSeg + 1)): nSpring = 0
+    ReDim springs(1 To nP * (nSeg + 1)): ReDim sprId(1 To nP * (nSeg + 1)): ReDim sprV(1 To nP * (nSeg + 1), 1 To 2, 1 To 3): nSpring = 0
+    Erase sprSum: nSprItem = 0: pyTipWarn = False: tzTipWarn = False
     For i = 0 To nPx - 1
         For j = 0 To nPy - 1
             p = nPy * i + j
@@ -1200,12 +1262,8 @@ Private Sub BuildPiles()
                 AddNodeId id, XOf(x, y), YOf(x, y), -zFt - s * segL
                 If s = 0 Then pileTop(p) = id
                 d = s * segL
-                k = LayerK(d) * pDia * segL
-                kz = 0
-                If s = nSeg Then kz = kvTip * PI_ * pDia * pDia / 4#
                 nSpring = nSpring + 1
-                springs(nSpring) = QS(CStr(id)) & ":{""ITEMS"":[{""ID"":1,""TYPE"":""LINEAR"",""GROUP_NAME"":""Statik"",""FormType"":0,""SDR"":[" & JN(k) & "," & JN(k) & "," & JN(kz) & ",0,0,0]," & _
-                     """F_S"":[false,false,false,false,false,false],""DAMPING"":false,""Cr"":[0,0,0,0,0,0],""EFFAREA"":0,""DK"":[0,0,0]}]}"
+                springs(nSpring) = QS(CStr(id)) & ":{""ITEMS"":[" & SpringItems(nSpring, id, d, s, i, j) & "]}"
                 If s < nSeg Then
                     eCnt = eCnt + 1
                     GrowE
@@ -1216,6 +1274,7 @@ Private Sub BuildPiles()
             Next s
         Next j
     Next i
+    SpringRatioCheck
     ' footing quads around each pile node (group KAZIK_RJT)
     For i = 1 To nPlate
         For p = 0 To nP - 1
@@ -1246,6 +1305,355 @@ Private Function LayerK(ByVal d As Double) As Double
         If d < layD(i) - EPS Then LayerK = layK(i): Exit Function
     Next i
     LayerK = layK(nLay)
+End Function
+' ============================================================================
+'  pile springs (py-springs-plan 4): sets, PY sheet, items
+' ============================================================================
+' spring sets of this model: Statik = kh (gate 1, 2) or p-y ST (gate 3); Deprem = kh (gate 1) or p-y EQ (gate 2, 3);
+' Karma = one kh set (gate 1) or two sets ST + EQ in YAY_ST / YAY_EQ (gate 2: kh + p-y EQ, gate 3: p-y ST + p-y EQ)
+Private Sub SetSprings()
+    Select Case mdlKind
+        Case 2
+            nSet = 1: setKind(1) = IIf(yayGate = 3, 1, 0)
+        Case 3
+            nSet = 1: setKind(1) = IIf(yayGate >= 2, 2, 0)
+        Case Else
+            If yayGate = 1 Then
+                nSet = 1: setKind(1) = 0
+            Else
+                nSet = 2: setKind(1) = IIf(yayGate = 3, 1, 0): setKind(2) = 2
+            End If
+    End Select
+    If nSet = 1 Then
+        setGrp(1) = "Statik"
+    Else
+        setGrp(1) = "YAY_ST": setGrp(2) = "YAY_EQ"
+    End If
+End Sub
+
+Private Function NeedKind(ByVal k As Long) As Boolean
+    Dim i As Long
+    For i = 1 To nSet
+        If setKind(i) = k Then NeedKind = True
+    Next i
+End Function
+
+Private Function KindName(ByVal k As Long) As String
+    KindName = Choose(k + 1, "kh x D x L + tip kv", "p-y secant at y_ST / z_ST", "p-y secant at y_EQ / z_EQ")
+End Function
+
+Private Function YayName() As String
+    YayName = Choose(IIf(yayGate >= 1 And yayGate <= 3, yayGate, 1), "Dogrusal (kh table)", "p-y: static linear, EQ secant", "p-y: static and EQ secant")
+End Function
+
+Private Function YayTag() As String
+    YayTag = Choose(IIf(yayGate >= 1 And yayGate <= 3, yayGate, 1), "", " PY2", " PY3")
+End Function
+
+' kh layers read only for the comparison in the summary: a missing or broken table is no stop here
+Private Function TryLayers(wb As Workbook) As Boolean
+    Dim w As String
+    w = warnText
+    On Error GoTo No
+    ReadLayers wb
+    warnText = w
+    TryLayers = True
+    Exit Function
+No:
+    warnText = w: nLay = 0
+End Function
+
+' PY sheet band of the group: the group number in the row of M_PY_GRUP (found with WbName: the macro creates no name, F20)
+Private Sub ReadPY(wb As Workbook)
+    Dim nm As Name, ws As Worksheet, hdr As Range, c As Long, cLast As Long, v As Variant, k As Long, n As Long, r As Long, w As Long
+    Dim ys() As Double, ps() As Double, np As Long, dep As Double, lastD As Double, q As Double, kk As Double, top As Double, bot As Double, lastBot As Double
+    Dim gap As Boolean, used As Boolean, what As String, wn As String
+    Set nm = WbName(wb, N_PY)
+    If nm Is Nothing Then Err.Raise vbObjectError + 70, , "Zemin yaylari " & YayName() & " needs the PY sheet (workbook name " & N_PY & "); this workbook has none."
+    On Error Resume Next
+    Set hdr = nm.RefersToRange
+    On Error GoTo 0
+    If hdr Is Nothing Then Err.Raise vbObjectError + 70, , "The name " & N_PY & " does not point at a range."
+    Set ws = hdr.Worksheet: pyShName = ws.Name
+    cLast = ws.UsedRange.Column + ws.UsedRange.Columns.Count - 1
+    pyCol = 0
+    For c = 1 To cLast
+        v = ws.Cells(hdr.Row, c).Value
+        If VarType(v) = vbDouble Or VarType(v) = vbLong Or VarType(v) = vbInteger Or VarType(v) = vbCurrency Then
+            If CDbl(v) = grpNo Then pyCol = c: Exit For
+        End If
+    Next c
+    If pyCol = 0 Then Err.Raise vbObjectError + 71, , "The sheet " & pyShName & " has no band for group " & grpNo & " (no " & grpNo & " in row " & hdr.Row & ")."
+    ' block A: row factors, row 1 = front
+    For k = 1 To 4
+        pmX(k) = PyPos(ws.Cells(PY_A0 + 5, pyCol + k), "PY group " & grpNo & " Pm X row " & k)
+        pmY(k) = PyPos(ws.Cells(PY_A0 + 7, pyCol + k), "PY group " & grpNo & " Pm Y row " & k)
+        If pmX(k) > 1 + EPS Then Warn "PY group " & grpNo & ": Pm X row " & k & " = " & JN(pmX(k)) & " is above 1."
+        If pmY(k) > 1 + EPS Then Warn "PY group " & grpNo & ": Pm Y row " & k & " = " & JN(pmY(k)) & " is above 1."
+    Next k
+    ' block B: p-y curves, used when the depth or a point is filled; depths increasing
+    ReDim pyNo(1 To PY_NC): ReDim pyD(1 To PY_NC): ReDim pyQ(1 To PY_NC, 1 To 2): ReDim pyKs(1 To PY_NC, 1 To 2)
+    pyN = 0: lastD = -1
+    For n = 1 To PY_NC
+        r = PY_B0 + 1 + (n - 1) * PY_CR
+        what = "PY group " & grpNo & " curve " & n
+        used = PyPoints(ws, r + 3, PY_NPT, ys, ps, np, what)
+        If CellTxt(ws.Cells(r + 1, pyCol + 1).Value) <> "" Then used = True
+        If used Then
+            dep = PyNum(ws.Cells(r + 1, pyCol + 1), what & " depth")
+            If dep < 0 Then Err.Raise vbObjectError + 72, , what & ": depth " & JN(dep) & " m is negative."
+            If dep <= lastD + EPS Then Err.Raise vbObjectError + 72, , what & ": depth " & JN(dep) & " m does not increase (previous curve at " & JN(lastD) & " m)."
+            If np < 2 Then Err.Raise vbObjectError + 72, , what & " (depth " & JN(dep) & " m) has fewer than 2 points."
+            pyN = pyN + 1: pyNo(pyN) = n: pyD(pyN) = dep: lastD = dep
+            For w = 1 To 2
+                If NeedKind(w) Then
+                    wn = what & " (depth " & JN(dep) & " m) " & IIf(w = 1, "y_ST", "y_EQ")
+                    q = PyPos(ws.Cells(r + 1, pyCol + 1 + w), wn)
+                    kk = PySecant(ys, ps, np, q, wn)
+                    PyAgree ws.Cells(r + 1, pyCol + 5 + w), kk, what & " " & IIf(w = 1, "k_ST", "k_EQ")
+                    pyQ(pyN, w) = q: pyKs(pyN, w) = kk
+                End If
+            Next w
+        End If
+    Next n
+    If pyN = 0 Then Err.Raise vbObjectError + 72, , "The PY band of group " & grpNo & " holds no p-y curve."
+    ' block C: t-z layers from the pile head down, no gap, no overlap
+    ReDim tzTop(1 To PY_NL): ReDim tzBot(1 To PY_NL): ReDim tzQ(1 To PY_NL, 1 To 2): ReDim tzKs(1 To PY_NL, 1 To 2)
+    tzN = 0: lastBot = 0: gap = False
+    For n = 1 To PY_NL
+        r = PY_C0 + 1 + (n - 1) * PY_LR
+        what = "PY group " & grpNo & " t-z layer " & n
+        used = PyPoints(ws, r + 3, PY_NTZ, ys, ps, np, what)
+        If CellTxt(ws.Cells(r + 1, pyCol + 1).Value) <> "" Or CellTxt(ws.Cells(r + 1, pyCol + 2).Value) <> "" Then used = True
+        If used Then
+            If gap Then Err.Raise vbObjectError + 73, , what & " follows an empty layer: the t-z layers are filled from layer 1 without a gap."
+            top = PyNum(ws.Cells(r + 1, pyCol + 1), what & " top"): bot = PyNum(ws.Cells(r + 1, pyCol + 2), what & " bottom")
+            If Abs(top - lastBot) > EPS Then Err.Raise vbObjectError + 73, , what & ": top " & JN(top) & " m must equal " & IIf(n = 1, "0 (the pile head)", "the bottom of layer " & n - 1 & " (" & JN(lastBot) & " m)") & ": no gap, no overlap."
+            If bot <= top + EPS Then Err.Raise vbObjectError + 73, , what & ": bottom " & JN(bot) & " m must be below the top " & JN(top) & " m."
+            If np < 2 Then Err.Raise vbObjectError + 73, , what & " has fewer than 2 points."
+            tzN = tzN + 1: tzTop(tzN) = top: tzBot(tzN) = bot: lastBot = bot
+            For w = 1 To 2
+                If NeedKind(w) Then
+                    wn = what & " (" & JN(top) & "-" & JN(bot) & " m) " & IIf(w = 1, "z_ST", "z_EQ")
+                    q = PyPos(ws.Cells(r + 1, pyCol + 2 + w), wn)
+                    kk = PySecant(ys, ps, np, q, wn)
+                    PyAgree ws.Cells(r + 1, pyCol + 6 + w), kk, what & " " & IIf(w = 1, "kz_ST", "kz_EQ")
+                    tzQ(tzN, w) = q: tzKs(tzN, w) = kk
+                End If
+            Next w
+        Else
+            gap = True
+        End If
+    Next n
+    If tzN = 0 Then Warn "PY group " & grpNo & ": no t-z layer, so the pile shafts get no vertical springs (tip Q-z only)."
+    ' block D: Q-z at the tip
+    r = PY_D0 + 1
+    what = "PY group " & grpNo & " Q-z"
+    used = PyPoints(ws, r + 3, PY_NQZ, ys, ps, np, what)
+    If np < 2 Then Err.Raise vbObjectError + 74, , what & " has fewer than 2 points: Zemin yaylari " & YayName() & " needs the tip curve (block D)."
+    For w = 1 To 2
+        If NeedKind(w) Then
+            wn = what & " " & IIf(w = 1, "z_ST", "z_EQ")
+            q = PyPos(ws.Cells(r + 1, pyCol + w), wn)
+            kk = PySecant(ys, ps, np, q, wn)
+            PyAgree ws.Cells(r + 1, pyCol + 4 + w), kk, what & " " & IIf(w = 1, "K_ST", "K_EQ")
+            qzQ(w) = q: qzK(w) = kk
+        End If
+    Next w
+End Sub
+
+' points of a curve in the band's columns 1-2 from row r0: from the top, no gap, two numbers a row, first column increasing;
+' returns True when any point cell is filled
+Private Function PyPoints(ws As Worksheet, ByVal r0 As Long, ByVal nMax As Long, ys() As Double, ps() As Double, ByRef np As Long, ByVal what As String) As Boolean
+    Dim i As Long, a As Variant, b As Variant, ended As Boolean
+    ReDim ys(1 To nMax): ReDim ps(1 To nMax): np = 0
+    For i = 0 To nMax - 1
+        a = ws.Cells(r0 + i, pyCol + 1).Value: b = ws.Cells(r0 + i, pyCol + 2).Value
+        If CellTxt(a) = "" And CellTxt(b) = "" And Not IsError(a) And Not IsError(b) Then
+            ended = True
+        Else
+            PyPoints = True
+            If ended Then Err.Raise vbObjectError + 75, , what & ": point row " & i + 1 & " follows an empty row (points from the top, without a gap)."
+            If IsError(a) Or IsError(b) Then Err.Raise vbObjectError + 75, , what & ": point row " & i + 1 & " holds an error value."
+            If CellTxt(a) = "" Or CellTxt(b) = "" Or Not IsNumeric(a) Or Not IsNumeric(b) Then Err.Raise vbObjectError + 75, , what & ": point row " & i + 1 & " needs two numbers (found '" & CellTxt(a) & "' / '" & CellTxt(b) & "')."
+            np = np + 1: ys(np) = CDbl(a): ps(np) = CDbl(b)
+            If np > 1 Then
+                If ys(np) <= ys(np - 1) Then Err.Raise vbObjectError + 75, , what & ": point " & np & " (" & JN(ys(np)) & ") does not increase (point " & np - 1 & ": " & JN(ys(np - 1)) & ")."
+            End If
+        End If
+    Next i
+End Function
+
+Private Function PyNum(ByVal c As Range, ByVal what As String) As Double
+    Dim v As Variant
+    v = c.Value
+    If IsError(v) Then Err.Raise vbObjectError + 76, , what & " (" & pyShName & "!" & c.Address(False, False) & ") holds an error value."
+    If CellTxt(v) = "" Or Not IsNumeric(v) Then Err.Raise vbObjectError + 76, , what & " (" & pyShName & "!" & c.Address(False, False) & ") must be a number (found '" & CellTxt(v) & "')."
+    PyNum = CDbl(v)
+End Function
+
+Private Function PyPos(ByVal c As Range, ByVal what As String) As Double
+    PyPos = PyNum(c, what)
+    If PyPos <= 0 Then Err.Raise vbObjectError + 76, , what & " (" & pyShName & "!" & c.Address(False, False) & ") must be > 0 (found " & JN(PyPos) & ")."
+End Function
+
+' secant p(q) / q: straight line between points; at or past the last point the last value (warned past it); below the
+' first point: stop (the PY sheet shows nothing there either)
+Private Function PySecant(ys() As Double, ps() As Double, ByVal np As Long, ByVal q As Double, ByVal what As String) As Double
+    Dim i As Long, p As Double
+    If q < ys(1) - EPS * Max2(1#, Abs(ys(1))) Then Err.Raise vbObjectError + 77, , what & " = " & JN(q) & " is below the first point (" & JN(ys(1)) & ")."
+    If q >= ys(np) Then
+        p = ps(np)
+        If q > ys(np) * (1 + EPS) Then Warn what & " = " & JN(q) & " is beyond the last point (" & JN(ys(np)) & "): the last value " & JN(ps(np)) & " is used."
+    Else
+        For i = 1 To np - 1
+            If q < ys(i + 1) Then
+                p = ps(i) + (ps(i + 1) - ps(i)) * (q - ys(i)) / (ys(i + 1) - ys(i))
+                Exit For
+            End If
+        Next i
+    End If
+    If p <= 0 Then Err.Raise vbObjectError + 77, , what & " = " & JN(q) & ": the curve gives " & JN(p) & ", no stiffness."
+    PySecant = p / q
+End Function
+
+' formula check: the PY sheet's own secant must equal the one computed from the points
+Private Sub PyAgree(ByVal c As Range, ByVal kk As Double, ByVal what As String)
+    Dim v As Variant
+    v = c.Value
+    If IsError(v) Or CellTxt(v) = "" Or Not IsNumeric(v) Then Err.Raise vbObjectError + 78, , what & ": the PY sheet shows '" & CellTxt(v) & "' (" & pyShName & "!" & c.Address(False, False) & ") where the points give " & JN(kk) & ": check the sheet's formulas."
+    If Abs(CDbl(v) - kk) > PY_KTOL * Max2(1#, Abs(kk)) Then Err.Raise vbObjectError + 78, , what & ": the PY sheet shows " & JN(CDbl(v)) & " (" & pyShName & "!" & c.Address(False, False) & ") where the points give " & JN(kk) & ": check the sheet's formulas."
+End Sub
+
+' p-y secant of the nearest curve to depth d (owner Q3; exactly halfway: the upper curve)
+Private Function PyK(ByVal d As Double, ByVal w As Long) As Double
+    Dim i As Long, best As Long, bd As Double, dd As Double
+    best = 1: bd = Abs(pyD(1) - d)
+    For i = 2 To pyN
+        dd = Abs(pyD(i) - d)
+        If dd < bd - EPS Then best = i: bd = dd
+    Next i
+    If d > pyD(pyN) + segL + EPS And Not pyTipWarn Then
+        Warn "PY group " & grpNo & ": the piles reach " & JN(lPile) & " m, the last p-y curve is at " & JN(pyD(pyN)) & " m: its secant is used below."
+        pyTipWarn = True
+    End If
+    PyK = pyKs(best, w)
+End Function
+
+' t-z secant at depth d: the layer whose bottom is deeper than d (the LayerK rule); below the last layer its value
+Private Function TzK(ByVal d As Double, ByVal w As Long) As Double
+    Dim i As Long
+    If tzN = 0 Then Exit Function
+    For i = 1 To tzN
+        If d < tzBot(i) - EPS Then TzK = tzKs(i, w): Exit Function
+    Next i
+    If Not tzTipWarn Then
+        Warn "PY group " & grpNo & ": the t-z layers end at " & JN(tzBot(tzN)) & " m, the pile shafts reach " & JN(lPile - segL) & " m: the last layer's kz is used below."
+        tzTipWarn = True
+    End If
+    TzK = tzKs(tzN, w)
+End Function
+
+' the spring items of one pile node (one per set); ix = spring record, (i, j) = pile grid position, s = level
+Private Function SpringItems(ByVal ix As Long, ByVal id As Long, ByVal d As Double, ByVal s As Long, ByVal i As Long, ByVal j As Long) As String
+    Dim t As Long, sx As Double, sy As Double, sz As Double, kL As Double, rx As Long, ry As Long, kh As Double, khz As Double, out As String
+    sprId(ix) = id
+    If khOk Then
+        kh = LayerK(d) * pDia * segL
+        khz = 0
+        If s = nSeg Then khz = kvTip * PI_ * pDia * pDia / 4#
+        sprSum(0, 1) = sprSum(0, 1) + kh: sprSum(0, 2) = sprSum(0, 2) + kh: sprSum(0, 3) = sprSum(0, 3) + khz
+    End If
+    rx = nPx - i: If rx > 4 Then rx = 4
+    ry = nPy - j: If ry > 4 Then ry = 4
+    For t = 1 To nSet
+        If setKind(t) = 0 Then
+            sx = kh: sy = kh: sz = khz
+        Else
+            kL = PyK(d, setKind(t)) * segL
+            sx = kL * pmX(rx): sy = kL * pmY(ry)
+            If s = nSeg Then sz = qzK(setKind(t)) Else sz = TzK(d, setKind(t)) * segL
+            sprSum(setKind(t), 1) = sprSum(setKind(t), 1) + sx: sprSum(setKind(t), 2) = sprSum(setKind(t), 2) + sy: sprSum(setKind(t), 3) = sprSum(setKind(t), 3) + sz
+        End If
+        sprV(ix, t, 1) = sx: sprV(ix, t, 2) = sy: sprV(ix, t, 3) = sz
+        out = out & IIf(t = 1, "", ",") & "{""ID"":" & t & ",""TYPE"":""LINEAR"",""GROUP_NAME"":""" & setGrp(t) & """,""FormType"":0,""SDR"":[" & JN(sx) & "," & JN(sy) & "," & JN(sz) & ",0,0,0]," & _
+            """F_S"":[false,false,false,false,false,false],""DAMPING"":false,""Cr"":[0,0,0,0,0,0],""EFFAREA"":0,""DK"":[0,0,0]}"
+        nSprItem = nSprItem + 1
+    Next t
+    SpringItems = out
+End Function
+
+' plan 8: a p-y set whose lateral total differs from the kh springs by more than 10 times is warned (y typed in mm?)
+Private Sub SpringRatioCheck()
+    Dim k As Long, r As Double
+    If Not khOk Or sprSum(0, 1) <= 0 Then Exit Sub
+    For k = 1 To 2
+        If NeedKind(k) Then
+            r = sprSum(k, 1) / sprSum(0, 1)
+            If r > 10 Or r < 0.1 Then Warn "The lateral p-y springs (" & KindName(k) & ") total " & JN(Round(r, 3)) & " times the kh springs of T_ZEMIN_TABAKA: check that y / z are typed in m (not mm)."
+        End If
+    Next k
+End Sub
+
+Private Function SpringLine() As String
+    If yayGate = 1 Then
+        SpringLine = nSpring & " springs kh x D x L (" & nLay & " layers), tip kv " & JN(kvTip)
+    Else
+        SpringLine = nSpring & " spring records, " & nSprItem & " items (Zemin yaylari " & YayName() & ")"
+    End If
+End Function
+
+Private Function SpringSummary(ByVal full As Boolean) As String
+    Dim s As String, t As Long, k As Long, n As Long
+    s = "Springs, Zemin yaylari " & YayName() & ":"
+    For t = 1 To nSet
+        k = setKind(t)
+        s = s & IIf(t = 1, " ", "; ") & "set " & setGrp(t) & " = " & KindName(k) & " (sum SDx " & JN(Round(sprSum(k, 1), 0)) & ", SDy " & JN(Round(sprSum(k, 2), 0)) & ", SDz " & JN(Round(sprSum(k, 3), 0)) & " kN/m)"
+    Next t
+    s = s & vbCrLf
+    If yayGate > 1 Then
+        s = s & "  PY sheet '" & pyShName & "' band at column " & pyCol & ": " & pyN & " p-y curve(s) at " & JN(pyD(1)) & "-" & JN(pyD(pyN)) & " m, " & tzN & " t-z layer(s)" & IIf(tzN > 0, " to " & JN(tzBot(IIf(tzN > 0, tzN, 1))) & " m", "") & ", Q-z; Pm X"
+        For k = 1 To 4: s = s & " " & JN(pmX(k)): Next k
+        s = s & ", Pm Y"
+        For k = 1 To 4: s = s & " " & JN(pmY(k)): Next k
+        s = s & " (rows 1, 2, 3, 4+ from the front = largest X / Y)" & vbCrLf
+        If khOk And sprSum(0, 1) > 0 And Not NeedKind(0) Then s = s & "  kh springs of T_ZEMIN_TABAKA for comparison: sum SDx " & JN(Round(sprSum(0, 1), 0)) & ", SDz " & JN(Round(sprSum(0, 3), 0)) & " kN/m" & vbCrLf
+        If khOk And sprSum(0, 1) > 0 Then
+            For k = 1 To 2
+                If NeedKind(k) Then s = s & "  " & KindName(k) & ": lateral total / kh = " & JN(Round(sprSum(k, 1) / sprSum(0, 1), 3)) & vbCrLf
+            Next k
+        End If
+        If full Then
+            For n = 1 To pyN
+                s = s & "    curve " & pyNo(n) & " at " & JN(pyD(n)) & " m:"
+                For k = 1 To 2
+                    If NeedKind(k) Then s = s & " " & IIf(k = 1, "y_ST ", "y_EQ ") & JN(pyQ(n, k)) & " -> k " & JN(Round(pyKs(n, k), 1)) & " kN/m2"
+                Next k
+                s = s & vbCrLf
+            Next n
+            For n = 1 To tzN
+                s = s & "    t-z layer " & n & " " & JN(tzTop(n)) & "-" & JN(tzBot(n)) & " m:"
+                For k = 1 To 2
+                    If NeedKind(k) Then s = s & " " & IIf(k = 1, "z_ST ", "z_EQ ") & JN(tzQ(n, k)) & " -> kz " & JN(Round(tzKs(n, k), 1)) & " kN/m2"
+                Next k
+                s = s & vbCrLf
+            Next n
+            s = s & "    Q-z:"
+            For k = 1 To 2
+                If NeedKind(k) Then s = s & " " & IIf(k = 1, "z_ST ", "z_EQ ") & JN(qzQ(k)) & " -> K " & JN(Round(qzK(k), 1)) & " kN/m"
+            Next k
+            s = s & vbCrLf
+        End If
+    End If
+    SpringSummary = s
+End Function
+
+Private Function BcctBound() As String
+    If nSet = 2 Then
+        BcctBound = "{""BGCNAME"":""ST"",""vBG"":[""Statik"",""YAY_ST""]},{""BGCNAME"":""EQ"",""vBG"":[""Sismik"",""Statik"",""YAY_EQ""]}"
+    Else
+        BcctBound = "{""BGCNAME"":""ST"",""vBG"":[""Statik""]},{""BGCNAME"":""EQ"",""vBG"":[""Sismik"",""Statik""]}"
+    End If
 End Function
 
 ' area and unit normal (local z) of plate e: node order n1 -> n2 -> n3 (-> n4) counter-clockwise about +z
@@ -1287,7 +1695,7 @@ Private Sub BuildPayloads()
     Add "db/UNIT", "{""Assign"":{""1"":{""FORCE"":""KN"",""DIST"":""M"",""HEAT"":""J"",""TEMPER"":""C""}}}"
     Add "db/STYP", "{""Assign"":{""1"":{""STYP"":0,""MASS"":1,""GRAV"":" & JN(GRAV_STYP) & ",""TEMP"":0,""bALIGNBEAM"":false,""bALIGNSLAB"":false,""bMASSOFFSET"":false,""bSELFWEIGHT"":true,""SMASS"":1}}}"
     Add "db/PJCF", "{""Assign"":{""1"":{""PROJECT"":" & QS(Pj(projName)) & ",""USER"":" & QS(Pj(Application.UserName)) & ",""CLIENT"":" & QS(Pj(clientName)) & _
-        ",""TITLE"":" & QS(Pj(bridgeName & " " & grpName)) & ",""COMMENT"":" & QS(Pj(SCRIPT_ID & " " & SCRIPT_VERSION & " FOUNDATION" & IIf(mdlKind = 2, " STATIK", IIf(mdlKind = 3, " DEPREM", "")) & Choose(ldSetup, "", " SHARED", " CRITICAL " & critPier) & "; " & grpName & " " & TYPE_PILED)) & "}}}"
+        ",""TITLE"":" & QS(Pj(bridgeName & " " & grpName)) & ",""COMMENT"":" & QS(Pj(SCRIPT_ID & " " & SCRIPT_VERSION & " FOUNDATION" & IIf(mdlKind = 2, " STATIK", IIf(mdlKind = 3, " DEPREM", "")) & Choose(ldSetup, "", " SHARED", " CRITICAL " & critPier) & YayTag() & "; " & grpName & " " & TYPE_PILED)) & "}}}"
     Add "db/MATL", "{""Assign"":{" & MatJ(2, clsConc, denConc) & "," & MatJ(3, clsConc & " (W=0)", 0) & "}}"
     Add "db/SECT", "{""Assign"":{""1"":{""SECTTYPE"":""DBUSER"",""SECT_NAME"":""KAZIK"",""SECT_BEFORE"":{""OFFSET_PT"":""CC"",""OFFSET_CENTER"":0,""USER_OFFSET_REF"":0,""HORZ_OFFSET_OPT"":0,""USERDEF_OFFSET_YI"":0," & _
         """VERT_OFFSET_OPT"":0,""USERDEF_OFFSET_ZI"":0,""USE_SHEAR_DEFORM"":true,""USE_WARPING_EFFECT"":false,""SHAPE"":""SR"",""DATATYPE"":2,""SECT_I"":{""vSIZE"":[" & JN(pDia) & ",0,0,0,0,0,0,0,0,0]}}}}}"
@@ -1313,7 +1721,11 @@ Private Sub BuildPayloads()
     Next i
     If nb > 0 Then Add "db/ELEM", "{""Assign"":{" & SbJoin(buf, nb) & "}}"
     Add "db/GRUP", "{""Assign"":{" & GrupJ() & "}}"
-    Add "db/BNGR", "{""Assign"":{""1"":{""NAME"":""Sismik"",""AUTOTYPE"":0},""2"":{""NAME"":""Statik"",""AUTOTYPE"":0}}}"
+    If nSet = 2 Then
+        Add "db/BNGR", "{""Assign"":{""1"":{""NAME"":""Sismik"",""AUTOTYPE"":0},""2"":{""NAME"":""Statik"",""AUTOTYPE"":0},""3"":{""NAME"":""YAY_ST"",""AUTOTYPE"":0},""4"":{""NAME"":""YAY_EQ"",""AUTOTYPE"":0}}}"
+    Else
+        Add "db/BNGR", "{""Assign"":{""1"":{""NAME"":""Sismik"",""AUTOTYPE"":0},""2"":{""NAME"":""Statik"",""AUTOTYPE"":0}}}"
+    End If
     ' pile springs, in chunks like NODE (R3)
     nb = 0
     For i = 1 To nSpring
@@ -1444,7 +1856,7 @@ Private Sub BuildPayloads()
     AddCombos
     AddEnvelopes
     Add "db/BCCT", "{""Assign"":{""1"":{""bSPT"":true,""bSPR"":true,""bGSPR"":true,""bCGLINK"":true,""bSSSF"":true,""bPSSF"":true,""bRLS"":true,""bCDOF"":false," & _
-        """vBOUNDARY"":[{""BGCNAME"":""ST"",""vBG"":[""Statik""]},{""BGCNAME"":""EQ"",""vBG"":[""Sismik"",""Statik""]}],""vLOADANAL"":[" & BcctRows() & "]}}}"
+        """vBOUNDARY"":[" & BcctBound() & "],""vLOADANAL"":[" & BcctRows() & "]}}}"
 End Sub
 
 Private Sub RigdNote(keys As Object, slv As Object, ByVal master As Long, ByVal slave As Long)
@@ -1704,7 +2116,8 @@ Private Function ReadBack() As String
     If RbGet("db/THIK", resp, r) Then r = r & RbN("thickness records", CountOf(resp, """T_IN"":"), 1)
     Prog "read-back groups"
     If RbGet("db/GRUP", resp, r) Then r = r & RbN("structure groups", CountOf(resp, """E_LIST"":"), nGrupW)
-    If RbGet("db/BNGR", resp, r) Then r = r & "  boundary groups Sismik / Statik " & IIf(InStr(resp, """Sismik""") > 0 And InStr(resp, """Statik""") > 0, "OK", "FAIL") & vbCrLf
+    If RbGet("db/BNGR", resp, r) Then r = r & "  boundary groups Sismik / Statik" & IIf(nSet = 2, " / YAY_ST / YAY_EQ", "") & " " & _
+        IIf(InStr(resp, """Sismik""") > 0 And InStr(resp, """Statik""") > 0 And (nSet = 1 Or (InStr(resp, """YAY_ST""") > 0 And InStr(resp, """YAY_EQ""") > 0)), "OK", "FAIL") & vbCrLf
     Prog "read-back supports"
     r = r & SpringCheck()
     If RbGet("db/RIGD", resp, r) Then r = r & RbN("rigid link records", CountOf(resp, """S_NODE"":"), nRigdRec) & RbN("rigid link slaves", SlaveCount(resp), nRigdSlv)
@@ -1870,12 +2283,42 @@ Private Function RbN(ByVal what As String, ByVal n As Long, ByVal want As Long) 
     RbN = "  " & what & " " & n & " / " & want & IIf(n = want, "", "  FAIL") & vbCrLf
 End Function
 
-' piles: one spring record per pile node
+' piles: one spring record per pile node; every item's SDx / SDy / SDz against the payload (py-springs-plan 4)
 Private Function SpringCheck() As String
-    Dim resp As String, n As Long
+    Dim resp As String, n As Long, i As Long, p As Long, q As Long, seg As String, t As Long, a As Long, b As Long, nums As Variant, k As Long
+    Dim nCmp As Long, nBad As Long, nShort As Long, bad As String, v As Double, w As Double
     If Not Api("GET", "db/NSPR", "", resp) Then SpringCheck = "  springs: FAIL (db/NSPR not readable)" & vbCrLf: Exit Function
+    resp = Replace(Replace(Replace(resp, " ", ""), vbCr, ""), vbLf, "")
     n = CountOf(resp, """ITEMS"":")
     SpringCheck = "  pile springs " & n & " / " & nSpring & IIf(n = nSpring, "", "  FAIL") & vbCrLf
+    For i = 1 To nSpring
+        p = InStr(1, resp, """" & sprId(i) & """:{""ITEMS"":[", vbBinaryCompare)
+        If p = 0 Then
+            nShort = nShort + nSet
+        Else
+            q = InStr(p + 12, resp, """ITEMS"":[", vbBinaryCompare)
+            If q = 0 Then q = Len(resp) + 1
+            seg = Mid$(resp, p, q - p)
+            a = 1
+            For t = 1 To nSet
+                a = InStr(a, seg, """SDR"":[", vbBinaryCompare)
+                If a = 0 Then nShort = nShort + 1: Exit For
+                b = InStr(a, seg, "]", vbBinaryCompare)
+                nums = Split(Mid$(seg, a + 7, b - a - 7), ",")
+                For k = 1 To 3
+                    v = Val(nums(k - 1)): w = sprV(i, t, k)
+                    nCmp = nCmp + 1
+                    If Abs(v - w) > 0.000001 * Max2(1#, Abs(w)) Then
+                        nBad = nBad + 1
+                        If Len(bad) < 200 Then bad = bad & " " & sprId(i) & "/" & t & "/" & k
+                    End If
+                Next k
+                a = b
+            Next t
+        End If
+    Next i
+    SpringCheck = SpringCheck & "  spring values " & nCmp & " compared, " & nBad & " differ" & IIf(nShort > 0, ", " & nShort & " item(s) missing in the read-back", "") & _
+        IIf(nBad + nShort > 0, "  FAIL" & bad, "") & vbCrLf
 End Function
 
 Private Function ModelIsEmpty() As Boolean
@@ -1968,6 +2411,7 @@ Private Function Summary(ByVal full As Boolean) As String
         End If
     Next k
     If Not SIGN_MEASURED Then s = "PROVISIONAL: SIGN_MEASURED = False; live builds are blocked." & vbCrLf
+    If nSet = 2 And Not TWO_SETS_MEASURED Then s = s & "PROVISIONAL: two spring sets on one node not measured (M-P1); the live Karma build with Zemin yaylari " & yayGate & " is blocked." & vbCrLf
     s = s & "Load setup " & SetupName() & Choose(ldSetup, " (every row one factored case with its own self weight and fill)", _
         " (every row a case with the column forces + a combination with the shared " & Join(ShList(), ", ") & ")", " (one pier only, as setup 1)") & vbCrLf
     s = s & "Model: " & ModelName() & Choose(mdlKind, " (all rows; seismic cases on the cracked set EQ)", " (rows that are not seismic, nothing cracked)", " (seismic rows only, everything cracked)") & vbCrLf
@@ -1977,7 +2421,8 @@ Private Function Summary(ByVal full As Boolean) As String
     s = s & "Mesh " & JN(meshM) & " m: " & nXL & " x " & nYL & " lines, " & nCnt & " nodes, " & nPlate & " plates, " & eCnt - nPlate & " pile elements; fill plates " & nFillPl & " = " & JN(Round(fillA, 3)) & " m2 (Lx Ly - column area = " & _
         JN(Round(fLx * fLy - nCol * ColArea(), 3)) & ", difference " & JN(Round(fillA - (fLx * fLy - nCol * ColArea()), 3)) & ")" & vbCrLf
     s = s & "Piles " & nPx & " x " & nPy & " D " & JN(pDia) & " m, spacing " & JN(sPx) & " / " & JN(sPy) & ", edge " & JN(Round(cPx, 3)) & " / " & JN(Round(cPy, 3)) & ", length " & JN(lPile) & " m in " & nSeg & " elements; " & _
-        nSpring & " springs kh x D x L (" & nLay & " layers), tip kv " & JN(kvTip) & "; cracked Iyy / Izz x " & JN(fPile) & vbCrLf
+        SpringLine() & "; cracked Iyy / Izz x " & JN(fPile) & vbCrLf
+    If yayGate > 1 Then s = s & SpringSummary(full)
     s = s & "Rigid links: " & nRigdRec & " records, " & nRigdSlv & " slaves (no node twice, no chained link)" & vbCrLf
     s = s & "Fill: " & JN(hFill) & " m x " & JN(gFill) & " kN/m3; plate weight " & JN(Round(wPlate, 1)) & " kN" & vbCrLf
     s = s & "Load cases: " & nCase & " (Servis " & nCls(C_SER) & ", STR Maks " & nCls(C_STRMAX) & ", STR-4 Maks " & nCls(C_STR4MAX) & ", STR Min " & nCls(C_STRMIN) & ", TKDY " & nCls(C_TKDY) & ", H-TKDY " & nCls(C_HTKDY) & _
@@ -2071,6 +2516,8 @@ Private Function OpenItems() As String
              "one factored load case per combination row, no component cases; self weight by BODF x fDC, fill as plate pressure outside the column outlines x fEV; "
     End If
     OpenItems = "Owner rules (plan D1-D9, 2026-11-27 / 2026-11-30): " & su & _
+        IIf(yayGate > 1, "pile springs (owner 2026-11-30, py-springs-plan) " & YayName() & ": static p-y curves of the PY sheet, secant at the typed y / z, nearest curve, " & _
+        "Pm per pile row from the front (largest X / Y), t-z on the shaft, Q-z alone at the tip; the EQ set is the secant at y_EQ, not the TKDY 7.3.3 initial stiffness (owner P5); ", "") & _
         "no seismic inertia of footing and fill (Q1 a, hook SeisInertia); no water; footing not reduced, piles Iyy / Izz x T_RIJITLIK_KAZIK in the cracked set; " & _
         "column base forces act at the footing top. Measured 2026-11-30: sign map (L0), case names (L1), pier link with 142 slaves (group 1, no chained links). Open: the GSD name length." & vbCrLf
 End Function
