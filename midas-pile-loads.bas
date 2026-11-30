@@ -51,22 +51,45 @@ Option Explicit
 '  / M_TESIR_DEPREM (DG2, DG3), element list M_TESIR_SECIM (DG4, used as the default of the next read).
 '  Foundation workbook (8'8, 2026-11-23): the report sheet is 2_KAZIK (no 8.6.7 page; M_KAZIK_SAYFA1 = per-pile page,
 '  M_KAZIK_SAYFA3 = the page after it), GEO_KAZIK has K:Q only (M_KAZIK_GEO).
+'  Group mode (owner 2026-11-27, docs/global-input/foundation-stage4-plan.md) = a workbook with the name T_GRUP_TABLO
+'  AND a sheet SABLON_MIDAS (8'8 with foundation group sheets); every other workbook runs all of the above as before.
+'  One Civil NX model per foundation group (one footing with its piles, the forces of every pier of the group as load
+'  cases) with per-pier envelopes ENV_SER_<pier>, ENV_STR_<pier>, ENV_DEP_<pier> (pattern ENV_PIER_FMT, one place).
+'  Group = the active sheet's group (group sheet: M_TEMEL_ZINCIR cell 1, _Y sheet: M_TEMEL_Y_NO, data sheet:
+'  M_TESIR_NO), else picked from the piled groups; scripted entries take it as their last argument (required there).
+'  Piers = T_GRUP_NO beside G_AYAK_TABLOSU, in table order; a group whose Temel Tip (column 7) is not KAZIKLI stops.
+'  Data sheet = the sheet whose sheet-level M_TESIR_NO is the group, never a SABLON_ sheet; its cells only through its
+'  sheet-level names (a missing one stops: apply the data template); no workbook-level M_KAZIK_* name is ever made.
+'  Kazik uc yukleri: one read writes every pier whose envelopes are in the model: rows by pier (table order), then pile
+'  as above (No, Sira, Kolon per pier), the pier in M_KAZIK_AYAK, the envelope-keep rule above per pier; one stamp row
+'  per pier in M_KAZIK_AYAK_DAMGA (pier, stamp as above, pile list), the summary 'n / m ayak: .. | eksik: .. | model |
+'  time' in M_KAZIK_DAMGA, M_KAZIK_ADET = all rows. A pier without envelopes in the model keeps its rows (eksik); rows
+'  of piers that left the group and rows without a pier are dropped and named. Then TEMEL_GRUP_YENILE_SESSIZ of
+'  TEMEL_GRUP (per-pile pages, GEO, numbers, lists) instead of the page growth above.
+'  Kazik tesirleri (GSD): the single combinations of each pier's envelopes, rows by pier (static, then seismic) named
+'  '<combination>_<pier>_<element>_<I|J>' ('<combination>_<element>_<I|J>' when the combination name holds the pier as
+'  a whole word); a pier keeps its rows of the model kind not read, and all its rows when it is not in the model; rows
+'  of no pier of the group are dropped; stamps per pier in M_TESIR_AYAK_DAMGA (pier, static, seismic); the capacity of
+'  M_TESIR_BLOK is checked before anything is read or written.
 '  MAPI key: read by MIDAS_CORE (G_MAPI_KEY, INPUT!T3, MIDAS_MAPI_KEY, asked; memory only).
 '  Test entries: MIDAS_KAZIK_RUN <report file> [, 1 / 2 / 3, list] (no questions), MIDAS_KAZIK_PLAN [1 / 2 / 3,
 '  list] (piles and envelopes of the open model; nothing is read from the result tables or written),
 '  MIDAS_KAZIK_PLANYAZ <report file> [, 1 / 2 / 3, list] (the plan into a file), MIDAS_KAZIK_GSD_RUN and
 '  MIDAS_KAZIK_GSD_PLANYAZ <report file> [, 1 / 2 / 3, list] (the same for the GSD block), MIDAS_KAZIK_TEST_YAZ n,
 '  <report file> (n made-up piles into KAZIK_UC without a model, then the pages; for the growth tests) [, envelopes as
-'  ENV_SER|ENV_STR, stamp text, force added to every axial] (a partial read; for the stamp tests).
+'  ENV_SER|ENV_STR, stamp text, force added to every axial] (a partial read; for the stamp tests) [, group, piers in
+'  the model as P2|P3 (default all piers of the group)], MIDAS_KAZIK_GSD_TEST_YAZ n, nComb, <report file> [, S / D
+'  (static / seismic only), stamp text, group, piers] (n made-up elements x nComb combinations into the GSD block,
+'  without a model). In group mode every scripted entry takes the group number as its last argument.
 ' ============================================================================
 
 Private Const SCRIPT_ID As String = "midas-pile-loads"
-Private Const SCRIPT_VERSION As String = "2026-11-24a"
-Private Const SCRIPT_CHANGELOG As String = "The stamp names, for each kept envelope, the read it came from (a second read of the same model named itself); Foundation workbook (8'8) too: KAZIK_UC with 2_KAZIK and GEO_KAZIK; New tool: pile forces for GSD (every combination of the envelopes, chosen elements) into the load block of MIDAS_CIKTISI_KAZIK; Choice of the piles: group KAZIK (default), group KAZIK + added elements, or only chosen elements (typed as in Civil NX, or the elements selected there); Reads the envelopes the open model has (static or seismic abutment model of the model gate) and keeps the others from the last read when the piles are the same; New: pile-head envelope loads (ENV_SER / ENV_STR / ENV_DEP, max and min) of the open abutment model into KAZIK_UC; the 2A_KAZIK per-pile table, section 8.6.7 and GEO_KAZIK grow with the pile count, page numbers and lists follow"
+Private Const SCRIPT_VERSION As String = "2026-11-27a"
+Private Const SCRIPT_CHANGELOG As String = "Foundation workbook with group sheets (8'8): one read writes every pier of the group (envelopes ENV_SER_<pier> / ENV_STR_<pier> / ENV_DEP_<pier>) into the group's MIDAS_ data sheet with a pier column and a stamp per pier; GSD loads per pier; pages by TEMEL_GRUP; abutment and single-pier workbooks unchanged; The stamp names, for each kept envelope, the read it came from; Foundation workbook (8'8): KAZIK_UC with 2_KAZIK and GEO_KAZIK; New tool: pile forces for GSD into the load block of MIDAS_CIKTISI_KAZIK; Choice of the piles: group KAZIK, + added or only chosen elements; Reads the envelopes the open model has and keeps the others when the piles are the same; New: pile-head envelope loads into KAZIK_UC, report tables grow with the pile count"
 Private Const SCRIPT_NEEDS As String = "midas-core"   ' UPDATE adds this module when the workbook lacks it
 ' macro-window row(s) of this module (PANEL reads them): order|group|title|macro|sheet|text|fields[|modules]
-'@TOOL 84|MIDAS sonu\u00E7lar\u0131|Kaz\u0131k u\u00E7 y\u00FCkleri|MIDAS_KAZIK_OKU||Civil NX'te a\u00E7\u0131k kenar ayak modelinden kaz\u0131k ba\u015Flar\u0131n\u0131n zarf y\u00FCklerini (ENV_SER / ENV_STR / ENV_DEP, en b\u00FCy\u00FCk ve en k\u00FC\u00E7\u00FCk) KAZIK_UC sayfas\u0131na okur; rapor tablolar\u0131 (2A_KAZIK, 8.6.7, GEO_KAZIK) kaz\u0131k say\u0131s\u0131na g\u00F6re b\u00FCy\u00FCr. Kaz\u0131klar alan\u0131: KAZIK grubu, gruba ek elemanlar ya da yaln\u0131z se\u00E7ilen elemanlar; liste, Civil NX'te se\u00E7ili elemanlarla dolu sorulur. Modele bir \u015Fey yazmaz.|kazik~Kaz\u0131klar~c~KAZIK grubu/KAZIK grubu + ek/Yaln\u0131z se\u00E7ilen
-'@TOOL 85|MIDAS sonu\u00E7lar\u0131|Kaz\u0131k tesirleri (GSD)|MIDAS_KAZIK_GSD_OKU||Civil NX'te a\u00E7\u0131k kenar ayak modelinden kaz\u0131k elemanlar\u0131n\u0131n tesirlerini (ENV_SER / ENV_STR / ENV_DEP zarflar\u0131n\u0131n kombinasyonlar\u0131, tek tek) MIDAS_CIKTISI_KAZIK sayfas\u0131ndaki GSD y\u00FCk blo\u011Funa okur: ad, Pu, My, Mz, Vy, Vz, T. Statik ve deprem modeli ayr\u0131 ayr\u0131 okunur, di\u011Ferinin sat\u0131rlar\u0131 kal\u0131r. Elemanlar: kaz\u0131k ba\u015Flar\u0131, ba\u015Flar + ek ya da yaln\u0131z se\u00E7ilen; liste, Civil NX'te se\u00E7ili elemanlarla dolu sorulur. Modele bir \u015Fey yazmaz.|kazik~Elemanlar~c~Kaz\u0131k ba\u015Flar\u0131/Kaz\u0131k ba\u015Flar\u0131 + ek/Yaln\u0131z se\u00E7ilen
+'@TOOL 84|MIDAS sonu\u00E7lar\u0131|Kaz\u0131k u\u00E7 y\u00FCkleri|MIDAS_KAZIK_OKU||Civil NX'te a\u00E7\u0131k modelden kaz\u0131k ba\u015Flar\u0131n\u0131n zarf y\u00FCklerini (ENV_SER / ENV_STR / ENV_DEP, en b\u00FCy\u00FCk ve en k\u00FC\u00E7\u00FCk) okur: kenar ayak dosyas\u0131nda KAZIK_UC sayfas\u0131na; temel gruplu dosyada etkin sayfan\u0131n grubunun (de\u011Filse sorulur) MIDAS_ veri sayfas\u0131na, her ayak kendi zarflar\u0131yla (ENV_SER_<ayak> ...). Rapor tablolar\u0131 kaz\u0131k say\u0131s\u0131na g\u00F6re b\u00FCy\u00FCr. Kaz\u0131klar alan\u0131: KAZIK grubu, gruba ek elemanlar ya da yaln\u0131z se\u00E7ilen elemanlar; liste, Civil NX'te se\u00E7ili elemanlarla dolu sorulur. Modele bir \u015Fey yazmaz.|kazik~Kaz\u0131klar~c~KAZIK grubu/KAZIK grubu + ek/Yaln\u0131z se\u00E7ilen
+'@TOOL 85|MIDAS sonu\u00E7lar\u0131|Kaz\u0131k tesirleri (GSD)|MIDAS_KAZIK_GSD_OKU||Civil NX'te a\u00E7\u0131k modelden kaz\u0131k elemanlar\u0131n\u0131n tesirlerini (zarflar\u0131n kombinasyonlar\u0131, tek tek) GSD y\u00FCk blo\u011Funa okur (MIDAS_CIKTISI_KAZIK ya da temel grubunun MIDAS_ veri sayfas\u0131; grupta her ayak ayr\u0131 sat\u0131rlarla): ad, Pu, My, Mz, Vy, Vz, T. Statik ve deprem modeli ayr\u0131 ayr\u0131 okunur, di\u011Ferinin sat\u0131rlar\u0131 kal\u0131r. Elemanlar: kaz\u0131k ba\u015Flar\u0131, ba\u015Flar + ek ya da yaln\u0131z se\u00E7ilen; liste, Civil NX'te se\u00E7ili elemanlarla dolu sorulur. Modele bir \u015Fey yazmaz.|kazik~Elemanlar~c~Kaz\u0131k ba\u015Flar\u0131/Kaz\u0131k ba\u015Flar\u0131 + ek/Yaln\u0131z se\u00E7ilen
 
 Private Const MSG_TITLE As String = "MIDAS_KAZIK"
 Private Const SH_UC As String = "KAZIK_UC"
@@ -90,6 +113,19 @@ Private Const TYPE_NAMES As String = "KA_TEMEL_TIPI|T_TEMEL_TIPI"
 Private Const STAMP_SEP As String = " || "                ' between the parts of the stamp
 Private Const STAMP_KEPT As String = " kept from: "
 Private Const STAMP_NONE As String = "an earlier read (not recorded)"
+' group mode (foundation workbook with group sheets, owner 2026-11-27; contract in foundation-stage4-plan.md)
+Private Const ENV_PIER_FMT As String = "<ENV>_<PIER>"   ' envelope of one pier in a group model: ENV_SER_P4 (the one place)
+Private Const N_GTAB As String = "T_GRUP_TABLO"          ' group table: row = group, column 2 = its name
+Private Const N_GROUP As String = "T_GRUP_NO"            ' Grup No beside the pier table
+Private Const N_PIERS As String = "G_AYAK_TABLOSU"       ' pier table: column 1 = pier, column COL_TYPE = Temel Tip
+Private Const COL_TYPE As Long = 7
+Private Const TYPE_PILED As String = "KAZIKLI"
+Private Const TPL_DATA As String = "SABLON_MIDAS"        ' data template: with N_GTAB it turns the group mode on
+Private Const TPL_PFX As String = "SABLON_"              ' templates are never read or written
+Private Const M_CHAIN As String = "M_TEMEL_ZINCIR"       ' group sheet: the group number in its first cell
+Private Const M_Y_NO As String = "M_TEMEL_Y_NO"          ' _Y sheet: =group
+Private Const M_DATA_NO As String = "M_TESIR_NO"         ' data sheet: =group
+Private Const REFRESH_MACRO As String = "TEMEL_GRUP.TEMEL_GRUP_YENILE_SESSIZ"
 
 Private mScripted As Boolean
 Private mLog As String
@@ -102,25 +138,27 @@ Public Sub MIDAS_KAZIK_OKU()
     UiMsg s, IIf(Left$(s, 8) = "STOPPED:", vbExclamation, vbInformation), MSG_TITLE
 End Sub
 
-Public Sub MIDAS_KAZIK_RUN(ByVal reportFile As String, Optional ByVal pileMode As Long = 1, Optional ByVal pileList As String = "")
+Public Sub MIDAS_KAZIK_RUN(ByVal reportFile As String, Optional ByVal pileMode As Long = 1, Optional ByVal pileList As String = "", Optional ByVal grp As Long = 0)
     mScripted = True
-    WriteText reportFile, RunRead(False, pileMode, pileList)
+    WriteText reportFile, RunRead(False, pileMode, pileList, grp)
 End Sub
 
-Public Function MIDAS_KAZIK_PLAN(Optional ByVal pileMode As Long = 1, Optional ByVal pileList As String = "") As String
+Public Function MIDAS_KAZIK_PLAN(Optional ByVal pileMode As Long = 1, Optional ByVal pileList As String = "", Optional ByVal grp As Long = 0) As String
     mScripted = True
-    MIDAS_KAZIK_PLAN = RunRead(True, pileMode, pileList)
+    MIDAS_KAZIK_PLAN = RunRead(True, pileMode, pileList, grp)
 End Function
 
-Public Sub MIDAS_KAZIK_PLANYAZ(ByVal reportFile As String, Optional ByVal pileMode As Long = 1, Optional ByVal pileList As String = "")
-    WriteText reportFile, MIDAS_KAZIK_PLAN(pileMode, pileList)
+Public Sub MIDAS_KAZIK_PLANYAZ(ByVal reportFile As String, Optional ByVal pileMode As Long = 1, Optional ByVal pileList As String = "", Optional ByVal grp As Long = 0)
+    WriteText reportFile, MIDAS_KAZIK_PLAN(pileMode, pileList, grp)
 End Sub
 
-' n made-up piles (elements 14000.., 4 per row, 3 m spacing) into KAZIK_UC, then the pages; for tests
-Public Sub MIDAS_KAZIK_TEST_YAZ(ByVal n As Long, ByVal reportFile As String, Optional ByVal envUse As String = "", Optional ByVal tag As String = "", Optional ByVal addP As Double = 0)
+' n made-up piles (elements 14000.., 4 per row, 3 m spacing) into KAZIK_UC, then the pages; for tests. Group mode: into
+' the group's data sheet for the piers of pierList (P2|P3; "" = every pier of the group), then the pages by TEMEL_GRUP
+Public Sub MIDAS_KAZIK_TEST_YAZ(ByVal n As Long, ByVal reportFile As String, Optional ByVal envUse As String = "", Optional ByVal tag As String = "", Optional ByVal addP As Double = 0, Optional ByVal grp As Long = 0, Optional ByVal pierList As String = "")
     Dim heads As Collection, res As Object, i As Long, e As Long, s As String, env As Variant, j As Long
     On Error GoTo Fail
     mScripted = True: mLog = ""
+    If GroupMode(ThisWorkbook) Then WriteText reportFile, TestGroup(n, envUse, tag, addP, grp, pierList): Exit Sub
     If n < 1 Or n > MAX_PILES Then Err.Raise vbObjectError + 1, , "n must be 1.." & MAX_PILES & "."
     Set heads = New Collection
     Set res = CreateObject("Scripting.Dictionary")
@@ -147,6 +185,7 @@ End Sub
 ' report pages (2A_KAZIK, GEO_KAZIK) for the pile count in KAZIK_UC; "" or a log, "FAIL:..." on an error
 Public Function KAZIK_SAYFALARI_YENILE_SESSIZ() As String
     On Error GoTo Fail
+    If GroupMode(ThisWorkbook) Then KAZIK_SAYFALARI_YENILE_SESSIZ = GroupRefreshRaw(ThisWorkbook): Exit Function
     KAZIK_SAYFALARI_YENILE_SESSIZ = PagesRefresh(ThisWorkbook)
     Exit Function
 Fail:
@@ -156,12 +195,13 @@ Fail:
 End Function
 
 ' ============================================================================
-Private Function RunRead(ByVal planOnly As Boolean, ByVal pileMode As Long, ByVal pileList As String) As String
+Private Function RunRead(ByVal planOnly As Boolean, ByVal pileMode As Long, ByVal pileList As String, Optional ByVal grp As Long = 0) As String
     Dim wb As Workbook, pj As String, tag As String, t As String, lc As Object, heads As Collection, src As String
     Dim keys As String, h As Variant, res As Object, s As String, k As Variant, envs As Object, miss As String, envUse As String, ans As Variant
     On Error GoTo Fail
     mLog = ""
     Set wb = ThisWorkbook
+    If GroupMode(wb) Then RunRead = RunReadGroup(planOnly, pileMode, pileList, grp): Exit Function
 
     ' ---- the workbook ----
     t = TemelTipi(wb)
@@ -515,7 +555,7 @@ Private Sub ReadTable(ByVal keys As String, ByVal side As String, res As Object,
     Set want = CreateObject("Scripting.Dictionary")
     For Each nm In Split(envUse, "|")
         lcs = lcs & IIf(lcs = "", "", ",") & QS(CStr(nm) & "(CB:" & side & ")")
-        want(CStr(nm)) = True
+        want(UCase$(CStr(nm))) = True
     Next nm
     body = "{""Argument"":{""TABLE_NAME"":""F"",""TABLE_TYPE"":""BEAMFORCE"",""UNIT"":{""FORCE"":""KN"",""DIST"":""M""}," & _
            """NODE_ELEMS"":{""KEYS"":[" & keys & "]},""LOAD_CASE_NAMES"":[" & lcs & "],""PARTS"":[""PartI"",""PartJ""]}}"
@@ -751,23 +791,104 @@ Public Sub MIDAS_KAZIK_GSD_OKU()
     UiMsg s, IIf(Left$(s, 8) = "STOPPED:", vbExclamation, vbInformation), MSG_TITLE
 End Sub
 
-Public Sub MIDAS_KAZIK_GSD_RUN(ByVal reportFile As String, Optional ByVal pileMode As Long = 1, Optional ByVal pileList As String = "")
+Public Sub MIDAS_KAZIK_GSD_RUN(ByVal reportFile As String, Optional ByVal pileMode As Long = 1, Optional ByVal pileList As String = "", Optional ByVal grp As Long = 0)
     mScripted = True
-    WriteText reportFile, RunGsd(False, pileMode, pileList)
+    WriteText reportFile, RunGsd(False, pileMode, pileList, grp)
 End Sub
 
-Public Sub MIDAS_KAZIK_GSD_PLANYAZ(ByVal reportFile As String, Optional ByVal pileMode As Long = 1, Optional ByVal pileList As String = "")
+Public Sub MIDAS_KAZIK_GSD_PLANYAZ(ByVal reportFile As String, Optional ByVal pileMode As Long = 1, Optional ByVal pileList As String = "", Optional ByVal grp As Long = 0)
     mScripted = True
-    WriteText reportFile, RunGsd(True, pileMode, pileList)
+    WriteText reportFile, RunGsd(True, pileMode, pileList, grp)
 End Sub
 
-Private Function RunGsd(ByVal planOnly As Boolean, ByVal pileMode As Long, ByVal pileList As String) As String
+' n made-up elements (14000.., upper end I) x nComb combinations into the GSD load block without a model; for tests.
+' kind S = static only (STR-T1..), D = seismic only (TKDY-T1..), else both. Group mode: every pier of the group (or of
+' pierList, P2|P3) gets its own combinations, those with an even number hold the pier name (STR-T2_P2)
+Public Sub MIDAS_KAZIK_GSD_TEST_YAZ(ByVal n As Long, ByVal nComb As Long, ByVal reportFile As String, Optional ByVal kind As String = "", Optional ByVal tag As String = "", Optional ByVal grp As Long = 0, Optional ByVal pierList As String = "")
+    Dim wb As Workbook, ds As Worksheet, els As Collection, i As Long, e As Long, res As Object, two As Object, s As String
+    Dim doS As Boolean, doD As Boolean, k As Long, piers As Collection, ty As String, combosOf As Object, combos As Collection
+    Dim p As Variant, want As Object, pk As Long, src As String
+    On Error GoTo Fail
+    mScripted = True: mLog = ""
+    Set wb = ThisWorkbook
+    If n < 1 Or nComb < 1 Then Err.Raise vbObjectError + 1, , "n and nComb must be 1 or more."
+    doS = (UCase$(kind) <> "D"): doD = (UCase$(kind) <> "S")
+    Set els = New Collection
+    For i = 1 To n
+        e = 13999 + i
+        els.Add Array(e, e, ((i - 1) Mod 4) * 3#, ((i - 1) \ 4) * 3#, "I")
+    Next i
+    Set res = CreateObject("Scripting.Dictionary")
+    Set two = CreateObject("Scripting.Dictionary")
+    src = "test (MIDAS_KAZIK_GSD_TEST_YAZ), " & n & " elements"
+    If tag = "" Then tag = "TEST GSD " & n & " x " & nComb
+    If GroupMode(wb) Then
+        k = PickGroup(wb, grp)
+        Set piers = GroupPiers(wb, k, ty)
+        If piers.Count = 0 Then Err.Raise vbObjectError + 30, , "Group " & k & " has no pier in the pier table (" & N_GROUP & ")."
+        If ty <> TYPE_PILED Then WriteText reportFile, "STOPPED: the foundation type of group " & k & " is " & ty & ", not " & TYPE_PILED & ": it has no piles, nothing was written.": Exit Sub
+        Set ds = GroupDataSheet(wb, k)
+        Set want = PierSet(pierList)
+        Set combosOf = CreateObject("Scripting.Dictionary")
+        For Each p In piers
+            pk = pk + 1
+            If want.Count = 0 Or want.Exists(UCase$(CStr(p))) Then
+                Set combos = TestCombos(nComb, doS, doD, CStr(p))
+                TestForces els, combos, res, pk
+            Else
+                Set combos = New Collection
+            End If
+            combosOf.Add UCase$(CStr(p)), combos
+        Next p
+        s = "Group " & k & " (" & ds.Name & ")." & vbCrLf & GsdWriteGroup(ds, piers, els, combosOf, two, res, tag, src)
+    Else
+        Set ds = SheetOf(wb, SH_GSD)
+        If ds Is Nothing Then Err.Raise vbObjectError + 1, , "This workbook has no sheet " & SH_GSD & "."
+        If GsdBlock(ds).Columns.Count <> 9 Then Err.Raise vbObjectError + 1, , "M_TESIR_BLOK must be 9 columns wide."
+        Set combos = TestCombos(nComb, doS, doD, "")
+        TestForces els, combos, res, 0
+        s = GsdWrite(ds, els, combos, two, res, doS, doD, tag, src)
+    End If
+    WriteText reportFile, "Done. " & s & mLog
+    Exit Sub
+Fail:
+    Application.ScreenUpdating = True
+    WriteText reportFile, "STOPPED: " & Err.Description & IIf(Len(mLog) > 0, vbCrLf & mLog, "")
+End Sub
+
+' made-up combinations of the GSD test: items as EnvMembers gives them
+Private Function TestCombos(ByVal nComb As Long, ByVal doS As Boolean, ByVal doD As Boolean, ByVal pier As String) As Collection
+    Dim j As Long, sfx As String
+    Set TestCombos = New Collection
+    For j = 1 To nComb
+        sfx = IIf(Len(pier) > 0 And j Mod 2 = 0, "_" & pier, "")
+        If doS Then TestCombos.Add Array("CB", "STR-T" & j & sfx, False)
+    Next j
+    For j = 1 To nComb
+        sfx = IIf(Len(pier) > 0 And j Mod 2 = 0, "_" & pier, "")
+        If doD Then TestCombos.Add Array("CB", "TKDY-T" & j & sfx, True)
+    Next j
+End Function
+
+' made-up forces of the GSD test, keyed as GsdTable keys them: Pu = 1000 pier + combination + element / 10000
+Private Sub TestForces(els As Collection, combos As Collection, res As Object, ByVal pk As Long)
+    Dim c As Variant, h As Variant, j As Long
+    For Each c In combos
+        j = j + 1
+        For Each h In els
+            res(h(0) & "|" & h(4) & "|" & c(1) & "|") = Array(1000# * pk + j + h(0) / 100000#, 1, 2, 3, 4, 5)
+        Next h
+    Next c
+End Sub
+
+Private Function RunGsd(ByVal planOnly As Boolean, ByVal pileMode As Long, ByVal pileList As String, Optional ByVal grp As Long = 0) As String
     Dim wb As Workbook, ds As Worksheet, pj As String, tag As String, t As String, lc As Object, combos As Collection, els As Collection
     Dim src As String, s As String, c As Variant, h As Variant, keys As String, res As Object, two As Object, ans As Variant
     Dim hasS As Boolean, hasD As Boolean, nS As Long, nD As Long, seenE As Object
     On Error GoTo Fail
     mLog = ""
     Set wb = ThisWorkbook
+    If GroupMode(wb) Then RunGsd = RunGsdGroup(planOnly, pileMode, pileList, grp): Exit Function
     t = TemelTipi(wb)
     If Len(t) > 0 And t <> "KAZIKLI" Then RunGsd = "STOPPED: the foundation type is " & t & ", not KAZIKLI: nothing was read.": Exit Function
     Set ds = SheetOf(wb, SH_GSD)
@@ -1262,6 +1383,1008 @@ Private Function NameOnSheet(nm As Name, ws As Worksheet) As Boolean
     NameOnSheet = (TypeOf nm.Parent Is Worksheet)
     If NameOnSheet Then NameOnSheet = (nm.Parent.Name = ws.Name)
     On Error GoTo 0
+End Function
+
+' ---- group mode: foundation workbook with group sheets (8'8, owner 2026-11-27) --------------------------------------
+' True for a workbook with the group table T_GRUP_TABLO AND the data template SABLON_MIDAS
+Private Function GroupMode(wb As Workbook) As Boolean
+    If WbName(wb, N_GTAB) Is Nothing Then Exit Function
+    GroupMode = Not SheetOf(wb, TPL_DATA) Is Nothing
+End Function
+
+Private Function RunReadGroup(ByVal planOnly As Boolean, ByVal pileMode As Long, ByVal pileList As String, ByVal grp As Long) As String
+    Dim wb As Workbook, ds As Worksheet, k As Long, piers As Collection, ty As String, pj As String, tag As String, lc As Object
+    Dim envs As Object, envOf As Object, req As String, readL As String, missL As String, partL As String, other As String
+    Dim heads As Collection, src As String, keys As String, h As Variant, res As Object, s As String, ans As Variant, nRows As Long
+    Dim tbl As Range, raw As Range, ay As Range, pst As Range
+    On Error GoTo Fail
+    Set wb = ThisWorkbook
+    k = PickGroup(wb, grp)
+    If k = 0 Then RunReadGroup = "STOPPED: no group chosen, nothing was read.": Exit Function
+    Set piers = GroupPiers(wb, k, ty)
+    If piers.Count = 0 Then RunReadGroup = "STOPPED: group " & k & " has no pier in the pier table (" & N_GROUP & "): nothing was read.": Exit Function
+    If ty <> TYPE_PILED Then RunReadGroup = "STOPPED: the foundation type of group " & k & " is " & ty & ", not " & TYPE_PILED & ": it has no piles, nothing was read.": Exit Function
+    Set ds = GroupDataSheet(wb, k)
+    GroupUcRanges ds, tbl, raw, ay, pst
+    If piers.Count > pst.Rows.Count Then Err.Raise vbObjectError + 33, , "Group " & k & " has " & piers.Count & " piers, M_KAZIK_AYAK_DAMGA of " & ds.Name & " holds " & pst.Rows.Count & "."
+
+    ' ---- the model ----
+    If Not McGetKey(wb, Not mScripted, MSG_TITLE) Then RunReadGroup = "STOPPED: no MAPI key: nothing was read.": Exit Function
+    Logp "Civil NX: model"
+    If Not Api("GET", "db/PJCF", "", pj) Then
+        If Left$(pj, 10) = "HTTP error" Or pj = "" Then RunReadGroup = "STOPPED: Civil NX does not answer (is it open, is the MAPI connected?). " & Left$(pj, 200): Exit Function
+        pj = ""
+    End If
+    tag = ModelTag(pj)
+    Logp "Civil NX: combinations"
+    Set lc = TableGet("LCOM-GEN")
+    If lc Is Nothing Then Err.Raise vbObjectError + 4, , "The open model (" & tag & ") has no load combinations (db/LCOM-GEN)."
+    Set envs = ModelEnvs(lc)
+    Set envOf = PierEnvs(envs, piers, req, readL, missL, partL)
+    If Len(readL) = 0 Then Err.Raise vbObjectError + 5, , "The open model (" & tag & ") has none of the envelopes " & EnvPattern() & " of the piers of group " & k & " (" & JoinColl(piers) & "): open the foundation model of this group."
+    other = OtherPiers(envs, piers)
+    If UiStopped() Then RunReadGroup = "STOPPED: by the user.": Exit Function
+    If pileMode < MODE_GROUP Or pileMode > MODE_ONLY Then pileMode = MODE_GROUP
+    If pileMode <> MODE_GROUP And Not mScripted Then
+        Logp "Civil NX: selected elements"
+        ans = AskPiles(CellTxt(SheetRangeOpt(ds, "M_KAZIK_KAYNAK").Cells(1, 1).Value), pileMode, False)
+        If VarType(ans) = vbBoolean Then RunReadGroup = "STOPPED: nothing was read.": Exit Function
+        pileList = CStr(ans)
+    End If
+    Logp "Civil NX: piles (" & IIf(pileMode = MODE_ONLY, "", PILE_GROUP & ", ") & "elements, nodes)"
+    Set heads = PileHeads(src, pileMode, pileList)
+    If heads.Count > MAX_PILES Then Err.Raise vbObjectError + 6, , heads.Count & " piles, the pile table holds " & MAX_PILES & "."
+    For Each h In heads
+        keys = keys & IIf(keys = "", "", ",") & h(0)
+    Next h
+    nRows = GroupRowCount(ds, piers, envOf, heads.Count)
+
+    s = "Model: " & tag & vbCrLf & "Group " & k & " (" & GroupName(wb, k) & "), data sheet " & ds.Name & vbCrLf & _
+        "Piers in this model: " & readL & vbCrLf & IIf(partL = "", "", "Only some envelopes: " & partL & " - the others are kept from the last read when the piles are the same, else emptied." & vbCrLf) & _
+        IIf(missL = "", "", "Not in this model (eksik, their rows are kept): " & missL & vbCrLf) & _
+        IIf(other = "", "", "Envelopes of piers outside group " & k & " (not read): " & other & vbCrLf) & _
+        "Piles: " & heads.Count & " (" & src & ")" & vbCrLf & "Pile rows after the read: " & nRows & " of " & MAX_PILES & vbCrLf
+    If planOnly Then
+        s = "PLAN. " & s
+        For Each h In heads
+            s = s & "  " & h(0) & " " & h(4) & "-end node " & h(1) & " x " & Format$(h(2), "0.00") & " y " & Format$(h(3), "0.00") & vbCrLf
+        Next h
+        RunReadGroup = s
+        Exit Function
+    End If
+    If nRows > MAX_PILES Then Err.Raise vbObjectError + 33, , nRows & " pile rows, the pile table of " & ds.Name & " holds " & MAX_PILES & ": nothing was read."
+    If Not mScripted Then
+        s = s & vbCrLf & "The pile-head loads of these piers replace their rows in " & ds.Name & "; the report pages follow the pile count. Continue?"
+        If UiMsg(s, vbOKCancel + vbQuestion, MSG_TITLE) <> vbOK Then RunReadGroup = "STOPPED: nothing was read.": Exit Function
+    End If
+
+    ' ---- forces ----
+    Set res = CreateObject("Scripting.Dictionary")
+    Logp "Civil NX: pile-head forces (max)"
+    ReadTable keys, "max", res, req
+    Logp "Civil NX: pile-head forces (min)"
+    ReadTable keys, "min", res, req
+    If UiStopped() Then RunReadGroup = "STOPPED: by the user (nothing was written).": Exit Function
+
+    ' ---- write ----
+    Logp "Workbook: " & ds.Name & " and the report pages"
+    s = WriteUcGroup(ds, piers, heads, res, tag & " | " & Format$(Now, "yyyy-mm-dd hh:nn"), src, envOf)
+    Logp "Workbook: report pages (TEMEL_GRUP)"
+    s = s & GroupRefresh(wb)
+    RunReadGroup = "Done. Model: " & tag & vbCrLf & "Group " & k & " (" & ds.Name & ")." & vbCrLf & s & IIf(other = "", "", "Envelopes of piers outside the group, not read: " & other & "." & vbCrLf) & mLog
+    Exit Function
+Fail:
+    Application.ScreenUpdating = True
+    Application.CutCopyMode = False
+    RunReadGroup = "STOPPED: " & Err.Description & IIf(Len(mLog) > 0, vbCrLf & mLog, "")
+End Function
+
+' model-free writer of MIDAS_KAZIK_TEST_YAZ in group mode
+Private Function TestGroup(ByVal n As Long, ByVal envUse As String, ByVal tag As String, ByVal addP As Double, ByVal grp As Long, ByVal pierList As String) As String
+    Dim wb As Workbook, k As Long, piers As Collection, ty As String, ds As Worksheet, envOf As Object, want As Object, p As Variant
+    Dim heads As Collection, res As Object, i As Long, e As Long, j As Long, pk As Long, env As Variant, s As String, x As Variant, ign As String
+    On Error GoTo Fail
+    Set wb = ThisWorkbook
+    k = PickGroup(wb, grp)
+    Set piers = GroupPiers(wb, k, ty)
+    If piers.Count = 0 Then TestGroup = "STOPPED: group " & k & " has no pier in the pier table (" & N_GROUP & "): nothing was written.": Exit Function
+    If ty <> TYPE_PILED Then TestGroup = "STOPPED: the foundation type of group " & k & " is " & ty & ", not " & TYPE_PILED & ": it has no piles, nothing was written.": Exit Function
+    Set ds = GroupDataSheet(wb, k)
+    If n < 1 Or n > MAX_PILES Then Err.Raise vbObjectError + 1, , "n must be 1.." & MAX_PILES & "."
+    If envUse = "" Then envUse = ENV_LIST
+    Set want = PierSet(pierList)
+    Set heads = New Collection
+    For i = 1 To n
+        e = 13999 + i
+        heads.Add Array(e, e, ((i - 1) Mod 4) * 3#, ((i - 1) \ 4) * 3#, "I")
+    Next i
+    Set res = CreateObject("Scripting.Dictionary")
+    Set envOf = CreateObject("Scripting.Dictionary")
+    For Each p In piers
+        pk = pk + 1
+        If want.Count = 0 Or want.Exists(UCase$(CStr(p))) Then
+            envOf(UCase$(CStr(p))) = envUse
+            For i = 1 To n
+                e = 13999 + i
+                j = 0
+                For Each env In Split(ENV_LIST, "|")
+                    j = j + 1
+                    res(e & "|" & UCase$(EnvName(CStr(env), CStr(p))) & "|max") = Array(-(10000# * pk + j * 1000 + i + addP), 1, 2, 3, 4, 5, "I[" & e & "]")
+                    res(e & "|" & UCase$(EnvName(CStr(env), CStr(p))) & "|min") = Array(-(10000# * pk + j * 1000 + 500 + i + addP), 1, 2, 3, 4, 5, "I[" & e & "]")
+                Next env
+            Next i
+        Else
+            envOf(UCase$(CStr(p))) = ""
+        End If
+    Next p
+    For Each x In want.keys
+        If Not envOf.Exists(CStr(x)) Then ign = ign & IIf(ign = "", "", ", ") & x
+    Next x
+    If Len(ign) > 0 Then mLog = mLog & "Not piers of group " & k & " (ignored): " & ign & "." & vbCrLf
+    If want.Count > 0 And CountRead(envOf) = 0 Then Err.Raise vbObjectError + 1, , "None of the piers " & ign & " is in group " & k & "."
+    If tag = "" Then tag = "TEST " & n & " piles | " & Format$(Now, "yyyy-mm-dd hh:nn")
+    s = WriteUcGroup(ds, piers, heads, res, tag, "test (MIDAS_KAZIK_TEST_YAZ)", envOf)
+    s = s & GroupRefresh(wb)
+    TestGroup = "Done. Group " & k & " (" & ds.Name & ")." & vbCrLf & s & mLog
+    Exit Function
+Fail:
+    Application.ScreenUpdating = True
+    Application.CutCopyMode = False
+    TestGroup = "STOPPED: " & Err.Description & IIf(Len(mLog) > 0, vbCrLf & mLog, "")
+End Function
+
+' the group of a read: grp > 0 as given (scripted entries), else the active sheet's group (group sheet, _Y sheet, data
+' sheet), else picked from the piled groups; 0 = cancelled. Scripted entries must give it.
+Private Function PickGroup(wb As Workbook, ByVal grp As Long) As Long
+    Dim nG As Long, k As Long, items() As String, nums() As Long, n As Long, ty As String, ps As Collection, i As Long, ws As Object
+    Dim wsh As Worksheet
+    nG = NmRange(wb, N_GTAB).Rows.Count
+    If grp > 0 Then
+        If grp > nG Then Err.Raise vbObjectError + 30, , "Group " & grp & " is not in " & N_GTAB & " (1.." & nG & ")."
+        PickGroup = grp
+        Exit Function
+    End If
+    If mScripted Then Err.Raise vbObjectError + 30, , "This workbook has foundation groups (" & N_GTAB & "): give the group number as the last argument."
+    On Error Resume Next
+    Set ws = wb.ActiveSheet
+    On Error GoTo 0
+    If Not ws Is Nothing Then
+        If TypeOf ws Is Worksheet Then
+            Set wsh = ws
+            k = SheetGroup(wsh)
+        End If
+    End If
+    If k >= 1 And k <= nG Then PickGroup = k: Exit Function
+    ReDim items(0 To nG - 1)
+    ReDim nums(1 To nG)
+    For k = 1 To nG
+        Set ps = GroupPiers(wb, k, ty)
+        If ps.Count > 0 And ty = TYPE_PILED Then
+            items(n) = "Grup " & k & ": " & GroupName(wb, k) & " (" & ps.Count & " ayak)"
+            n = n + 1
+            nums(n) = k
+        End If
+    Next k
+    If n = 0 Then Err.Raise vbObjectError + 30, , "No group of the pier table is piled (" & TYPE_PILED & "): nothing to read."
+    ReDim Preserve items(0 To n - 1)
+    i = UiChoice(U("Hangi temel grubu okunsun? (Etkin sayfa bir temel grubunun sayfas\u0131 de\u011Fil.)"), items, MSG_TITLE, 1)
+    If i >= 1 And i <= n Then PickGroup = nums(i)
+End Function
+
+' group number of a group sheet (first cell of M_TEMEL_ZINCIR), a _Y sheet (M_TEMEL_Y_NO) or a data sheet (M_TESIR_NO);
+' 0 for any other sheet and for every template
+Private Function SheetGroup(ws As Worksheet) As Long
+    Dim r As Range, v As Variant
+    If StrComp(Left$(ws.Name, Len(TPL_PFX)), TPL_PFX, vbTextCompare) = 0 Then Exit Function
+    Set r = SheetRangeOpt(ws, M_CHAIN)
+    If Not r Is Nothing Then
+        v = r.Cells(1, 1).Value
+        If Not IsError(v) Then
+            If IsNumeric(v) And Not IsEmpty(v) Then
+                If CDbl(v) = Int(CDbl(v)) And CDbl(v) >= 1 And CDbl(v) <= 100000 Then SheetGroup = CLng(v): Exit Function
+            End If
+        End If
+    End If
+    SheetGroup = NameNumber(ws, M_Y_NO)
+    If SheetGroup = 0 Then SheetGroup = NameNumber(ws, M_DATA_NO)
+End Function
+
+' piers of group k in pier-table order (T_GRUP_NO beside G_AYAK_TABLOSU); ty = KAZIKLI when every pier of the group is,
+' else the first other Temel Tip ("?" when it cannot be read)
+Private Function GroupPiers(wb As Workbook, ByVal k As Long, ByRef ty As String) As Collection
+    Dim t As Variant, g As Variant, i As Long, v As Variant, p As String, tp As String, seen As Object
+    t = NmRange(wb, N_PIERS).Value
+    g = NmRange(wb, N_GROUP).Value
+    Set seen = CreateObject("Scripting.Dictionary")
+    Set GroupPiers = New Collection
+    ty = ""
+    For i = 1 To UBound(g, 1)
+        If i > UBound(t, 1) Then Exit For
+        v = g(i, 1)
+        If Not IsError(v) Then
+            If IsNumeric(v) And Not IsEmpty(v) Then
+                If CDbl(v) = k Then
+                    p = CellTxt(t(i, 1))
+                    If Len(p) > 0 Then
+                        If seen.Exists(UCase$(p)) Then Err.Raise vbObjectError + 30, , "Pier " & p & " is twice in group " & k & " of the pier table."
+                        seen(UCase$(p)) = True
+                        GroupPiers.Add p
+                        tp = "?"
+                        If UBound(t, 2) >= COL_TYPE Then tp = NormType(t(i, COL_TYPE))
+                        If Len(tp) = 0 Then tp = "?"
+                        If tp <> TYPE_PILED Then
+                            If ty = "" Or ty = TYPE_PILED Then ty = tp
+                        ElseIf ty = "" Then
+                            ty = TYPE_PILED
+                        End If
+                    End If
+                End If
+            End If
+        End If
+    Next i
+End Function
+
+Private Function GroupName(wb As Workbook, ByVal k As Long) As String
+    On Error Resume Next
+    GroupName = CellTxt(NmRange(wb, N_GTAB).Cells(k, 2).Value)
+    On Error GoTo 0
+End Function
+
+' the data sheet of group k: sheet-level M_TESIR_NO = k, never a SABLON_ sheet
+Private Function GroupDataSheet(wb As Workbook, ByVal k As Long) As Worksheet
+    Dim ws As Worksheet
+    For Each ws In wb.Worksheets
+        If StrComp(Left$(ws.Name, Len(TPL_PFX)), TPL_PFX, vbTextCompare) <> 0 Then
+            If NameNumber(ws, M_DATA_NO) = k Then
+                If Not GroupDataSheet Is Nothing Then Err.Raise vbObjectError + 31, , "Two data sheets hold group " & k & " (" & M_DATA_NO & "): '" & GroupDataSheet.Name & "' and '" & ws.Name & "'."
+                Set GroupDataSheet = ws
+            End If
+        End If
+    Next ws
+    If GroupDataSheet Is Nothing Then Err.Raise vbObjectError + 31, , "Group " & k & " has no data sheet (sheet-level name " & M_DATA_NO & " = " & k & "): run Temel grubu sayfalari first."
+End Function
+
+' a sheet-level name of the data sheet with its size; stops when it is missing (data sheet older than the data template)
+Private Function NeedRange(ds As Worksheet, ByVal nm As String, ByVal nCols As Long, ByVal minRows As Long) As Range
+    Set NeedRange = SheetRangeOpt(ds, nm)
+    If NeedRange Is Nothing Then Err.Raise vbObjectError + 32, , "The data sheet '" & ds.Name & "' has no sheet-level name " & nm & ": apply the data template (" & TPL_DATA & ") to it, or let Temel grubu sayfalari make it again."
+    If nCols > 0 And NeedRange.Columns.Count <> nCols Then Err.Raise vbObjectError + 32, , ds.Name & ": the name " & nm & " must be " & nCols & " column(s) wide."
+    If NeedRange.Rows.Count < minRows Then Err.Raise vbObjectError + 32, , ds.Name & ": the name " & nm & " must have at least " & minRows & " rows."
+End Function
+
+' the pile areas of a data sheet, by its sheet-level names only
+Private Sub GroupUcRanges(ds As Worksheet, tbl As Range, raw As Range, ay As Range, pst As Range)
+    Set tbl = NeedRange(ds, "M_KAZIK_TABLO", 13, MAX_PILES)
+    Set raw = NeedRange(ds, "M_KAZIK_HAM", 9, 6 * MAX_PILES)
+    Set ay = NeedRange(ds, "M_KAZIK_AYAK", 1, MAX_PILES)
+    Set pst = NeedRange(ds, "M_KAZIK_AYAK_DAMGA", 3, 1)
+    NeedRange ds, "M_KAZIK_ADET", 0, 1
+    NeedRange ds, "M_KAZIK_DAMGA", 0, 1
+    NeedRange ds, "M_KAZIK_KAYNAK", 0, 1
+    If tbl.Row < 2 Or raw.Row < 2 Then Err.Raise vbObjectError + 11, , ds.Name & ": the pile tables need their header row above them."
+    If ay.Row <> tbl.Row Then Err.Raise vbObjectError + 11, , ds.Name & ": M_KAZIK_AYAK must start on the first row of M_KAZIK_TABLO."
+    If StrComp(CellTxt(tbl.Cells(0, 2).Value), "Elem", vbTextCompare) <> 0 Or StrComp(CellTxt(raw.Cells(0, 1).Value), "Elem", vbTextCompare) <> 0 Then _
+        Err.Raise vbObjectError + 11, , ds.Name & " does not have the MIDAS_KAZIK layout (header 'Elem' above the pile table and the raw table)."
+End Sub
+
+' envelope of one pier: ENV_SER + P4 -> ENV_SER_P4
+Private Function EnvName(ByVal env As String, ByVal pier As String) As String
+    EnvName = Replace(Replace(ENV_PIER_FMT, "<ENV>", env), "<PIER>", pier)
+End Function
+
+' the three envelope names of a pier as text, for messages
+Private Function EnvPattern() As String
+    Dim env As Variant
+    For Each env In Split(ENV_LIST, "|")
+        EnvPattern = EnvPattern & IIf(EnvPattern = "", "", ", ") & EnvName(CStr(env), "<pier>")
+    Next env
+End Function
+
+' the pier in an envelope name of env (pattern ENV_PIER_FMT), in capitals; "" when it is not one
+Private Function EnvPier(ByVal nm As String, ByVal env As String) As String
+    Dim a As String, b As String, p As Long
+    p = InStr(ENV_PIER_FMT, "<PIER>")
+    a = UCase$(Replace(Left$(ENV_PIER_FMT, p - 1), "<ENV>", env))
+    b = UCase$(Replace(Mid$(ENV_PIER_FMT, p + 6), "<ENV>", env))
+    nm = UCase$(nm)
+    If Len(nm) <= Len(a) + Len(b) Then Exit Function
+    If Left$(nm, Len(a)) <> a Or Right$(nm, Len(b)) <> b Then Exit Function
+    EnvPier = Mid$(nm, Len(a) + 1, Len(nm) - Len(a) - Len(b))
+End Function
+
+' the combination names of the model: capitals -> as written there
+Private Function ModelEnvs(lc As Object) As Object
+    Dim k As Variant, d As Object
+    Set d = CreateObject("Scripting.Dictionary")
+    For Each k In lc.keys
+        d(UCase$(CStr(lc(k)("NAME")))) = CStr(lc(k)("NAME"))
+    Next k
+    Set ModelEnvs = d
+End Function
+
+' per pier (capitals) the envelopes of ENV_LIST the model has for it ("ENV_SER|ENV_STR", "" = none); req = their model
+' names for ReadTable; readL / missL / partL = piers with envelopes / without / with only some of them
+Private Function PierEnvs(envs As Object, piers As Collection, ByRef req As String, ByRef readL As String, ByRef missL As String, ByRef partL As String) As Object
+    Dim p As Variant, env As Variant, nm As String, u As String, n As Long, d As Object
+    Set d = CreateObject("Scripting.Dictionary")
+    For Each p In piers
+        u = "": n = 0
+        For Each env In Split(ENV_LIST, "|")
+            nm = UCase$(EnvName(CStr(env), CStr(p)))
+            If envs.Exists(nm) Then
+                u = u & IIf(u = "", "", "|") & env
+                req = req & IIf(req = "", "", "|") & envs(nm)
+                n = n + 1
+            End If
+        Next env
+        d(UCase$(CStr(p))) = u
+        If n = 0 Then
+            missL = missL & IIf(missL = "", "", ", ") & p
+        Else
+            readL = readL & IIf(readL = "", "", ", ") & p
+            If n < 3 Then partL = partL & IIf(partL = "", "", ", ") & p & " [" & Replace(u, "|", ", ") & "]"
+        End If
+    Next p
+    Set PierEnvs = d
+End Function
+
+' piers with envelopes in the model that are not in the group
+Private Function OtherPiers(envs As Object, piers As Collection) As String
+    Dim inG As Object, seen As Object, k As Variant, env As Variant, pr As String, p As Variant
+    Set inG = CreateObject("Scripting.Dictionary")
+    Set seen = CreateObject("Scripting.Dictionary")
+    For Each p In piers
+        inG(UCase$(CStr(p))) = True
+    Next p
+    For Each k In envs.keys
+        For Each env In Split(ENV_LIST, "|")
+            pr = EnvPier(CStr(k), CStr(env))
+            If Len(pr) > 0 Then
+                If Not inG.Exists(pr) And Not seen.Exists(pr) Then
+                    seen(pr) = True
+                    OtherPiers = OtherPiers & IIf(OtherPiers = "", "", ", ") & pr
+                End If
+            End If
+        Next env
+    Next k
+End Function
+
+' pile rows after a read: a pile row per pier read now, the rows kept of every other pier of the group
+Private Function GroupRowCount(ds As Worksheet, piers As Collection, envOf As Object, ByVal nHeads As Long) As Long
+    Dim n0 As Long, a As Variant, cnt As Object, i As Long, p As Variant, pk As String
+    Set cnt = CreateObject("Scripting.Dictionary")
+    n0 = CLng(NumOr0(SheetRangeOpt(ds, "M_KAZIK_ADET").Cells(1, 1).Value))
+    If n0 > MAX_PILES Then n0 = MAX_PILES
+    If n0 > 0 Then
+        a = SheetRangeOpt(ds, "M_KAZIK_AYAK").Resize(n0 + 1).Value
+        For i = 1 To n0
+            pk = UCase$(CellTxt(a(i, 1)))
+            cnt(pk) = cnt(pk) + 1
+        Next i
+    End If
+    For Each p In piers
+        pk = UCase$(CStr(p))
+        If Len(envOf(pk)) > 0 Then
+            GroupRowCount = GroupRowCount + nHeads
+        ElseIf cnt.Exists(pk) Then
+            GroupRowCount = GroupRowCount + cnt(pk)
+        End If
+    Next p
+End Function
+
+' group mode: writes the piles of every pier of the group into the data sheet. envOf(pier in capitals) = the envelopes
+' read now for it ("ENV_SER|ENV_STR", "" = not in the model: its rows are kept); res as ReadTable fills it with the pier
+' envelopes. Rows by pier in pier-table order, then pile; stamp rows per pier; returns a summary.
+Private Function WriteUcGroup(ds As Worksheet, piers As Collection, heads As Collection, res As Object, ByVal stamp As String, ByVal src As String, envOf As Object) As String
+    Dim tbl As Range, raw As Range, ay As Range, pst As Range, n0 As Long, oldT As Variant, oldR As Variant, oldA As Variant, oldS As Variant
+    Dim rowsOf As Object, oldSt As Object, inG As Object, p As Variant, pk As String, i As Long, j As Long, r As Long, rr As Long, c As Long, oi As Long
+    Dim total As Long, out() As Variant, outA() As Variant, rw() As Variant, stOut() As Variant, h As Variant, env As Variant, side As Variant, v As Variant
+    Dim xs As Object, ys As Object, use As Object, same As Boolean, st As String, e As Long, kept As String, never As String, emptied As String
+    Dim srcs As Object, k As Variant, note As String, prevSt As String, readL As String, missL As String, drop As String, nRead As Long
+    GroupUcRanges ds, tbl, raw, ay, pst
+    If piers.Count > pst.Rows.Count Then Err.Raise vbObjectError + 33, , "The group has " & piers.Count & " piers, M_KAZIK_AYAK_DAMGA of " & ds.Name & " holds " & pst.Rows.Count & "."
+    n0 = CLng(NumOr0(SheetRangeOpt(ds, "M_KAZIK_ADET").Cells(1, 1).Value))
+    If n0 < 0 Then n0 = 0
+    If n0 > MAX_PILES Then n0 = MAX_PILES
+    Set rowsOf = CreateObject("Scripting.Dictionary")
+    If n0 > 0 Then
+        oldT = tbl.Resize(n0).Value
+        oldR = raw.Resize(6 * n0).Value
+        oldA = ay.Resize(n0 + 1).Value                       ' one row more: always a 2-D array
+        For i = 1 To n0
+            pk = UCase$(CellTxt(oldA(i, 1)))
+            If Not rowsOf.Exists(pk) Then rowsOf.Add pk, New Collection
+            rowsOf(pk).Add i
+        Next i
+    End If
+    Set oldSt = CreateObject("Scripting.Dictionary")
+    oldS = pst.Value
+    For i = 1 To UBound(oldS, 1)
+        pk = UCase$(CellTxt(oldS(i, 1)))
+        If Len(pk) > 0 And Not oldSt.Exists(pk) Then oldSt(pk) = Array(CellTxt(oldS(i, 2)), CellTxt(oldS(i, 3)))
+    Next i
+    Set inG = CreateObject("Scripting.Dictionary")
+    For Each p In piers
+        pk = UCase$(CStr(p))
+        inG(pk) = True
+        If Len(envOf(pk)) > 0 Then
+            total = total + heads.Count
+        ElseIf rowsOf.Exists(pk) Then
+            total = total + rowsOf(pk).Count
+        End If
+    Next p
+    If total > MAX_PILES Then Err.Raise vbObjectError + 33, , total & " pile rows, the pile table of " & ds.Name & " holds " & MAX_PILES & ": nothing was written."
+    If total = 0 Then Err.Raise vbObjectError + 33, , "No pier of the group has forces: nothing was written."
+    For Each k In rowsOf.keys
+        If Not inG.Exists(CStr(k)) Then drop = drop & IIf(drop = "", "", ", ") & IIf(CStr(k) = "", "without a pier", CStr(k)) & " (" & rowsOf(k).Count & ")"
+    Next k
+    ReDim out(1 To total, 1 To 13)
+    ReDim outA(1 To total, 1 To 1)
+    ReDim rw(1 To 6 * total, 1 To 9)
+    ReDim stOut(1 To pst.Rows.Count, 1 To 3)
+    Set xs = Ranks(heads, 2)
+    Set ys = Ranks(heads, 3)
+    For Each p In piers
+        pk = UCase$(CStr(p))
+        j = j + 1
+        stOut(j, 1) = CStr(p)
+        If Len(envOf(pk)) > 0 Then
+            nRead = nRead + 1
+            readL = readL & IIf(readL = "", "", ", ") & p
+            Set use = CreateObject("Scripting.Dictionary")
+            For Each env In Split(envOf(pk), "|")
+                use(CStr(env)) = True
+            Next env
+            same = False
+            If use.Count < 3 Then same = PierSame(oldT, rowsOf, pk, heads)
+            i = 0
+            For Each h In heads
+                i = i + 1
+                r = r + 1
+                out(r, 1) = i: out(r, 2) = h(0): out(r, 3) = h(1)
+                out(r, 4) = Round(h(2), 3): out(r, 5) = Round(h(3), 3)
+                out(r, 6) = ys(RKey(h(3))): out(r, 7) = xs(RKey(h(2)))
+                outA(r, 1) = CStr(p)
+                c = 7
+                For Each env In Split(ENV_LIST, "|")
+                    For Each side In Array("max", "min")
+                        c = c + 1
+                        rr = rr + 1
+                        If use.Exists(CStr(env)) Then
+                            v = ForceOf(res, h, UCase$(EnvName(CStr(env), CStr(p))), CStr(side))
+                            out(r, c) = Round(-v(0), 2)            ' compression +: Min from (max), Mak from (min)
+                            rw(rr, 1) = h(0): rw(rr, 2) = EnvName(CStr(env), CStr(p)) & "(" & side & ")": rw(rr, 3) = v(6)
+                            rw(rr, 4) = v(0): rw(rr, 5) = v(1): rw(rr, 6) = v(2): rw(rr, 7) = v(3): rw(rr, 8) = v(4): rw(rr, 9) = v(5)
+                        ElseIf same Then
+                            oi = rowsOf(pk)(i)
+                            out(r, c) = oldT(oi, c)
+                            For e = 1 To 9: rw(rr, e) = oldR(6 * (oi - 1) + c - 7, e): Next e
+                        End If
+                    Next side
+                Next env
+            Next h
+            ' the pier's stamp in the KAZIK_UC form: a partial read names its envelopes and the read of each kept one
+            st = stamp
+            If use.Count < 3 Then
+                Set srcs = CreateObject("Scripting.Dictionary")
+                kept = "": never = "": emptied = "": e = 0: prevSt = ""
+                If oldSt.Exists(pk) Then prevSt = oldSt(pk)(0)
+                For Each env In Split(ENV_LIST, "|")
+                    e = e + 1
+                    If Not use.Exists(CStr(env)) Then
+                        If Not same Then
+                            emptied = emptied & IIf(emptied = "", "", ", ") & env
+                        ElseIf CellTxt(oldT(rowsOf(pk)(1), 6 + 2 * e)) = "" Then   ' emptied by an earlier read: nothing is kept
+                            never = never & IIf(never = "", "", ", ") & env
+                        Else
+                            kept = kept & IIf(kept = "", "", ", ") & env
+                            k = StampSource(prevSt, CStr(env))
+                            srcs(k) = srcs(k) & IIf(srcs(k) = "", "", ", ") & env
+                        End If
+                    End If
+                Next env
+                st = st & " [" & Replace(envOf(pk), "|", ", ") & "]"
+                For Each k In srcs.keys
+                    st = st & STAMP_SEP & srcs(k) & STAMP_KEPT & k
+                Next k
+                If kept <> "" Then note = note & p & ": kept from the last read (same piles): " & kept & "." & vbCrLf
+                If never <> "" Then note = note & p & ": still empty (not in this model): " & never & "." & vbCrLf
+                If emptied <> "" Then note = note & p & ": emptied (not in this model, and the piles differ from the last read): " & emptied & "." & vbCrLf
+            End If
+            stOut(j, 2) = st: stOut(j, 3) = src
+        Else
+            missL = missL & IIf(missL = "", "", ", ") & p
+            If rowsOf.Exists(pk) Then
+                For Each k In rowsOf(pk)
+                    oi = CLng(k)
+                    r = r + 1
+                    For c = 1 To 13: out(r, c) = oldT(oi, c): Next c
+                    outA(r, 1) = CStr(p)
+                    For e = 1 To 6
+                        rr = rr + 1
+                        For c = 1 To 9: rw(rr, c) = oldR(6 * (oi - 1) + e, c): Next c
+                    Next e
+                Next k
+                note = note & p & ": not in this model (eksik), its " & rowsOf(pk).Count & " rows are kept." & vbCrLf
+            Else
+                note = note & p & ": not in this model (eksik), no rows yet." & vbCrLf
+            End If
+            If oldSt.Exists(pk) Then stOut(j, 2) = oldSt(pk)(0): stOut(j, 3) = oldSt(pk)(1)
+        End If
+    Next p
+    Application.ScreenUpdating = False
+    tbl.ClearContents
+    raw.ClearContents
+    ay.ClearContents
+    tbl.Resize(total).Value = out
+    ay.Resize(total).Value = outA
+    raw.Resize(6 * total).Value = rw
+    pst.Value = stOut
+    SheetRangeOpt(ds, "M_KAZIK_ADET").Cells(1, 1).Value = total
+    SheetRangeOpt(ds, "M_KAZIK_DAMGA").Cells(1, 1).Value = nRead & " / " & piers.Count & " ayak: " & readL & IIf(missL = "", "", " | eksik: " & missL) & " | " & stamp
+    If nRead > 0 Then SheetRangeOpt(ds, "M_KAZIK_KAYNAK").Cells(1, 1).Value = src
+    Application.Calculate
+    WriteUcGroup = ds.Name & ": " & total & " pile rows (" & nRead & " of " & piers.Count & " piers read: " & readL & "), " & 6 * total & " raw rows." & vbCrLf & note & _
+        IIf(drop = "", "", "Dropped (not a pier of the group): " & drop & "." & vbCrLf)
+End Function
+
+' True when the earlier rows of the pier hold these piles (elements in the same order)
+Private Function PierSame(oldT As Variant, rowsOf As Object, ByVal pk As String, heads As Collection) As Boolean
+    Dim h As Variant, i As Long
+    If Not rowsOf.Exists(pk) Then Exit Function
+    If rowsOf(pk).Count <> heads.Count Then Exit Function
+    For Each h In heads
+        i = i + 1
+        If CLng(NumOr0(oldT(rowsOf(pk)(i), 2))) <> CLng(h(0)) Then Exit Function
+    Next h
+    PierSame = True
+End Function
+
+' the pages after a write in group mode: TEMEL_GRUP's refresh; its log, or "FAIL:..." (also when it cannot be run)
+Private Function GroupRefreshRaw(wb As Workbook) As String
+    Dim r As Variant
+    On Error Resume Next
+    r = Application.Run("'" & Replace(wb.Name, "'", "''") & "'!" & REFRESH_MACRO)
+    If Err.Number <> 0 Then
+        GroupRefreshRaw = "FAIL:" & REFRESH_MACRO & " could not be run (" & Err.Description & ")."
+        Err.Clear
+    ElseIf IsError(r) Then
+        GroupRefreshRaw = "FAIL:" & REFRESH_MACRO & " returned an error value."
+    Else
+        GroupRefreshRaw = CStr(r)
+    End If
+    On Error GoTo 0
+    Application.ScreenUpdating = True
+    Application.CutCopyMode = False
+End Function
+
+Private Function GroupRefresh(wb As Workbook) As String
+    Dim r As String
+    r = GroupRefreshRaw(wb)
+    If Left$(r, 5) = "FAIL:" Then
+        GroupRefresh = "Report pages NOT refreshed: " & Mid$(r, 6) & vbCrLf
+    Else
+        GroupRefresh = "Report pages, GEO, numbers and lists refreshed (" & REFRESH_MACRO & ")." & vbCrLf & r & IIf(Len(r) = 0 Or Right$(r, 1) = vbLf, "", vbCrLf)
+    End If
+End Function
+
+' piers with envelopes read now
+Private Function CountRead(envOf As Object) As Long
+    Dim k As Variant
+    For Each k In envOf.keys
+        If Len(envOf(k)) > 0 Then CountRead = CountRead + 1
+    Next k
+End Function
+
+' "P2|P3" or "P2, P3" -> set of piers in capitals
+Private Function PierSet(ByVal txt As String) As Object
+    Dim x As Variant, d As Object
+    Set d = CreateObject("Scripting.Dictionary")
+    For Each x In Split(Replace(txt, ",", "|"), "|")
+        If Len(Trim$(CStr(x))) > 0 Then d(UCase$(Trim$(CStr(x)))) = True
+    Next x
+    Set PierSet = d
+End Function
+
+Private Function JoinColl(c As Collection) As String
+    Dim x As Variant
+    For Each x In c
+        JoinColl = JoinColl & IIf(JoinColl = "", "", ", ") & x
+    Next x
+End Function
+
+' ---- group mode: GSD load block --------------------------------------------------------------------------------------
+Private Function RunGsdGroup(ByVal planOnly As Boolean, ByVal pileMode As Long, ByVal pileList As String, ByVal grp As Long) As String
+    Dim wb As Workbook, ds As Worksheet, k As Long, piers As Collection, ty As String, pj As String, tag As String, lc As Object
+    Dim combosOf As Object, allC As Collection, cs As Collection, seenC As Object, c As Variant, p As Variant, els As Collection
+    Dim src As String, s As String, h As Variant, keys As String, res As Object, two As Object, ans As Variant, r As Range
+    Dim readL As String, missL As String, other As String, nS As Long, nD As Long, pS As Long, pD As Long, nNew As Long, nKept As Long
+    Dim blk As Range, pst As Range, def As String
+    On Error GoTo Fail
+    Set wb = ThisWorkbook
+    k = PickGroup(wb, grp)
+    If k = 0 Then RunGsdGroup = "STOPPED: no group chosen, nothing was read.": Exit Function
+    Set piers = GroupPiers(wb, k, ty)
+    If piers.Count = 0 Then RunGsdGroup = "STOPPED: group " & k & " has no pier in the pier table (" & N_GROUP & "): nothing was read.": Exit Function
+    If ty <> TYPE_PILED Then RunGsdGroup = "STOPPED: the foundation type of group " & k & " is " & ty & ", not " & TYPE_PILED & ": it has no piles, nothing was read.": Exit Function
+    Set ds = GroupDataSheet(wb, k)
+    Set blk = NeedRange(ds, "M_TESIR_BLOK", 9, 1)
+    Set pst = NeedRange(ds, "M_TESIR_AYAK_DAMGA", 3, 1)
+    If piers.Count > pst.Rows.Count Then Err.Raise vbObjectError + 33, , "Group " & k & " has " & piers.Count & " piers, M_TESIR_AYAK_DAMGA of " & ds.Name & " holds " & pst.Rows.Count & "."
+    If Not McGetKey(wb, Not mScripted, MSG_TITLE) Then RunGsdGroup = "STOPPED: no MAPI key: nothing was read.": Exit Function
+    Logp "Civil NX: model"
+    If Not Api("GET", "db/PJCF", "", pj) Then
+        If Left$(pj, 10) = "HTTP error" Or pj = "" Then RunGsdGroup = "STOPPED: Civil NX does not answer (is it open, is the MAPI connected?). " & Left$(pj, 200): Exit Function
+        pj = ""
+    End If
+    tag = ModelTag(pj)
+    Logp "Civil NX: combinations"
+    Set lc = TableGet("LCOM-GEN")
+    If lc Is Nothing Then Err.Raise vbObjectError + 4, , "The open model (" & tag & ") has no load combinations (db/LCOM-GEN)."
+    Set combosOf = CreateObject("Scripting.Dictionary")
+    Set allC = New Collection
+    Set seenC = CreateObject("Scripting.Dictionary")
+    For Each p In piers
+        Set cs = EnvMembersPier(lc, CStr(p))
+        combosOf.Add UCase$(CStr(p)), cs
+        If cs.Count > 0 Then
+            pS = 0: pD = 0
+            For Each c In cs
+                If c(2) Then pD = pD + 1 Else pS = pS + 1
+                If Not seenC.Exists(c(0) & "|" & c(1)) Then
+                    seenC(c(0) & "|" & c(1)) = True
+                    allC.Add c
+                End If
+            Next c
+            nS = nS + pS: nD = nD + pD
+            readL = readL & IIf(readL = "", "", ", ") & p & " (static " & pS & ", seismic " & pD & ")"
+        Else
+            missL = missL & IIf(missL = "", "", ", ") & p
+        End If
+    Next p
+    If allC.Count = 0 Then Err.Raise vbObjectError + 5, , "The open model (" & tag & ") has none of the envelopes " & EnvPattern() & " of the piers of group " & k & " (" & JoinColl(piers) & "): open the foundation model of this group."
+    other = OtherPiers(ModelEnvs(lc), piers)
+    If UiStopped() Then RunGsdGroup = "STOPPED: by the user.": Exit Function
+    If pileMode < MODE_GROUP Or pileMode > MODE_ONLY Then pileMode = MODE_GROUP
+    If pileMode <> MODE_GROUP And Not mScripted Then
+        Logp "Civil NX: selected elements"
+        Set r = SheetRangeOpt(ds, "M_TESIR_SECIM")
+        If Not r Is Nothing Then def = CellTxt(r.Cells(1, 1).Value)
+        ans = AskPiles(def, pileMode, True)
+        If VarType(ans) = vbBoolean Then RunGsdGroup = "STOPPED: nothing was read.": Exit Function
+        pileList = CStr(ans)
+    End If
+    Logp "Civil NX: elements"
+    Set els = GsdElems(src, pileMode, pileList)
+    For Each h In els
+        keys = keys & IIf(keys = "", "", ",") & h(0)
+    Next h
+    nNew = els.Count * (nS + nD)
+    nKept = GsdKeptCount(blk, piers, combosOf)
+    If nNew + nKept > blk.Rows.Count Then Err.Raise vbObjectError + 13, , els.Count & " elements x " & nS + nD & " combinations of the piers = " & nNew & " rows + " & nKept & " kept rows, M_TESIR_BLOK holds " & blk.Rows.Count & ": choose fewer elements (nothing was read)."
+    s = "Model: " & tag & vbCrLf & "Group " & k & " (" & GroupName(wb, k) & "), data sheet " & ds.Name & vbCrLf & _
+        "Piers in this model: " & readL & vbCrLf & IIf(missL = "", "", "Not in this model (their rows are kept): " & missL & vbCrLf) & _
+        IIf(other = "", "", "Envelopes of piers outside group " & k & " (not read): " & other & vbCrLf) & _
+        "Elements: " & els.Count & " (" & src & ")" & vbCrLf & "Rows: " & nNew & " new (at least; a combination read as max / min gives two) + " & nKept & " kept of " & blk.Rows.Count
+    If planOnly Then
+        s = "PLAN. " & s & vbCrLf
+        For Each p In piers
+            For Each c In combosOf(UCase$(CStr(p)))
+                s = s & "  " & p & ": " & c(1) & " (" & c(0) & ")" & vbCrLf
+            Next c
+        Next p
+        For Each h In els: s = s & "  " & h(0) & " " & h(4) & "-end x " & Format$(h(2), "0.00") & " y " & Format$(h(3), "0.00") & vbCrLf: Next h
+        RunGsdGroup = s
+        Exit Function
+    End If
+    If Not mScripted Then
+        s = s & vbCrLf & vbCrLf & "The rows of these piers from this model replace their rows in the GSD load block of " & ds.Name & "; cells of the block become values. Continue?"
+        If UiMsg(s, vbOKCancel + vbQuestion, MSG_TITLE) <> vbOK Then RunGsdGroup = "STOPPED: nothing was read.": Exit Function
+    End If
+    Set res = CreateObject("Scripting.Dictionary")
+    Set two = GsdForces(keys, allC, res)
+    If UiStopped() Then RunGsdGroup = "STOPPED: by the user (nothing was written).": Exit Function
+    Logp "Workbook: " & ds.Name
+    s = GsdWriteGroup(ds, piers, els, combosOf, two, res, tag, src)
+    RunGsdGroup = "Done. Model: " & tag & vbCrLf & "Group " & k & " (" & ds.Name & ")." & vbCrLf & s & mLog
+    Exit Function
+Fail:
+    Application.ScreenUpdating = True
+    RunGsdGroup = "STOPPED: " & Err.Description & IIf(Len(mLog) > 0, vbCrLf & mLog, "")
+End Function
+
+' the cases the envelopes of one pier are made of: items as EnvMembers gives them
+Private Function EnvMembersPier(lc As Object, ByVal pier As String) As Collection
+    Dim env As Variant, k As Variant, it As Variant, seen As Object, v As Variant, nm As String
+    Set EnvMembersPier = New Collection
+    Set seen = CreateObject("Scripting.Dictionary")
+    For Each env In Split(ENV_LIST, "|")
+        nm = EnvName(CStr(env), pier)
+        For Each k In lc.keys
+            If StrComp(CStr(lc(k)("NAME")), nm, vbTextCompare) = 0 Then
+                v = lc(k)("vCOMB")
+                If IsArray(v) Then
+                    For Each it In v
+                        If Not seen.Exists(it("ANAL") & "|" & it("LCNAME")) Then
+                            seen(it("ANAL") & "|" & it("LCNAME")) = True
+                            EnvMembersPier.Add Array(CStr(it("ANAL")), CStr(it("LCNAME")), (env = "ENV_DEP"))
+                        End If
+                    Next it
+                End If
+            End If
+        Next k
+    Next env
+End Function
+
+' the rows of the block by pier: oldS / oldD (pier in capitals -> Collection of 7-value rows, static / seismic), drop
+' (name -> rows) for the rows of no pier of the group; returns the rows used
+Private Function GsdOldRows(blk As Range, piers As Collection, oldS As Object, oldD As Object, drop As Object) As Long
+    Dim used As Long, v As Variant, i As Long, nm As String, pk As String, rw As Variant, cand As String
+    used = BlockUsed(blk)
+    If used > 0 Then
+        v = blk.Resize(used).Value
+        For i = 1 To used
+            nm = CellTxt(v(i, 3))
+            If Len(nm) > 0 Then
+                rw = Array(v(i, 3), v(i, 4), v(i, 5), v(i, 6), v(i, 7), v(i, 8), v(i, 9))
+                pk = UCase$(PierOfRow(nm, piers))
+                If Len(pk) = 0 Then
+                    cand = RowPierGuess(nm)
+                    drop(cand) = drop(cand) + 1
+                ElseIf IsSeismicRow(nm) Then
+                    If Not oldD.Exists(pk) Then oldD.Add pk, New Collection
+                    oldD(pk).Add rw
+                Else
+                    If Not oldS.Exists(pk) Then oldS.Add pk, New Collection
+                    oldS(pk).Add rw
+                End If
+            End If
+        Next i
+    End If
+    GsdOldRows = used
+End Function
+
+' rows the group write keeps: the model kind not read of the piers in the model, every row of the piers not in it
+Private Function GsdKeptCount(blk As Range, piers As Collection, combosOf As Object) As Long
+    Dim oldS As Object, oldD As Object, drop As Object, p As Variant, pk As String, hs As Boolean, hd As Boolean
+    Set oldS = CreateObject("Scripting.Dictionary")
+    Set oldD = CreateObject("Scripting.Dictionary")
+    Set drop = CreateObject("Scripting.Dictionary")
+    GsdOldRows blk, piers, oldS, oldD, drop
+    For Each p In piers
+        pk = UCase$(CStr(p))
+        PierKinds combosOf, pk, hs, hd
+        If Not hs And oldS.Exists(pk) Then GsdKeptCount = GsdKeptCount + oldS(pk).Count
+        If Not hd And oldD.Exists(pk) Then GsdKeptCount = GsdKeptCount + oldD(pk).Count
+    Next p
+End Function
+
+Private Sub PierKinds(combosOf As Object, ByVal pk As String, ByRef hs As Boolean, ByRef hd As Boolean)
+    Dim c As Variant
+    hs = False: hd = False
+    If Not combosOf.Exists(pk) Then Exit Sub
+    For Each c In combosOf(pk)
+        If c(2) Then hd = True Else hs = True
+    Next c
+End Sub
+
+' group mode: the GSD rows of every pier of the group; combosOf(pier in capitals) = its combinations read now (empty =
+' not in the model: its rows are kept). Order: pier-table order, static then seismic.
+Private Function GsdWriteGroup(ds As Worksheet, piers As Collection, els As Collection, combosOf As Object, two As Object, res As Object, ByVal tag As String, ByVal src As String) As String
+    Dim blk As Range, pst As Range, used As Long, i As Long, j As Long, p As Variant, pk As String, rw As Variant, lst As Collection
+    Dim oldS As Object, oldD As Object, drop As Object, oldSt As Object, c As Variant, h As Variant, sfx As Variant, sfxs As Variant
+    Dim key As String, f As Variant, n As Long, out() As Variant, stOut() As Variant, stamp As String, hs As Boolean, hd As Boolean
+    Dim kd As Long, isD As Boolean, old As Object, nNewP As Long, nKeptP As Long, nKept As Long, nS As Long, nD As Long, note As String
+    Dim dropL As String, readS As String, readD As String, v As Variant, x As Variant
+    Set blk = NeedRange(ds, "M_TESIR_BLOK", 9, 1)
+    Set pst = NeedRange(ds, "M_TESIR_AYAK_DAMGA", 3, 1)
+    If piers.Count > pst.Rows.Count Then Err.Raise vbObjectError + 33, , "The group has " & piers.Count & " piers, M_TESIR_AYAK_DAMGA of " & ds.Name & " holds " & pst.Rows.Count & "."
+    Set oldS = CreateObject("Scripting.Dictionary")
+    Set oldD = CreateObject("Scripting.Dictionary")
+    Set drop = CreateObject("Scripting.Dictionary")
+    used = GsdOldRows(blk, piers, oldS, oldD, drop)
+    Set oldSt = CreateObject("Scripting.Dictionary")
+    v = pst.Value
+    For i = 1 To UBound(v, 1)
+        pk = UCase$(CellTxt(v(i, 1)))
+        If Len(pk) > 0 And Not oldSt.Exists(pk) Then oldSt(pk) = Array(CellTxt(v(i, 2)), CellTxt(v(i, 3)))
+    Next i
+    stamp = tag & " | " & Format$(Now, "yyyy-mm-dd hh:nn") & " | " & src
+    ReDim stOut(1 To pst.Rows.Count, 1 To 3)
+    Set lst = New Collection
+    For Each p In piers
+        pk = UCase$(CStr(p))
+        j = j + 1
+        PierKinds combosOf, pk, hs, hd
+        stOut(j, 1) = CStr(p)
+        If oldSt.Exists(pk) Then stOut(j, 2) = oldSt(pk)(0): stOut(j, 3) = oldSt(pk)(1)
+        If hs Then stOut(j, 2) = stamp: readS = readS & IIf(readS = "", "", ", ") & p
+        If hd Then stOut(j, 3) = stamp: readD = readD & IIf(readD = "", "", ", ") & p
+        nNewP = 0: nKeptP = 0
+        For kd = 0 To 1
+            isD = (kd = 1)
+            If (isD And hd) Or (Not isD And hs) Then
+                For Each c In combosOf(pk)
+                    If CBool(c(2)) = isD Then
+                        If two.Exists(CStr(c(1))) Then sfxs = Array("(max)", "(min)") Else sfxs = Array("")
+                        For Each h In els
+                            For Each sfx In sfxs
+                                key = h(0) & "|" & h(4) & "|" & c(1) & "|" & sfx
+                                If Not res.Exists(key) Then Err.Raise vbObjectError + 12, , "No force for " & c(1) & sfx & " at the " & h(4) & " end of element " & h(0) & "."
+                                f = res(key)
+                                lst.Add Array(GsdRowName(c(1) & sfx, CStr(p), h(0), h(4)), Round(f(0), 2), Round(f(1), 2), Round(f(2), 2), Round(f(3), 2), Round(f(4), 2), Round(f(5), 2))
+                                nNewP = nNewP + 1
+                                If isD Then nD = nD + 1 Else nS = nS + 1
+                            Next sfx
+                        Next h
+                    End If
+                Next c
+            Else
+                If isD Then Set old = oldD Else Set old = oldS
+                If old.Exists(pk) Then
+                    For Each rw In old(pk)
+                        lst.Add rw
+                        nKeptP = nKeptP + 1
+                        If isD Then nD = nD + 1 Else nS = nS + 1
+                    Next rw
+                End If
+            End If
+        Next kd
+        nKept = nKept + nKeptP
+        If hs Or hd Then
+            note = note & p & ": " & nNewP & " rows read (" & IIf(hs, "static", "") & IIf(hs And hd, " + ", "") & IIf(hd, "seismic", "") & ")" & IIf(nKeptP > 0, ", " & nKeptP & " kept of the other model", "") & "." & vbCrLf
+        Else
+            note = note & p & ": not in this model, " & nKeptP & " rows kept." & vbCrLf
+        End If
+    Next p
+    For Each x In drop.keys
+        dropL = dropL & IIf(dropL = "", "", ", ") & IIf(CStr(x) = "", "without a pier", CStr(x)) & " (" & drop(x) & ")"
+    Next x
+    n = lst.Count
+    If n > blk.Rows.Count Then Err.Raise vbObjectError + 13, , n & " rows, M_TESIR_BLOK holds " & blk.Rows.Count & ": choose fewer elements (nothing was written)."
+    If n = 0 Then Err.Raise vbObjectError + 13, , "No rows for the GSD block: nothing was written."
+    ReDim out(1 To n, 1 To 9)
+    i = 0
+    For Each rw In lst
+        i = i + 1: out(i, 1) = i: out(i, 2) = i
+        For j = 0 To 6: out(i, 3 + j) = rw(j): Next j
+    Next rw
+    Application.ScreenUpdating = False
+    blk.Resize(n).Value = out
+    If used > n Then blk.Rows(n + 1).Resize(used - n).ClearContents
+    pst.Value = stOut
+    GsdStamp McAnchor(ds, "M_TESIR_STATIK", "DG2", True), "Statik model", IIf(readS = "", "", stamp & " | ayak: " & readS)
+    GsdStamp McAnchor(ds, "M_TESIR_DEPREM", "DG3", True), "Deprem modeli", IIf(readD = "", "", stamp & " | ayak: " & readD)
+    GsdStamp McAnchor(ds, "M_TESIR_SECIM", "DG4", True), "Elemanlar", src
+    Application.Calculate
+    Application.ScreenUpdating = True
+    GsdWriteGroup = ds.Name & ": " & n & " rows (static " & nS & ", seismic " & nD & "), " & nKept & " of them kept." & vbCrLf & note & _
+        IIf(dropL = "", "", "Dropped (not a pier of the group): " & dropL & "." & vbCrLf) & _
+        "Copy No..T (second to ninth column of the block) to GSD, run it and read the export with GSD sonuclari; until then the ratios are those of the old run." & vbCrLf
+End Function
+
+' GSD row name in group mode: <combination>_<pier>_<element>_<I|J>, without the pier when the combination holds it
+Private Function GsdRowName(ByVal comb As String, ByVal pier As String, ByVal elem As Variant, ByVal ends As String) As String
+    If HasToken(comb, pier) Then
+        GsdRowName = comb & "_" & elem & "_" & ends
+    Else
+        GsdRowName = comb & "_" & pier & "_" & elem & "_" & ends
+    End If
+End Function
+
+' the pier of a block row name '<comb>_<pier>_<elem>_<I|J>', or of '<comb>_<elem>_<I|J>' whose combination holds the pier
+' as a whole word; "" when it is none of piers
+Private Function PierOfRow(ByVal nm As String, piers As Collection) As String
+    Dim p As Long, q As Long, rest As String, x As Variant
+    p = InStrRev(nm, "_")
+    If p < 3 Then Exit Function
+    q = InStrRev(nm, "_", p - 1)
+    If q < 2 Then Exit Function
+    rest = Left$(nm, q - 1)
+    For Each x In piers
+        If Len(rest) > Len(x) + 1 Then
+            If StrComp(Right$(rest, Len(x) + 1), "_" & x, vbTextCompare) = 0 Then PierOfRow = CStr(x): Exit Function
+        End If
+    Next x
+    For Each x In piers
+        If HasToken(rest, CStr(x)) Then PierOfRow = CStr(x): Exit Function
+    Next x
+End Function
+
+' the word before '_<elem>_<I|J>' of a row name of no pier of the group (for the log), "" when there is none
+Private Function RowPierGuess(ByVal nm As String) As String
+    Dim p As Long, q As Long, rest As String
+    p = InStrRev(nm, "_")
+    If p < 3 Then Exit Function
+    q = InStrRev(nm, "_", p - 1)
+    If q < 2 Then Exit Function
+    rest = Left$(nm, q - 1)
+    p = InStrRev(rest, "_")
+    If p > 0 Then RowPierGuess = UCase$(Mid$(rest, p + 1))
+End Function
+
+' True when tok stands in s as a whole word (no letter or digit right before or after it), case ignored
+Private Function HasToken(ByVal s As String, ByVal tok As String) As Boolean
+    Dim p As Long, a As String, b As String
+    If Len(tok) = 0 Then Exit Function
+    p = InStr(1, s, tok, vbTextCompare)
+    Do While p > 0
+        a = "": b = ""
+        If p > 1 Then a = Mid$(s, p - 1, 1)
+        If p + Len(tok) <= Len(s) Then b = Mid$(s, p + Len(tok), 1)
+        If Not IsAlnum(a) And Not IsAlnum(b) Then HasToken = True: Exit Function
+        p = InStr(p + 1, s, tok, vbTextCompare)
+    Loop
+End Function
+
+Private Function IsAlnum(ByVal ch As String) As Boolean
+    If Len(ch) = 0 Then Exit Function
+    IsAlnum = (ch Like "[A-Za-z0-9]")
+End Function
+
+' ---- names of the group mode -------------------------------------------------------------------------------------
+' the workbook-level name nm, Nothing when there is none
+Private Function WbName(wb As Workbook, ByVal nm As String) As Name
+    Dim n As Name
+    On Error Resume Next
+    Set n = wb.Names(nm)
+    On Error GoTo 0
+    If Not n Is Nothing Then
+        If TypeOf n.Parent Is Workbook Then Set WbName = n: Exit Function
+    End If
+    For Each n In wb.Names
+        If StrComp(n.Name, nm, vbTextCompare) = 0 Then
+            If TypeOf n.Parent Is Workbook Then Set WbName = n: Exit Function
+        End If
+    Next n
+End Function
+
+' the sheet-level name nm of ws (never a workbook-level one of the same name)
+Private Function SheetNameObj(ws As Worksheet, ByVal nm As String) As Name
+    Dim n As Name
+    On Error Resume Next
+    Set n = ws.Names(nm)
+    On Error GoTo 0
+    If n Is Nothing Then Exit Function
+    If NameOnSheet(n, ws) Then Set SheetNameObj = n
+End Function
+
+' the cells of the sheet-level name nm of ws, Nothing when it is missing or shows another sheet
+Private Function SheetRangeOpt(ws As Worksheet, ByVal nm As String) As Range
+    Dim n As Name, r As Range
+    Set n = SheetNameObj(ws, nm)
+    If n Is Nothing Then Exit Function
+    On Error Resume Next
+    Set r = n.RefersToRange
+    On Error GoTo 0
+    If r Is Nothing Then Exit Function
+    If r.Worksheet.Name <> ws.Name Then Exit Function
+    Set SheetRangeOpt = r
+End Function
+
+' number held by a sheet-level name (=n); 0 when the sheet has no such name
+Private Function NameNumber(ws As Worksheet, ByVal nm As String) As Long
+    Dim n As Name, v As String
+    Set n = SheetNameObj(ws, nm)
+    If n Is Nothing Then Exit Function
+    v = Trim$(Mid$(n.RefersTo, 2))
+    If Len(v) > 0 And Len(v) <= 6 Then
+        If v Like String$(Len(v), "#") Then NameNumber = CLng(v)
+    End If
+End Function
+
+' a type text in capitals without Turkish letters
+Private Function NormType(ByVal v As Variant) As String
+    Dim s As String
+    If IsError(v) Then Exit Function
+    s = UCase$(Trim$(CStr(v)))
+    s = Replace(s, ChrW(304), "I"): s = Replace(s, ChrW(305), "I")
+    s = Replace(s, ChrW(214), "O"): s = Replace(s, ChrW(246), "O")
+    s = Replace(s, ChrW(220), "U"): s = Replace(s, ChrW(252), "U")
+    s = Replace(s, ChrW(286), "G"): s = Replace(s, ChrW(287), "G")
+    s = Replace(s, ChrW(350), "S"): s = Replace(s, ChrW(351), "S")
+    s = Replace(s, ChrW(199), "C"): s = Replace(s, ChrW(231), "C")
+    NormType = s
 End Function
 
 ' ---- helpers --------------------------------------------------------------------------------

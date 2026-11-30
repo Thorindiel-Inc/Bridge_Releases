@@ -1,0 +1,2444 @@
+Attribute VB_Name = "MIDAS_TEMEL"
+Option Explicit
+' ============================================================================
+'  MIDAS_TEMEL - builds the piled foundation model of ONE foundation group of the foundation workbook (8'8_..._T_...)
+'  in MIDAS Civil NX through the MAPI REST API: one footing with its piles, every combination row of every pier of the
+'  group as one factored load case, envelopes per pier for MIDAS_KAZIK / GSD_OKU (group mode).
+'  Plan and owner decisions: docs/global-input/foundation-model-plan.md (D1-D9, F1-F21, section 15 = owner answers
+'  and API review R1-R5 of 2026-11-30). Pattern: MIDAS_KENARAYAK 2026-11-19d; the routines are private copies (plan 7).
+' ----------------------------------------------------------------------------
+'  Inputs, by workbook names only; the macro writes nothing to the workbook and creates no name (F20):
+'    group   T_GRUP_TABLO (row = MATCH of the group number in its column 1; column 2 = group name), T_GRUP_NO beside
+'            G_AYAK_TABLOSU (piers of the group in table order; all KAZIKLI, else the build stops)
+'    piers   G_AYAK_TABLOSU columns 1 name, 3 section type, 4 En / Cap, 5 Boy, 6 Kalinlik, 7 Temel Tip, 8 footing h,
+'            9 footing En (along the cap), 10 footing Boy (along the bridge), 11 pile diameter; G_AYAK_KOLON (column
+'            count, spacing; empty = one column). Section, En, Boy, wall, column count and spacing and the footing columns
+'            must be equal for every pier of the group (F5), else the build stops and names the piers.
+'    group row (the row of the group in T_GRUP_TABLO): T_KAZIK_ADET_X / _Y, T_KAZIK_ARALIK_X / _Y, T_KAZIK_BOY,
+'            T_KAZIK_ELEMAN, T_KAZIK_UC_KV, T_AG_BOYU, T_RIJITLIK_KAZIK, T_DOLGU_YUKSEKLIK, T_ZEMIN_TABAKA (6 pairs bottom
+'            depth from the pile head, kh; empty pair = no layer)
+'    factors T_YUK_KATSAYI: rows DC, EV; columns Servis, STR Maks, STR-4 Maks, STR Min, TKDY, H-TKDY (owner Q2)
+'    other   T_BIRIM_AGIRLIK_DOLGU, G_BIRIM_AGIRLIK_BETONARME, G_DIGER_BETONLAR, G_PROJE_ADI / G_IDARE_ADI / G_KOPRU_ADI
+'    forces  sheet-level M_TEMEL_TESIR of the group's data sheet (sheet-level M_TESIR_NO = group; TEMEL_GRUP_TESIR):
+'            pier, combination, element, end, Pu, My, Mz, Vy, Vz, T; end J rows only
+'  Frame (F1): origin = footing centre = pier centre; X along the bridge (Temel Boy), Y along the cap (Temel En), Z up,
+'  z = 0 = footing mid-plane. Column c (of n) at (0, (c - (n+1)/2) x spacing); En runs along Y, Boy along X.
+'  Footing (F2, F3): thick plates STYPE 3, thickness 1 = h, material 2; regular grid from fixed lines (outline, pile
+'  axes, pile inscribed squares, column outer and inner outlines), each gap in round(gap / (1.1 x mesh)) parts.
+'  Piles (F6, F7, F8): grid T_KAZIK_ADET_X x _Y centred; node / element 14000 + nP x level + p, p = nY x i + j (i along
+'  X, j along Y); weightless material 3, section SR = pile diameter; springs kh x D x segment (full length at the end
+'  nodes too), tip kv x pi D^2 / 4, boundary group Statik; rigid link footing node (master) -> pile top.
+'  Pier link (F9, R2): load node 13000 + c at (0, yc, +h/2), rigid link (master) to the footing nodes of PierLinkNodes;
+'  a pile whose footing node is in that set has its top in the load node's slave list instead of its own link.
+'  Cases (F10, F11, F12, F16): one USER case per (pier, combination), name from CaseName; DC / EV factors by class from
+'  T_YUK_KATSAYI. Loads in a case (F13): CNLD on the load nodes through BaseToNodal (measured, L0), one BODF record
+'  FV [0, 0, -fDC] (group DC), PRES -(fEV x fill height x fill unit weight) on every footing plate outside the column
+'  outer outlines (group EV). Seismic inertia hook SeisInertia = 0, 0 (owner Q1 a). Envelopes (F15) ENV_SER_<pier>,
+'  ENV_STR_<pier>, ENV_DEP_<pier> (LCOM-GEN, iTYPE 1, bCB true). Boundary change (F17): seismic cases on EQ (Sismik +
+'  Statik, pile Iyy / Izz x T_RIJITLIK_KAZIK), the others on ST. Not sent (F21): EIGV, PSSF, SSPS, ACTL-M1.
+'  Load setup (owner 2026-11-30, window field Yuk kurgusu; scripted argument loadSetup):
+'    1 Tum ayaklar, ayri dolgu (default): every row of every pier = one factored load case with its own self weight (BODF x
+'      fDC) and fill (PRES x fEV), as above.
+'    2 Tum ayaklar, ortak dolgu: shared unfactored cases DC (BODF FV [0, 0, -1]) and EV (fill PRES -h x gamma) on the ST
+'      set and their copies DC-EQ / EV-EQ on the EQ set (piles cracked there); Statik sends DC / EV only, Deprem DC-EQ /
+'      EV-EQ only, Karma all four. Each row = load case '<comb>_<pier>_A' with the column forces only (CNLD), on ST or EQ as
+'      setup 1, plus an LCOM-GEN add combination '<comb>_<pier>' = 1.0 x the _A case + fDC x DC + fEV x EV (the -EQ copies
+'      for a case on EQ); the envelopes take the combinations as members (ANAL CB), as MIDAS_KENARAYAK load setup 2.
+'    3 Kritik ayak: one pier of the group only (picked in the window from the group's piers; scripted argument critPier),
+'      its rows exactly as setup 1, envelopes for that pier only.
+'  Model gate (D1, window field Model): 1 Karma (all rows), 2 Statik (rows not seismic, all on ST), 3 Deprem (seismic
+'  rows only, all on EQ); seismic = the reader's prefix test (name starts TKDY- or H-TKDY-).
+'  Live gate: SIGN_MEASURED (True since L0 measured BASE_MAP on 2026-11-30); while False OLUSTUR and BUILD stop and
+'  PAYLOAD marks PROVISIONAL.
+'  Entries: MIDAS_TEMEL_OLUSTUR (macro window), MIDAS_TEMEL_PAYLOAD outDir [, modelKind [, grp [, loadSetup [, critPier]]]]
+'  (dry run, no HTTP: NNN_<table>.json + summary.txt), MIDAS_TEMEL_BUILD reportFile, apiKey [, saveModel [, modelKind [, grp
+'  [, loadSetup [, critPier]]]]] (scripted, grp required; critPier required for loadSetup 3), MIDAS_TEMEL_ISARET_TEST reportFile, apiKey [, outDir] (scripted only: sign test L0 on an EMPTY model;
+'  doc/ANAL writes the open file; with outDir only its payloads are written, no HTTP).
+'  MAPI key: read by MIDAS_CORE (name G_MAPI_KEY, then INPUT!T3, then MIDAS_MAPI_KEY, then asked; memory only).
+' ============================================================================
+
+Private Const SCRIPT_ID As String = "midas-foundation-build"
+Private Const SCRIPT_VERSION As String = "2026-11-30a"
+Private Const SCRIPT_CHANGELOG As String = "New: piled foundation model of one foundation group of the foundation workbook (footing plates, piles with springs, pier load nodes with rigid links, every combination of every pier as one factored load case, envelopes per pier); live build blocked until the sign test L0 is done"
+Private Const SCRIPT_NEEDS As String = "midas-core"   ' UPDATE adds this module when the workbook lacks it
+' macro-window row(s) of this module (PANEL reads them): order|group|title|macro|sheet|text|fields[|modules]
+'@TOOL 72|MIDAS modelleri|Temel modeli|MIDAS_TEMEL_OLUSTUR||Civil NX'te a\u00E7\u0131k modele etkin sayfan\u0131n temel grubunun kaz\u0131kl\u0131 temel modelini kurar: temel plak, kaz\u0131klar ve yaylar\u0131, her aya\u011F\u0131n her kombinasyonu bir y\u00FCk durumu, ayak ba\u015F\u0131na zarflar. Etkin sayfa bir grup sayfas\u0131 de\u011Filse grup sorulur. A\u00E7\u0131k model silinir.|yuk~Y\u00FCk kurgusu~c~T\u00FCm ayaklar, ayr\u0131 dolgu/T\u00FCm ayaklar, ortak dolgu/Kritik ayak;model~Model~c~Karma (statik + deprem)/Statik (\u00E7atlamam\u0131\u015F)/Deprem (\u00E7atlam\u0131\u015F)
+
+Private Const MSG_TITLE As String = "MIDAS_TEMEL"
+' live gate (plan section 5): True since the sign test L0 measured BASE_MAP (2026-11-30, scratch model L0_SIGN, history);
+' set False again to block OLUSTUR and BUILD (PAYLOAD then marks the summary PROVISIONAL)
+Private Const SIGN_MEASURED As Boolean = True
+' case names (R5): True = '<combination>_<pier>' as the data sheet writes it; False = bracket-free fallback ('-max')
+Private Const NAME_BRACKETS As Boolean = True
+' map of BaseToNodal (rows FX, FY, FZ, MX, MY, MZ; columns Pu, My, Mz, Vy, Vz, T), measured by L0 on 2026-11-30:
+' FX = -Vz, FY = -Vy, FZ = -Pu, MX = -Mz, MY = +My, MZ = +T
+Private Const BASE_MAP As String = "0,0,0,0,-1,0;0,0,0,-1,0,0;-1,0,0,0,0,0;0,0,-1,0,0,0;0,1,0,0,0,0;0,0,0,0,0,1"
+Private Const LOAD0 As Long = 13000
+Private Const PILE0 As Long = 14000
+Private Const GRAV_STYP As Double = 9.806
+Private Const CHUNK As Long = 300
+Private Const PRES_BYTES As Long = 400000     ' PRES request size (R3: about 0.4 MB, the largest measured; raise after M5)
+Private Const PROG_BAR_WIDTH As Long = 24
+Private Const EPS As Double = 0.000001
+Private Const LTOL As Double = 0.0005          ' node on an outline (keys are rounded to 0.1 mm)
+Private Const PI_ As Double = 3.14159265358979
+Private Const M_FOOT As Long = 1
+Private Const ROWS_PER_PIER As Long = 44        ' combination rows of a pier today (F19: other counts are built and warned)
+Private Const GSD_MAX As Long = 3814            ' GSD rows the reader takes (plan 8)
+Private Const PILE_ROWS_MAX As Long = 1000      ' pile rows the reader takes (plan 8)
+Private Const PILE_COLOR As String = "0,72,72,0,192,192,0,72,72"
+Private Const A_SFX As String = "_A"             ' setup 2: load case of a row = its combination name + this
+Private Const COMB_BCB As Boolean = False         ' setup 2 add combinations: bCB as MIDAS_KENARAYAK load setup 2 (read live in KA1)
+Private Const ENV_PIER_FMT As String = "<ENV>_<PIER>"   ' as MIDAS_KAZIK
+Private Const N_GTAB As String = "T_GRUP_TABLO"
+Private Const N_GROUP As String = "T_GRUP_NO"
+Private Const N_PIERS As String = "G_AYAK_TABLOSU"
+Private Const N_KOLON As String = "G_AYAK_KOLON"
+Private Const TPL_DATA As String = "SABLON_MIDAS"
+Private Const TPL_PFX As String = "SABLON_"
+Private Const M_CHAIN As String = "M_TEMEL_ZINCIR"
+Private Const M_Y_NO As String = "M_TEMEL_Y_NO"
+Private Const M_DATA_NO As String = "M_TESIR_NO"
+Private Const M_BASE As String = "M_TEMEL_TESIR"
+Private Const BASE_END As String = "J"
+Private Const TYPE_PILED As String = "KAZIKLI"
+Private Const COL_SEC As Long = 3
+Private Const COL_EN As Long = 4
+Private Const COL_BOY As Long = 5
+Private Const COL_T As Long = 6
+Private Const COL_TYPE As Long = 7
+Private Const COL_H As Long = 8
+Private Const COL_FEN As Long = 9
+Private Const COL_FBOY As Long = 10
+Private Const COL_PD As Long = 11
+' classes of a combination (F11) = column of T_YUK_KATSAYI
+Private Const C_SER As Long = 1
+Private Const C_STRMAX As Long = 2
+Private Const C_STR4MAX As Long = 3
+Private Const C_STRMIN As Long = 4
+Private Const C_TKDY As Long = 5
+Private Const C_HTKDY As Long = 6
+
+' ---- inputs ----
+Private grpNo As Long, grpRow As Long, grpName As String, dsName As String
+Private nPier As Long, pierNm() As String, pierIn() As Boolean, pierNRow() As Long, pierNCase() As Long
+Private secTyp As String, cEn As Double, cBoy As Double, cT As Double, hollow As Boolean, nCol As Long, sCol As Double
+Private fLx As Double, fLy As Double, tFt As Double, pDia As Double
+Private nPx As Long, nPy As Long, sPx As Double, sPy As Double, cPx As Double, cPy As Double, lPile As Double, dzPile As Double
+Private nLay As Long, layD() As Double, layK() As Double, kvTip As Double, meshM As Double, fPile As Double
+Private hFill As Double, gFill As Double, facT(1 To 2, 1 To 6) As Double
+Private eConc As Double, denConc As Double, clsConc As String
+Private projName As String, clientName As String, bridgeName As String
+Private warnText As String, askUser As Boolean, mdlKind As Long
+Private ldSetup As Long, critPier As String, grpAll As Object, nCritOut As Long   ' load setup 1-3; setup 3 pier
+
+' ---- cases ----
+Private nCase As Long, csName() As String, csComb() As String, csPier() As Long, csCls() As Long, csF() As Double
+Private nLeft As Long, leftL As String, nGateOut As Long
+
+' ---- geometry / model ----
+Private zFt As Double, colYc() As Double
+Private xL() As Double, nXL As Long, yL() As Double, nYL As Long
+Private nodeKey As Object, idIdx As Object
+Private nId() As Long, nX() As Double, nY() As Double, nZ() As Double, nCnt As Long, nFootN As Long
+Private eId() As Long, eKind() As Long, eMem() As Long, eThk() As Long, eNds() As Long, eNn() As Long
+Private eCu() As Double, eCv() As Double, eCz() As Double, eRjt() As Boolean, ePrj() As Boolean, ePssf() As Boolean, eCnt As Long
+Private nPlate As Long, nP As Long, nSeg As Long, segL As Double
+Private pileTop() As Long, pileMaster() As Long, pileLoad() As Long
+Private lkSet() As Object, nLinkN As Long, nPileInLink As Long
+Private springs() As String, nSpring As Long
+Private nRigdRec As Long, nRigdSlv As Long
+Private nFillPl As Long, fillA As Double, fillAx As Double, fillAy As Double, wPlate As Double, wPx As Double, wPy As Double
+
+' ---- payloads / counts ----
+Private payloads As Collection
+Private progStep As Long, progTotal As Long
+Private nGrupW As Long, nBodfW As Long, nCnldN As Long, nCnldI As Long, nPresE As Long, nPresI As Long, nPresReq As Long, nSeisW As Long, nEnvW As Long, nEnvMemW As Long
+Private nShared As Long, shNm(1 To 4) As String, shEQ(1 To 4) As Boolean, shDC(1 To 4) As Boolean, nCombW As Long, nCombMemW As Long
+Private apF() As Double, prepSec As Double, outBytes As Double, presBytes As Double, maxReq As Double
+
+' ============================================================================
+'  entries
+' ============================================================================
+Public Sub MIDAS_TEMEL_OLUSTUR()
+    ' model gate (plan D1): window field model, 1 = Karma (default), 2 = Statik, 3 = Deprem
+    mdlKind = UiIdx("model", 1)
+    If mdlKind < 1 Or mdlKind > 3 Then mdlKind = 1
+    ' load setup (owner 2026-11-30): window field yuk, 1 = all piers, own fill (default), 2 = all piers, shared fill, 3 = critical pier
+    ldSetup = UiIdx("yuk", 1)
+    If ldSetup < 1 Or ldSetup > 3 Then ldSetup = 1
+    critPier = ""
+    RunBuild "", False, 0
+End Sub
+
+' dry run, no HTTP: NNN_<table>.json and summary.txt into outDir (ERROR.txt when it stops); grp 0 = the active sheet's group
+Public Sub MIDAS_TEMEL_PAYLOAD(ByVal outDir As String, Optional ByVal modelKind As Long = 1, Optional ByVal grp As Long = 0, Optional ByVal loadSetup As Long = 1, Optional ByVal critPierName As String = "")
+    mdlKind = IIf(modelKind = 2 Or modelKind = 3, modelKind, 1)
+    ldSetup = IIf(loadSetup = 2 Or loadSetup = 3, loadSetup, 1): critPier = Trim$(critPierName)
+    RunBuild outDir, True, grp
+End Sub
+
+' scripted build, no dialogs (tests); grp required
+Public Sub MIDAS_TEMEL_BUILD(ByVal reportFile As String, ByVal apiKey As String, Optional ByVal saveModel As Boolean = True, Optional ByVal modelKind As Long = 1, Optional ByVal grp As Long = 0, Optional ByVal loadSetup As Long = 1, Optional ByVal critPierName As String = "")
+    Dim rep As String
+    On Error GoTo Fail
+    askUser = False
+    mdlKind = IIf(modelKind = 2 Or modelKind = 3, modelKind, 1)
+    ldSetup = IIf(loadSetup = 2 Or loadSetup = 3, loadSetup, 1): critPier = Trim$(critPierName)
+    If grp < 1 Then Err.Raise vbObjectError + 30, , "MIDAS_TEMEL_BUILD needs the group number as its last argument."
+    PrepareModel grp
+    If Not SIGN_MEASURED Then
+        WriteText reportFile, "STOPPED: " & GateText() & vbCrLf & vbCrLf & Summary(True)
+        Application.StatusBar = False
+        Exit Sub
+    End If
+    McSetKey apiKey
+    rep = SendAll(saveModel)
+    WriteText reportFile, rep
+    Application.StatusBar = False
+    Exit Sub
+Fail:
+    WriteText reportFile, "FAIL: " & Err.Description
+    Application.StatusBar = False
+End Sub
+
+Private Sub PrepareModel(ByVal grp As Long)
+    Dim t0 As Double
+    t0 = Timer
+    warnText = ""
+    Application.StatusBar = "MIDAS_TEMEL: reading inputs..."
+    ReadInputs grp
+    Application.StatusBar = "MIDAS_TEMEL: geometry..."
+    BuildGeometry
+    Application.StatusBar = "MIDAS_TEMEL: payloads..."
+    BuildPayloads
+    prepSec = Timer - t0
+    If prepSec < 0 Then prepSec = prepSec + 86400#
+End Sub
+
+Private Sub RunBuild(ByVal outDir As String, ByVal dry As Boolean, ByVal grp As Long)
+    Dim msg As String, rep As String
+    On Error GoTo Fail
+    askUser = Not dry
+    PrepareModel grp
+    If dry Then
+        WritePayloads outDir
+        Application.StatusBar = False
+        Exit Sub
+    End If
+    If Not SIGN_MEASURED Then
+        Application.StatusBar = False
+        UiMsg "STOPPED: " & GateText() & vbCrLf & vbCrLf & Summary(False), vbExclamation, MSG_TITLE
+        Exit Sub
+    End If
+    msg = Summary(False) & vbCrLf & vbCrLf & _
+          "YES = WIPE the open Civil NX model, build the foundation model of group " & grpNo & " and SAVE it." & vbCrLf & _
+          "NO = stop, nothing is sent to Civil NX."
+    If UiMsg(msg, vbYesNo + vbQuestion, MSG_TITLE) <> vbYes Then
+        Application.StatusBar = False
+        Exit Sub
+    End If
+    rep = SendAll()
+    Application.StatusBar = False
+    UiMsg rep, IIf(InStr(rep, "FAIL") > 0, vbExclamation, vbInformation), MSG_TITLE
+    Exit Sub
+Fail:
+    Dim d As String: d = Err.Description
+    On Error Resume Next
+    Application.StatusBar = False
+    If dry Then
+        MakeDir outDir
+        WriteText outDir & "\ERROR.txt", d
+    Else
+        UiMsg "Stopped: " & d, vbCritical, MSG_TITLE
+    End If
+End Sub
+
+Private Function GateText() As String
+    GateText = "The live build is blocked: the sign and axis map from the column base forces to the nodal loads (BaseToNodal) is PROVISIONAL " & _
+        "until the sign test L0 has measured it (MIDAS_TEMEL_ISARET_TEST on an empty scratch model, then SIGN_MEASURED = True). Nothing was sent to Civil NX."
+End Function
+
+' ============================================================================
+'  inputs
+' ============================================================================
+Private Sub ReadInputs(ByVal grp As Long)
+    Dim wb As Workbook, t As Variant, kol As Variant, ps As Collection, ty As String, i As Long, k As Long, r As Range, v As Variant
+    Dim rowOf() As Long, ref As String, diff As String, s As String, nc As Long, sc As Double, j As Long, a As Double, b As Double
+    Set wb = ThisWorkbook
+    If Not GroupMode(wb) Then Err.Raise vbObjectError + 30, , "This workbook has no foundation groups (needs the name " & N_GTAB & " and the sheet " & TPL_DATA & "): the foundation model is built from the 8'8 workbook with group sheets only."
+    grpNo = PickGroup(wb, grp)
+    If grpNo < 1 Then Err.Raise vbObjectError + 60, , "Cancelled."
+    grpRow = GroupRow(wb, grpNo)
+    grpName = CellTxt(NmRange(wb, N_GTAB).Cells(grpRow, 2).Value)
+    Set ps = GroupPiers(wb, grpNo, ty)
+    If ps.Count = 0 Then Err.Raise vbObjectError + 31, , "Group " & grpNo & " has no pier (" & N_GROUP & " beside " & N_PIERS & ")."
+    If ty <> TYPE_PILED Then Err.Raise vbObjectError + 31, , "Group " & grpNo & " is " & ty & ": only piled (" & TYPE_PILED & ") groups are built; shallow (YUZEYSEL) foundations are out of scope of this macro."
+    Set grpAll = CreateObject("Scripting.Dictionary"): grpAll.CompareMode = vbTextCompare
+    For k = 1 To ps.Count: grpAll(CStr(ps(k)(0))) = 1: Next k
+    If ldSetup = 3 Then Set ps = CritPiers(ps)
+    nPier = ps.Count
+    ReDim pierNm(1 To nPier): ReDim pierIn(1 To nPier): ReDim pierNRow(1 To nPier): ReDim pierNCase(1 To nPier): ReDim rowOf(1 To nPier)
+    For k = 1 To nPier
+        pierNm(k) = ps(k)(0): rowOf(k) = ps(k)(1)
+    Next k
+    t = NmRange(wb, N_PIERS).Value
+    kol = NmRange(wb, N_KOLON).Value
+    If UBound(t, 2) < COL_PD Then Err.Raise vbObjectError + 32, , N_PIERS & " must be " & COL_PD & " columns wide."
+    ' F5: section, size, wall, column count and spacing, and the footing columns equal for every pier of the group
+    ref = PierSig(t, kol, rowOf(1))
+    For k = 2 To nPier
+        s = PierSig(t, kol, rowOf(k))
+        If s <> ref Then diff = diff & IIf(diff = "", "", ", ") & pierNm(k) & " (" & s & ")"
+    Next k
+    If diff <> "" Then Err.Raise vbObjectError + 33, , "The piers of group " & grpNo & " differ in section, size, wall, column count / spacing or footing (pier table columns 3-6, 8-11, " & N_KOLON & "): " & _
+        pierNm(1) & " (" & ref & ") against " & diff & ". One model serves every pier of a group only when these are equal."
+    i = rowOf(1)
+    secTyp = Fold(CellTxt(t(i, COL_SEC)))
+    cEn = NumOr0(t(i, COL_EN)): cBoy = NumOr0(t(i, COL_BOY)): cT = NumOr0(t(i, COL_T))
+    nCol = ColCount(kol, i): sCol = 0
+    If nCol > 1 Then sCol = NumOr0(kol(i, 2))
+    If nCol > 1 And sCol <= 0 Then Err.Raise vbObjectError + 34, , "Pier " & pierNm(1) & " has " & nCol & " columns but no Kolon Araligi (" & N_KOLON & " column 2)."
+    Select Case secTyp
+        Case "KUTU"
+            If cEn <= 0 Or cBoy <= 0 Or cT <= 0 Then Err.Raise vbObjectError + 34, , "KUTU pier " & pierNm(1) & ": En, Boy and Kalinlik must be > 0."
+            If 2 * cT >= Min2(cEn, cBoy) - EPS Then Err.Raise vbObjectError + 34, , "KUTU pier " & pierNm(1) & ": wall " & JN(cT) & " m leaves no hole in " & JN(cEn) & " x " & JN(cBoy) & " m."
+            hollow = True
+        Case "DIKDORTGEN"
+            If cEn <= 0 Or cBoy <= 0 Then Err.Raise vbObjectError + 34, , "DIKDORTGEN pier " & pierNm(1) & ": En and Boy must be > 0."
+            hollow = False
+        Case "DAIRESEL"
+            If cEn <= 0 Then Err.Raise vbObjectError + 34, , "DAIRESEL pier " & pierNm(1) & ": the diameter (column 4) must be > 0."
+            cBoy = cEn
+            ' plan F4: with a wall t also the inner circle (MIDAS_KOPRU builds DAIRESEL as a solid SR section)
+            hollow = (cT > EPS)
+            ' owner 2026-11-30: only the solid round column is built for now; the hollow one is coded but not tested
+            If hollow Then Err.Raise vbObjectError + 35, , "DAIRESEL pier " & pierNm(1) & " has a wall (Kalinlik " & JN(cT) & " m): a hollow round column is not built yet (solid round, KUTU and DIKDORTGEN only)."
+        Case "OVAL"
+            If cEn <= 0 Or cBoy <= 0 Then Err.Raise vbObjectError + 34, , "OVAL pier " & pierNm(1) & ": En and Boy must be > 0."
+            hollow = False   ' MIDAS_KOPRU builds OVAL as the solid STRK section
+            ' owner 2026-11-30: OVAL is coded but not tested; it is built later
+            Err.Raise vbObjectError + 35, , "OVAL pier " & pierNm(1) & ": the OVAL column is not built yet (KUTU, DIKDORTGEN and solid DAIRESEL only)."
+        Case Else
+            Err.Raise vbObjectError + 35, , "Section type '" & CellTxt(t(i, COL_SEC)) & "' of group " & grpNo & " is not built (KUTU, DIKDORTGEN, DAIRESEL, OVAL only; ALTIGEN and 2 KUTU are not built by MIDAS_KOPRU either)."
+    End Select
+    tFt = Num(t(i, COL_H), N_PIERS & " column 8 (footing h) of " & pierNm(1))
+    fLy = Num(t(i, COL_FEN), N_PIERS & " column 9 (footing En) of " & pierNm(1))
+    fLx = Num(t(i, COL_FBOY), N_PIERS & " column 10 (footing Boy) of " & pierNm(1))
+    pDia = Num(t(i, COL_PD), N_PIERS & " column 11 (pile diameter) of " & pierNm(1))
+    If tFt <= 0 Or fLx <= 0 Or fLy <= 0 Or pDia <= 0 Then Err.Raise vbObjectError + 36, , "Footing h, En, Boy and the pile diameter of group " & grpNo & " must be > 0."
+    ' group row inputs (owner 2026-11-30, plan 4)
+    a = GrpVal(wb, "T_KAZIK_ADET_X"): b = GrpVal(wb, "T_KAZIK_ADET_Y")
+    If a < 1 Or b < 1 Or a <> Int(a) Or b <> Int(b) Then Err.Raise vbObjectError + 36, , "T_KAZIK_ADET_X / _Y of group " & grpNo & " must be whole numbers >= 1 (" & JN(a) & " / " & JN(b) & ")."
+    nPx = CLng(a): nPy = CLng(b)
+    sPx = GrpVal(wb, "T_KAZIK_ARALIK_X"): sPy = GrpVal(wb, "T_KAZIK_ARALIK_Y")
+    If (nPx > 1 And sPx <= 0) Or (nPy > 1 And sPy <= 0) Then Err.Raise vbObjectError + 36, , "T_KAZIK_ARALIK_X / _Y of group " & grpNo & " must be > 0."
+    lPile = GrpVal(wb, "T_KAZIK_BOY"): dzPile = GrpVal(wb, "T_KAZIK_ELEMAN"): kvTip = GrpVal(wb, "T_KAZIK_UC_KV")
+    meshM = GrpVal(wb, "T_AG_BOYU"): fPile = GrpVal(wb, "T_RIJITLIK_KAZIK"): hFill = GrpVal(wb, "T_DOLGU_YUKSEKLIK")
+    If lPile <= 0 Or dzPile <= 0 Then Err.Raise vbObjectError + 36, , "T_KAZIK_BOY and T_KAZIK_ELEMAN of group " & grpNo & " must be > 0."
+    If kvTip < 0 Then Err.Raise vbObjectError + 36, , "T_KAZIK_UC_KV of group " & grpNo & " must be >= 0."
+    If meshM < 0.1 Then Err.Raise vbObjectError + 36, , "T_AG_BOYU of group " & grpNo & " = " & JN(meshM) & " m is too small (0.1 m at least)."
+    If fPile <= 0 Then Err.Raise vbObjectError + 36, , "T_RIJITLIK_KAZIK of group " & grpNo & " must be > 0."
+    If hFill < 0 Then Err.Raise vbObjectError + 36, , "T_DOLGU_YUKSEKLIK of group " & grpNo & " must be >= 0."
+    ReadLayers wb
+    ReadFactors wb
+    gFill = NV("T_BIRIM_AGIRLIK_DOLGU")
+    If gFill <= 0 And hFill > 0 Then Err.Raise vbObjectError + 36, , "T_BIRIM_AGIRLIK_DOLGU must be > 0."
+    Set r = NmRange(wb, "G_DIGER_BETONLAR")
+    clsConc = Trim$(CStr(r.Cells(1, 1).Value))
+    eConc = Num(r.Cells(1, 2).Value, "G_DIGER_BETONLAR E (MPa)") * 1000#
+    denConc = NV("G_BIRIM_AGIRLIK_BETONARME")
+    projName = NSOr("G_PROJE_ADI"): clientName = NSOr("G_IDARE_ADI"): bridgeName = NSOr("G_KOPRU_ADI")
+    ReadCases
+End Sub
+
+' setup 3 (Kritik ayak): the one pier of the group to build; picked in the window, given by the scripted entries
+Private Function CritPiers(ps As Collection) As Collection
+    Dim items() As String, k As Long, i As Long, lst As String
+    ReDim items(0 To ps.Count - 1)
+    For k = 1 To ps.Count
+        items(k - 1) = CStr(ps(k)(0))
+        lst = lst & IIf(lst = "", "", ", ") & ps(k)(0)
+    Next k
+    If critPier = "" Then
+        If Not askUser Then Err.Raise vbObjectError + 30, , "Load setup 3 (Kritik ayak) needs the pier as the last argument (group " & grpNo & ": " & lst & ")."
+        i = UiChoice(U("Kritik ayak: grup ") & grpNo & U(" i\u00E7in hangi aya\u011F\u0131n y\u00FCkleri kurulsun?"), items, MSG_TITLE, 1)
+        If i < 1 Or i > ps.Count Then Err.Raise vbObjectError + 60, , "Cancelled."
+        critPier = CStr(ps(i)(0))
+    End If
+    Set CritPiers = New Collection
+    For k = 1 To ps.Count
+        If StrComp(CStr(ps(k)(0)), critPier, vbTextCompare) = 0 Then CritPiers.Add ps(k): critPier = CStr(ps(k)(0)): Exit Function
+    Next k
+    Err.Raise vbObjectError + 30, , "Pier " & critPier & " is not in group " & grpNo & " (piers: " & lst & "); Kritik ayak builds a pier of the group only."
+End Function
+
+' one text of the values that must be equal in a group (F5 + footing columns 8-11)
+Private Function PierSig(t As Variant, kol As Variant, ByVal i As Long) As String
+    Dim nc As Long, sc As Double
+    nc = ColCount(kol, i)
+    If nc > 1 Then sc = NumOr0(kol(i, 2))
+    PierSig = Fold(CellTxt(t(i, COL_SEC))) & " " & JN(NumOr0(t(i, COL_EN))) & " x " & JN(NumOr0(t(i, COL_BOY))) & " t " & JN(NumOr0(t(i, COL_T))) & _
+        ", " & nc & " column(s)" & IIf(nc > 1, " at " & JN(sc), "") & "; footing " & CellTxt(t(i, COL_H)) & " / " & CellTxt(t(i, COL_FEN)) & " / " & CellTxt(t(i, COL_FBOY)) & ", D " & CellTxt(t(i, COL_PD))
+End Function
+
+' Kolon Sayisi of pier-table row i; empty or text = one column
+Private Function ColCount(kol As Variant, ByVal i As Long) As Long
+    Dim v As Variant
+    ColCount = 1
+    If i > UBound(kol, 1) Then Exit Function
+    v = kol(i, 1)
+    If IsError(v) Then Exit Function
+    If IsEmpty(v) Or Not IsNumeric(v) Then Exit Function
+    If CDbl(v) < 1 Or CDbl(v) <> Int(CDbl(v)) Then Err.Raise vbObjectError + 34, , N_KOLON & " row " & i & ": Kolon Sayisi '" & CStr(v) & "' is not a whole number >= 1."
+    ColCount = CLng(v)
+End Function
+
+' value of a group-row input: the cell of name nm on the sheet row of the group's row in T_GRUP_TABLO (plan 4: rows
+' 20-39 = the rows of T_GRUP_TABLO); a missing name, a name that does not cover that row or an empty cell stops
+Private Function GrpVal(wb As Workbook, ByVal nm As String) As Double
+    GrpVal = Num(GrpCell(wb, nm, 1).Value, nm & " (group " & grpNo & ")")
+End Function
+
+Private Function GrpCell(wb As Workbook, ByVal nm As String, ByVal col As Long) As Range
+    Dim r As Range, g As Range, ix As Long
+    Set g = NmRange(wb, N_GTAB)
+    Set r = NmRange(wb, nm)
+    If r.Worksheet.Name <> g.Worksheet.Name Then Err.Raise vbObjectError + 37, , "Name " & nm & " is not on the sheet of " & N_GTAB & " (" & g.Worksheet.Name & ")."
+    ix = g.Row + grpRow - 1 - r.Row + 1
+    If ix < 1 Or ix > r.Rows.Count Then Err.Raise vbObjectError + 37, , "Name " & nm & " does not cover the row of group " & grpNo & " in " & N_GTAB & "."
+    If col > r.Columns.Count Then Err.Raise vbObjectError + 37, , "Name " & nm & " must be at least " & col & " columns wide."
+    Set GrpCell = r.Cells(ix, col)
+End Function
+
+' T_ZEMIN_TABAKA on the group's row: 6 pairs (bottom depth from the pile head, kh); empty pair = no layer
+Private Sub ReadLayers(wb As Workbook)
+    Dim r As Range, i As Long, d As Variant, k As Variant, nPair As Long
+    Set r = NmRange(wb, "T_ZEMIN_TABAKA")
+    If r.Columns.Count < 2 Then Err.Raise vbObjectError + 38, , "T_ZEMIN_TABAKA must hold pairs (bottom depth, kh)."
+    nPair = r.Columns.Count \ 2
+    nLay = 0
+    ReDim layD(1 To nPair): ReDim layK(1 To nPair)
+    For i = 1 To nPair
+        d = GrpCell(wb, "T_ZEMIN_TABAKA", 2 * i - 1).Value: k = GrpCell(wb, "T_ZEMIN_TABAKA", 2 * i).Value
+        If CellTxt(d) = "" And CellTxt(k) = "" Then
+            ' empty pair = no layer
+        ElseIf NumOr0(d) > 0 And NumOr0(k) > 0 Then
+            nLay = nLay + 1: layD(nLay) = CDbl(d): layK(nLay) = CDbl(k)
+            If nLay > 1 Then
+                If layD(nLay) <= layD(nLay - 1) Then Err.Raise vbObjectError + 38, , "T_ZEMIN_TABAKA group " & grpNo & ": layer bottoms must increase (pair " & i & ")."
+            End If
+        Else
+            Err.Raise vbObjectError + 38, , "T_ZEMIN_TABAKA group " & grpNo & " pair " & i & ": bottom depth and kh must both be numbers > 0 (or both empty); found '" & CellTxt(d) & "' / '" & CellTxt(k) & "'."
+        End If
+    Next i
+    If nLay = 0 Then Err.Raise vbObjectError + 38, , "T_ZEMIN_TABAKA holds no layer for group " & grpNo & " (bottom depth and kh > 0)."
+    If layD(nLay) < lPile - EPS Then Warn "Soil layers of group " & grpNo & " end at " & JN(layD(nLay)) & " m, the piles at " & JN(lPile) & " m: the last kh (" & JN(layK(nLay)) & ") is used below."
+End Sub
+
+' T_YUK_KATSAYI (owner Q2): 2 rows (DC, EV) x 6 columns (Servis, STR Maks, STR-4 Maks, STR Min, TKDY, H-TKDY), as typed
+Private Sub ReadFactors(wb As Workbook)
+    Dim r As Range, i As Long, j As Long, lb As String
+    Set r = NmRange(wb, "T_YUK_KATSAYI")
+    If r.Rows.Count <> 2 Or r.Columns.Count <> 6 Then Err.Raise vbObjectError + 39, , "T_YUK_KATSAYI must be 2 rows (DC, EV) x 6 columns (Servis, STR Maks, STR-4 Maks, STR Min, TKDY, H-TKDY)."
+    For i = 1 To 2
+        For j = 1 To 6
+            facT(i, j) = Num(r.Cells(i, j).Value, "T_YUK_KATSAYI " & Choose(i, "DC", "EV") & " " & ClassName(j))
+        Next j
+        If r.Column > 1 Then
+            lb = UCase$(CellTxt(r.Cells(i, 0).Value))
+            If lb <> Choose(i, "DC", "EV") Then Warn "T_YUK_KATSAYI row " & i & " is labelled '" & lb & "'; it is read as " & Choose(i, "DC", "EV") & " (rows are fixed)."
+        End If
+    Next i
+End Sub
+
+Private Function ClassName(ByVal c As Long) As String
+    Select Case c
+        Case C_SER: ClassName = "Servis"
+        Case C_STRMAX: ClassName = "STR Maks"
+        Case C_STR4MAX: ClassName = "STR-4 Maks"
+        Case C_STRMIN: ClassName = "STR Min"
+        Case C_TKDY: ClassName = "TKDY"
+        Case C_HTKDY: ClassName = "H-TKDY"
+        Case Else: ClassName = "?"
+    End Select
+End Function
+
+' ---- cases (F10, F11, F16, F19) ----
+Private Sub ReadCases()
+    Dim ds As Worksheet, r As Range, v As Variant, i As Long, k As Long, pr As String, comb As String, en As String
+    Dim pIdx As Object, per() As Object, ord() As Collection, it As Variant, nOther As Long, otherL As Object, nEnd As Long, nBad As Long
+    Dim c As Long, cb As Variant, rowsC As Collection, j As Long, cls As Long, seis As Boolean, tot As Long, nm As String
+    Dim elems As Object, srt As Variant, colOf As Object, fv(1 To 6) As Double, elem As Double, seen As Object, filled() As Boolean, noRows As String
+    Set ds = GroupDataSheet(ThisWorkbook, grpNo)
+    dsName = ds.Name
+    nCritOut = 0
+    Set r = SheetRangeOpt(ds, M_BASE)
+    If r Is Nothing Then Err.Raise vbObjectError + 40, , "The data sheet '" & ds.Name & "' has no sheet-level name " & M_BASE & ": apply the data template or let Temel grubu sayfalari make it again."
+    If r.Columns.Count < 10 Then Err.Raise vbObjectError + 40, , ds.Name & ": " & M_BASE & " must be 10 columns wide (pier, combination, element, end, Pu, My, Mz, Vy, Vz, T)."
+    v = r.Value
+    Set pIdx = CreateObject("Scripting.Dictionary"): pIdx.CompareMode = vbTextCompare
+    Set otherL = CreateObject("Scripting.Dictionary"): otherL.CompareMode = vbTextCompare
+    For k = 1 To nPier: pIdx(pierNm(k)) = k: Next k
+    ReDim per(1 To nPier): ReDim ord(1 To nPier)
+    For k = 1 To nPier
+        Set per(k) = CreateObject("Scripting.Dictionary"): Set ord(k) = New Collection
+    Next k
+    For i = 1 To UBound(v, 1)
+        pr = CellTxt(v(i, 1))
+        If Len(pr) = 0 Then GoTo NextRow
+        If Not pIdx.Exists(pr) Then
+            If grpAll.Exists(pr) Then
+                nCritOut = nCritOut + 1     ' setup 3: another pier of the group
+            Else
+                nOther = nOther + 1: otherL(pr) = 1
+            End If
+            GoTo NextRow
+        End If
+        k = pIdx(pr)
+        pierNRow(k) = pierNRow(k) + 1
+        en = UCase$(CellTxt(v(i, 4)))
+        If en <> BASE_END Then nEnd = nEnd + 1: GoTo NextRow
+        comb = CellTxt(v(i, 2))
+        If Len(comb) = 0 Then nBad = nBad + 1: GoTo NextRow
+        elem = NumOr0(v(i, 3))
+        For j = 1 To 6
+            fv(j) = Num(v(i, 4 + j), ds.Name & " " & M_BASE & " row " & i & " (" & pr & ", " & comb & ")")
+        Next j
+        If Not per(k).Exists(comb) Then
+            per(k).Add comb, New Collection
+            ord(k).Add comb
+        End If
+        per(k).Item(comb).Add Array(elem, fv(1), fv(2), fv(3), fv(4), fv(5), fv(6))
+NextRow:
+    Next i
+    If nOther > 0 Then Warn nOther & " row(s) of " & M_BASE & " belong to piers not in group " & grpNo & " (" & Join(otherL.Keys, ", ") & "); left out."
+    If nEnd > 0 Then Warn nEnd & " row(s) of the group's piers are not at the end " & BASE_END & " (column base); left out."
+    If nBad > 0 Then Warn nBad & " row(s) of the group's piers have no combination name; left out."
+    For k = 1 To nPier: tot = tot + ord(k).Count: Next k
+    If tot = 0 Then Err.Raise vbObjectError + 41, , "No pier of group " & grpNo & " has rows in " & M_BASE & " of '" & ds.Name & "': run Temel tesirleri (8'7) first."
+    nCase = 0: nLeft = 0: leftL = "": nGateOut = 0
+    ReDim csName(1 To tot): ReDim csComb(1 To tot): ReDim csPier(1 To tot): ReDim csCls(1 To tot): ReDim csF(1 To tot, 1 To nCol, 1 To 6)
+    Set seen = CreateObject("Scripting.Dictionary"): seen.CompareMode = vbTextCompare
+    For k = 1 To nPier
+        If ord(k).Count = 0 Then
+            pierIn(k) = False
+            noRows = noRows & IIf(noRows = "", "", ", ") & pierNm(k)
+            GoTo NextPier
+        End If
+        pierIn(k) = True
+        If ord(k).Count <> ROWS_PER_PIER Then Warn "Pier " & pierNm(k) & " has " & ord(k).Count & " combinations in " & M_BASE & " (" & ROWS_PER_PIER & " expected); built as they are."
+        ' columns: element numbers of the pier ascending = column 1, 2, ... (F10)
+        Set elems = CreateObject("Scripting.Dictionary")
+        For Each cb In ord(k)
+            For Each it In per(k).Item(cb)
+                elems(CStr(it(0))) = CDbl(it(0))
+            Next it
+        Next cb
+        If elems.Count <> nCol Then Err.Raise vbObjectError + 42, , "Pier " & pierNm(k) & " has rows of " & elems.Count & " element(s) (" & Join(elems.Keys, ", ") & ") in " & M_BASE & ", but " & nCol & " column(s) in " & N_KOLON & "."
+        srt = SortedDoubles(elems.Items)
+        Set colOf = CreateObject("Scripting.Dictionary")
+        For c = 1 To nCol: colOf(CStr(srt(c))) = c: Next c
+        For Each cb In ord(k)
+            comb = CStr(cb)
+            Set rowsC = per(k).Item(comb)
+            If rowsC.Count <> nCol Then Err.Raise vbObjectError + 42, , "Pier " & pierNm(k) & ", combination " & comb & ": " & rowsC.Count & " row(s) for " & nCol & " column(s)."
+            cls = ClassOf(comb)
+            If cls = 0 Then
+                nLeft = nLeft + 1
+                leftL = leftL & IIf(leftL = "", "", ", ") & comb & " (" & pierNm(k) & ")"
+                GoTo NextComb
+            End If
+            seis = IsSeismicRow(comb)
+            If (mdlKind = 2 And seis) Or (mdlKind = 3 And Not seis) Then nGateOut = nGateOut + 1: GoTo NextComb
+            nm = CaseName(comb, pierNm(k))
+            If seen.Exists(nm) Then Err.Raise vbObjectError + 43, , "Load case name " & nm & " comes twice (pier " & pierNm(k) & ")."
+            If Right$(nm, 1) = ")" Then Err.Raise vbObjectError + 43, , "Load case name " & nm & " ends with ')': the reader would cut it."
+            seen(nm) = 1
+            nCase = nCase + 1
+            csName(nCase) = nm: csComb(nCase) = comb: csPier(nCase) = k: csCls(nCase) = cls
+            ReDim filled(1 To nCol)
+            For Each it In rowsC
+                c = colOf(CStr(it(0)))
+                If filled(c) Then Err.Raise vbObjectError + 42, , "Pier " & pierNm(k) & ", combination " & comb & ": element " & it(0) & " twice."
+                filled(c) = True
+                For j = 1 To 6: csF(nCase, c, j) = it(j): Next j
+            Next it
+            pierNCase(k) = pierNCase(k) + 1
+NextComb:
+        Next cb
+NextPier:
+    Next k
+    If noRows <> "" Then Warn "Pier(s) without rows in " & M_BASE & " of '" & ds.Name & "', left out of the model: " & noRows & " (the reader lists them as 'eksik')."
+    If nLeft > 0 Then Warn nLeft & " combination row(s) of an unknown class left out (name must start Servis, STR- with Maks or Min, TKDY- or H-TKDY-): " & leftL
+    If nCase = 0 Then Err.Raise vbObjectError + 44, , "No load case for the " & ModelName() & " model of group " & grpNo & " (" & nGateOut & " row(s) left out by the model choice, " & nLeft & " of an unknown class)."
+End Sub
+
+' THE ONE PLACE of the load case name (F10, R5): '<combination>_<pier>', e.g. 'STR-1-Maks.(max)_' + pier. The pier is a
+' whole word at the end, so the GSD reader's row name is '<case>_<elem>_<I|J>'. NAME_BRACKETS = False gives the bracket-free
+' fallback ('...-max_' + pier) if Civil NX refuses brackets inside a case name (M1).
+Private Function CaseName(ByVal comb As String, ByVal pier As String) As String
+    Dim c As String
+    c = comb
+    If Not NAME_BRACKETS Then c = Replace(Replace(c, "(max)", "-max"), "(min)", "-min")
+    CaseName = c & "_" & pier
+End Function
+
+' setup 2: the load case of row m holds its column forces only and carries CaseName + A_SFX; the add combination carries
+' CaseName (= csName). Setups 1 and 3: the load case carries CaseName.
+Private Function LcName(ByVal m As Long) As String
+    LcName = csName(m)
+    If ldSetup = 2 Then LcName = csName(m) & A_SFX
+End Function
+
+' setup 2 shared cases: DC / EV on ST (Statik, Karma) and DC-EQ / EV-EQ on EQ (Deprem, Karma); EV only with a fill load
+Private Sub SetShared()
+    Dim e As Long, d As Long
+    nShared = 0
+    If ldSetup <> 2 Then Exit Sub
+    For e = 0 To 1
+        If (e = 0 And mdlKind <> 3) Or (e = 1 And mdlKind <> 2) Then
+            For d = 1 To 0 Step -1
+                If d = 1 Or (nFillPl > 0 And Abs(hFill * gFill) > EPS) Then
+                    nShared = nShared + 1
+                    shNm(nShared) = IIf(d = 1, "DC", "EV") & IIf(e = 1, "-EQ", ""): shEQ(nShared) = (e = 1): shDC(nShared) = (d = 1)
+                End If
+            Next d
+        End If
+    Next e
+End Sub
+
+' name of the shared case of kind dc (True DC, False EV) on the set eq; "" when it is not in the model
+Private Function ShName(ByVal dc As Boolean, ByVal eq As Boolean) As String
+    Dim i As Long
+    For i = 1 To nShared
+        If shDC(i) = dc And shEQ(i) = eq Then ShName = shNm(i): Exit Function
+    Next i
+End Function
+
+Private Function SetupName() As String
+    SetupName = Choose(ldSetup, "1 all piers, own fill", "2 all piers, shared fill", "3 critical pier " & critPier)
+End Function
+
+' class of a combination name (F11) after cutting a trailing (max) / (min); 0 = unknown (left out, warned)
+Private Function ClassOf(ByVal comb As String) As Long
+    Dim b As String, ub As String, hasMax As Boolean, hasMin As Boolean
+    b = comb
+    If LCase$(Right$(b, 5)) = "(max)" Or LCase$(Right$(b, 5)) = "(min)" Then b = Left$(b, Len(b) - 5)
+    ub = UCase$(b)
+    If Left$(b, 7) = "H-TKDY-" Then
+        ClassOf = C_HTKDY
+    ElseIf Left$(b, 5) = "TKDY-" Then
+        ClassOf = C_TKDY
+    ElseIf Left$(ub, 6) = "SERVIS" Then
+        ClassOf = C_SER
+    ElseIf Left$(ub, 4) = "STR-" Then
+        hasMax = (InStr(ub, "MAKS") > 0): hasMin = (InStr(ub, "MIN") > 0)
+        If hasMax And Not hasMin Then
+            ClassOf = IIf(Val(Mid$(b, 5)) = 4, C_STR4MAX, C_STRMAX)
+        ElseIf hasMin And Not hasMax Then
+            ClassOf = C_STRMIN
+        End If
+    End If
+End Function
+
+' the reader's seismic test (MIDAS_KAZIK IsSeismicRow, F16): name starts TKDY- or H-TKDY-
+Private Function IsSeismicRow(ByVal nm As String) As Boolean
+    IsSeismicRow = (Left$(nm, 5) = "TKDY-" Or Left$(nm, 7) = "H-TKDY-")
+End Function
+
+Private Function FacDC(ByVal m As Long) As Double
+    FacDC = facT(1, csCls(m))
+End Function
+
+Private Function FacEV(ByVal m As Long) As Double
+    FacEV = facT(2, csCls(m))
+End Function
+
+Private Function ModelName() As String
+    ModelName = Choose(IIf(mdlKind >= 1 And mdlKind <= 3, mdlKind, 1), "Karma", "Statik", "Deprem")
+End Function
+
+' F16: Karma = seismic cases on EQ; Statik = none; Deprem = all
+Private Function IsSeismicCase(ByVal m As Long) As Boolean
+    If mdlKind = 2 Then Exit Function
+    If mdlKind = 3 Then IsSeismicCase = True: Exit Function
+    IsSeismicCase = IsSeismicRow(csName(m))
+End Function
+
+' ============================================================================
+'  THE ONE PLACE of the sign and axis map (plan F13 (a), L0 / M2), MEASURED 2026-11-30 (sign test L0 on the scratch model
+'  L0_SIGN: two fixed-base columns as MIDAS_KOPRU builds them, I top, J base, ANGLE 0 and -20, SB H = Boy, B = En; unit
+'  loads at the top; BEAMFORCE J end + REACTIONG; history 2026-11-30).
+'  In:  column base forces as MIDAS_AYAK reads them and TEMEL_GRUP copies them = internal beam forces at the J end in
+'       the element axes of the bridge model (Pu = -Axial, My / Vz long, Mz / Vy short, T torsion). NOT reactions.
+'  Out: action of the column on the footing top, in the footing frame = the column's local frame (X = local z = along the
+'       bridge (Boy), Y = local y = along the cap (En), Z up; global turned by -ANGLE, checked with ANGLE -20):
+'       FX = -Vz, FY = -Vy, FZ = -Pu, MX = -Mz, MY = +My, MZ = +T (BASE_MAP).
+'  Evidence: top load +X -> J Vz -1, My +10, reaction FX -1, MY -10; +Y -> Vy -1, Mz +10, reaction FY -1, MX +10;
+'  +Z -> Axial +1; +MX -> Mz -1; +MY -> My +1; +MZ -> T +1. The owner's stability conversion (data sheet ER23:EX25)
+'  writes Mx = My, My = Mz in its own frame; it is not used here.
+' ============================================================================
+Private Sub BaseToNodal(ByVal m As Long, ByVal c As Long, out() As Double)
+    Static mp(1 To 6, 1 To 6) As Double, ready As Boolean
+    Dim rw As Variant, i As Long, j As Long, cl As Variant
+    If Not ready Then
+        rw = Split(BASE_MAP, ";")
+        For i = 1 To 6
+            cl = Split(rw(i - 1), ",")
+            For j = 1 To 6: mp(i, j) = Val(cl(j - 1)): Next j
+        Next i
+        ready = True
+    End If
+    For i = 1 To 6
+        out(i) = 0
+        For j = 1 To 6
+            If mp(i, j) <> 0 Then out(i) = out(i) + mp(i, j) * csF(m, c, j)
+        Next j
+    Next i
+End Sub
+
+' seismic inertia of footing and fill (owner Q1 a, 2026-11-30: none for now). The hook stays: ax, ay in g of the body
+' force record of case m (BODF FV x / y slots)
+Private Sub SeisInertia(ByVal m As Long, ByRef ax As Double, ByRef ay As Double)
+    ax = 0: ay = 0
+End Sub
+
+' ============================================================================
+'  group handling (as MIDAS_KAZIK 2026-11-27a)
+' ============================================================================
+Private Function GroupMode(wb As Workbook) As Boolean
+    If WbName(wb, N_GTAB) Is Nothing Then Exit Function
+    GroupMode = Not SheetOf(wb, TPL_DATA) Is Nothing
+End Function
+
+' grp > 0 as given; else the active sheet's group; else (window only) picked from the piled groups; 0 = cancelled
+Private Function PickGroup(wb As Workbook, ByVal grp As Long) As Long
+    Dim g As Range, k As Long, items() As String, nums() As Long, n As Long, ty As String, ps As Collection, i As Long, ws As Object, wsh As Worksheet, v As Variant
+    If grp > 0 Then
+        GroupRow wb, grp
+        PickGroup = grp
+        Exit Function
+    End If
+    On Error Resume Next
+    Set ws = wb.ActiveSheet
+    On Error GoTo 0
+    If Not ws Is Nothing Then
+        If TypeOf ws Is Worksheet Then
+            Set wsh = ws
+            k = SheetGroup(wsh)
+        End If
+    End If
+    If k >= 1 Then
+        If GroupRowOpt(wb, k) > 0 Then PickGroup = k: Exit Function
+    End If
+    If Not askUser Then Err.Raise vbObjectError + 30, , "The active sheet is not a sheet of a foundation group: give the group number as the last argument."
+    Set g = NmRange(wb, N_GTAB)
+    ReDim items(0 To g.Rows.Count - 1)
+    ReDim nums(1 To g.Rows.Count)
+    For i = 1 To g.Rows.Count
+        v = g.Cells(i, 1).Value
+        If Not IsError(v) Then
+            If IsNumeric(v) And Not IsEmpty(v) Then
+                k = CLng(v)
+                Set ps = GroupPiers(wb, k, ty)
+                If ps.Count > 0 And ty = TYPE_PILED Then
+                    items(n) = "Grup " & k & ": " & CellTxt(g.Cells(i, 2).Value) & " (" & ps.Count & " ayak)"
+                    n = n + 1
+                    nums(n) = k
+                End If
+            End If
+        End If
+    Next i
+    If n = 0 Then Err.Raise vbObjectError + 30, , "No group of the pier table is piled (" & TYPE_PILED & "): nothing to build."
+    ReDim Preserve items(0 To n - 1)
+    i = UiChoice(U("Hangi temel grubunun modeli kurulsun? (Etkin sayfa bir temel grubunun sayfas\u0131 de\u011Fil.)"), items, MSG_TITLE, 1)
+    If i >= 1 And i <= n Then PickGroup = nums(i)
+End Function
+
+' row of group k in T_GRUP_TABLO = MATCH of k in its column 1 (not a fixed row)
+Private Function GroupRow(wb As Workbook, ByVal k As Long) As Long
+    GroupRow = GroupRowOpt(wb, k)
+    If GroupRow = 0 Then Err.Raise vbObjectError + 30, , "Group " & k & " is not in " & N_GTAB & " (column 1)."
+End Function
+
+Private Function GroupRowOpt(wb As Workbook, ByVal k As Long) As Long
+    Dim g As Range, i As Long, v As Variant
+    Set g = NmRange(wb, N_GTAB)
+    For i = 1 To g.Rows.Count
+        v = g.Cells(i, 1).Value
+        If Not IsError(v) Then
+            If IsNumeric(v) And Not IsEmpty(v) Then
+                If CDbl(v) = k Then GroupRowOpt = i: Exit Function
+            End If
+        End If
+    Next i
+End Function
+
+' group number of a group sheet (first cell of M_TEMEL_ZINCIR), a _Y sheet (M_TEMEL_Y_NO) or a data sheet (M_TESIR_NO)
+Private Function SheetGroup(ws As Worksheet) As Long
+    Dim r As Range, v As Variant
+    If StrComp(Left$(ws.Name, Len(TPL_PFX)), TPL_PFX, vbTextCompare) = 0 Then Exit Function
+    Set r = SheetRangeOpt(ws, M_CHAIN)
+    If Not r Is Nothing Then
+        v = r.Cells(1, 1).Value
+        If Not IsError(v) Then
+            If IsNumeric(v) And Not IsEmpty(v) Then
+                If CDbl(v) = Int(CDbl(v)) And CDbl(v) >= 1 And CDbl(v) <= 100000 Then SheetGroup = CLng(v): Exit Function
+            End If
+        End If
+    End If
+    SheetGroup = NameNumber(ws, M_Y_NO)
+    If SheetGroup = 0 Then SheetGroup = NameNumber(ws, M_DATA_NO)
+End Function
+
+' piers of group k in pier-table order as Array(name, table row); ty = KAZIKLI when every pier of the group is, else the
+' first other Temel Tip ("?" when it cannot be read)
+Private Function GroupPiers(wb As Workbook, ByVal k As Long, ByRef ty As String) As Collection
+    Dim t As Variant, g As Variant, i As Long, v As Variant, p As String, tp As String, seen As Object
+    t = NmRange(wb, N_PIERS).Value
+    g = NmRange(wb, N_GROUP).Value
+    Set seen = CreateObject("Scripting.Dictionary")
+    Set GroupPiers = New Collection
+    ty = ""
+    For i = 1 To UBound(g, 1)
+        If i > UBound(t, 1) Then Exit For
+        v = g(i, 1)
+        If Not IsError(v) Then
+            If IsNumeric(v) And Not IsEmpty(v) Then
+                If CDbl(v) = k Then
+                    p = CellTxt(t(i, 1))
+                    If Len(p) > 0 Then
+                        If seen.Exists(UCase$(p)) Then Err.Raise vbObjectError + 30, , "Pier " & p & " is twice in group " & k & " of the pier table."
+                        seen(UCase$(p)) = True
+                        GroupPiers.Add Array(p, i)
+                        tp = "?"
+                        If UBound(t, 2) >= COL_TYPE Then tp = Fold(CellTxt(t(i, COL_TYPE)))
+                        If Len(tp) = 0 Then tp = "?"
+                        If tp <> TYPE_PILED Then
+                            If ty = "" Or ty = TYPE_PILED Then ty = tp
+                        ElseIf ty = "" Then
+                            ty = TYPE_PILED
+                        End If
+                    End If
+                End If
+            End If
+        End If
+    Next i
+End Function
+
+' the data sheet of group k: sheet-level M_TESIR_NO = k, never a SABLON_ sheet
+Private Function GroupDataSheet(wb As Workbook, ByVal k As Long) As Worksheet
+    Dim ws As Worksheet
+    For Each ws In wb.Worksheets
+        If StrComp(Left$(ws.Name, Len(TPL_PFX)), TPL_PFX, vbTextCompare) <> 0 Then
+            If NameNumber(ws, M_DATA_NO) = k Then
+                If Not GroupDataSheet Is Nothing Then Err.Raise vbObjectError + 31, , "Two data sheets hold group " & k & " (" & M_DATA_NO & "): '" & GroupDataSheet.Name & "' and '" & ws.Name & "'."
+                Set GroupDataSheet = ws
+            End If
+        End If
+    Next ws
+    If GroupDataSheet Is Nothing Then Err.Raise vbObjectError + 31, , "Group " & k & " has no data sheet (sheet-level name " & M_DATA_NO & " = " & k & "): run Temel grubu sayfalari first."
+End Function
+
+Private Function EnvName(ByVal env As String, ByVal pier As String) As String
+    EnvName = Replace(Replace(ENV_PIER_FMT, "<ENV>", env), "<PIER>", pier)
+End Function
+
+' ============================================================================
+'  geometry and mesh
+' ============================================================================
+Private Sub BuildGeometry()
+    Dim i As Long, j As Long, c As Long, nB As Long, a As Double, hxO As Double, hyO As Double, d As Variant, o As Variant
+    Dim bLin() As Double, bPri() As Long
+    zFt = tFt / 2#
+    cPx = (fLx - (nPx - 1) * sPx) / 2#: cPy = (fLy - (nPy - 1) * sPy) / 2#
+    If cPx < pDia / 2# - EPS Or cPy < pDia / 2# - EPS Then Err.Raise vbObjectError + 53, , "Piles of group " & grpNo & " do not fit the footing " & JN(fLx) & " x " & JN(fLy) & " m (edge distance " & JN(Round(cPx, 3)) & " / " & JN(Round(cPy, 3)) & " m < D/2 = " & JN(pDia / 2#) & ")."
+    nP = nPx * nPy
+    nSeg = Int(lPile / dzPile + 0.5): If nSeg < 1 Then nSeg = 1
+    segL = lPile / nSeg
+    ' columns (F4): centre (0, yc), inside the footing, footprints apart
+    ReDim colYc(1 To nCol)
+    For c = 1 To nCol: colYc(c) = (c - (nCol + 1) / 2#) * sCol: Next c
+    hxO = cBoy / 2#: hyO = cEn / 2#
+    If hxO > fLx / 2# + EPS Or Abs(colYc(1)) + hyO > fLy / 2# + EPS Then Err.Raise vbObjectError + 50, , "The column outline (" & JN(cEn) & " x " & JN(cBoy) & " m, " & nCol & " column(s)) does not fit the footing " & JN(fLx) & " x " & JN(fLy) & " m."
+    If nCol > 1 And sCol < 2# * hyO - EPS Then Err.Raise vbObjectError + 50, , "Column footprints overlap: Kolon Araligi " & JN(sCol) & " m < column width " & JN(2# * hyO) & " m along the cap."
+    ' mesh lines along X (bridge): outline first (LinesFrom takes the first two as the outline)
+    nB = 0: ReDim bLin(1 To 64): ReDim bPri(1 To 64)
+    PushL bLin, bPri, nB, -fLx / 2#, 2: PushL bLin, bPri, nB, fLx / 2#, 2
+    For i = 0 To nPx - 1
+        PushPile bLin, bPri, nB, -fLx / 2# + cPx + i * sPx
+    Next i
+    For Each o In ColOffsets(True)
+        PushL bLin, bPri, nB, CDbl(o), 2
+    Next o
+    LinesFrom bLin, bPri, nB, 1.1 * meshM, xL, nXL, "Footing lines along the bridge"
+    ' mesh lines along Y (cap)
+    nB = 0: ReDim bLin(1 To 64): ReDim bPri(1 To 64)
+    PushL bLin, bPri, nB, -fLy / 2#, 2: PushL bLin, bPri, nB, fLy / 2#, 2
+    For j = 0 To nPy - 1
+        PushPile bLin, bPri, nB, -fLy / 2# + cPy + j * sPy
+    Next j
+    For c = 1 To nCol
+        For Each o In ColOffsets(False)
+            PushL bLin, bPri, nB, colYc(c) + CDbl(o), 2
+        Next o
+    Next c
+    LinesFrom bLin, bPri, nB, 1.1 * meshM, yL, nYL, "Footing lines along the cap"
+    ' ---- elements ----
+    Set nodeKey = CreateObject("Scripting.Dictionary")
+    Set idIdx = CreateObject("Scripting.Dictionary")
+    nCnt = 0: eCnt = 0
+    ReDim nId(1 To 4096): ReDim nX(1 To 4096): ReDim nY(1 To 4096): ReDim nZ(1 To 4096)
+    ReDim eId(1 To 4096): ReDim eKind(1 To 4096): ReDim eMem(1 To 4096): ReDim eThk(1 To 4096): ReDim eNds(1 To 4096, 1 To 4): ReDim eNn(1 To 4096)
+    ReDim eCu(1 To 4096): ReDim eCv(1 To 4096): ReDim eCz(1 To 4096): ReDim eRjt(1 To 4096): ReDim ePrj(1 To 4096): ReDim ePssf(1 To 4096)
+    BuildFooting
+    nPlate = eCnt: nFootN = nCnt
+    If nCnt >= LOAD0 Then Err.Raise vbObjectError + 54, , "Too many plate nodes (" & nCnt & "): numbers must stay below " & LOAD0 & ". Use a larger T_AG_BOYU."
+    ' load nodes (F9): 13000 + c at the footing top above each column centre
+    For c = 1 To nCol
+        AddNodeId LOAD0 + c, 0, colYc(c), zFt
+    Next c
+    ' linked sets (D9) and their overlap
+    ReDim lkSet(1 To nCol)
+    nLinkN = 0
+    For c = 1 To nCol
+        Set lkSet(c) = CreateObject("Scripting.Dictionary")
+        For Each d In PierLinkNodes(c)
+            lkSet(c)(CLng(d)) = 1
+        Next d
+        If lkSet(c).Count = 0 Then Err.Raise vbObjectError + 55, , "Column " & c & ": no footing node under it (mesh too coarse for the outline)."
+        nLinkN = nLinkN + lkSet(c).Count
+    Next c
+    For c = 2 To nCol
+        For Each d In lkSet(c).Keys
+            For i = 1 To c - 1
+                If lkSet(i).Exists(d) Then Err.Raise vbObjectError + 50, , "Column footprints overlap: footing node " & d & " is under columns " & i & " and " & c & "."
+            Next i
+        Next d
+    Next c
+    BuildPiles
+    PileLinks
+    BuildFillStats
+End Sub
+
+' offsets of the column mesh lines from the column centre (F4, D9: outer and inner outline); alongX = lines across X
+Private Function ColOffsets(ByVal alongX As Boolean) As Variant
+    Dim h As Double, o As Double, ri As Double, a() As Double, n As Long
+    ReDim a(1 To 8)
+    Select Case secTyp
+        Case "KUTU", "DIKDORTGEN"
+            h = IIf(alongX, cBoy, cEn) / 2#
+            PushV a, n, -h: PushV a, n, h
+            If hollow Then PushV a, n, -(h - cT): PushV a, n, h - cT
+        Case "DAIRESEL"
+            h = cEn / 2#
+            PushV a, n, -h: PushV a, n, h: PushV a, n, -h / Sqr(2#): PushV a, n, h / Sqr(2#)
+            If hollow Then
+                ri = h - cT
+                PushV a, n, -ri: PushV a, n, ri: PushV a, n, -ri / Sqr(2#): PushV a, n, ri / Sqr(2#)
+            End If
+        Case "OVAL"
+            h = IIf(alongX, cBoy, cEn) / 2#
+            o = h - Min2(cBoy, cEn) / 2#     ' end of the straight part along the long side (plan F4: (En - Boy) / 2)
+            PushV a, n, -h: PushV a, n, h
+            If o > EPS Then PushV a, n, -o: PushV a, n, o
+    End Select
+    ReDim Preserve a(1 To n)
+    ColOffsets = a
+End Function
+
+' point (x, y) inside the outer (inner = False) or inner outline of column c, widened by tol (negative = narrowed)
+Private Function InOutline(ByVal x As Double, ByVal y As Double, ByVal c As Long, ByVal inner As Boolean, ByVal tol As Double) As Boolean
+    Dim dx As Double, dy As Double, hx As Double, hy As Double, r As Double, w As Double
+    dx = Abs(x): dy = Abs(y - colYc(c))
+    hx = cBoy / 2#: hy = cEn / 2#
+    w = IIf(inner, cT, 0)
+    Select Case secTyp
+        Case "KUTU", "DIKDORTGEN"
+            InOutline = (dx <= hx - w + tol) And (dy <= hy - w + tol)
+        Case "DAIRESEL"
+            InOutline = (Sqr(dx * dx + dy * dy) <= hy - w + tol)
+        Case "OVAL"
+            r = Min2(hx, hy) - w
+            If hx >= hy Then
+                dx = Max2(0, dx - (hx - hy))
+            Else
+                dy = Max2(0, dy - (hy - hx))
+            End If
+            InOutline = (Sqr(dx * dx + dy * dy) <= r + tol)
+    End Select
+End Function
+
+' THE ONE PLACE of the link-target rule (D8, D9, F9; owner 'for now'): the footing nodes that the load node of column c
+' is rigidly linked to. Hollow section = nodes on or between the outer and the inner outline (the wall ring); solid =
+' every node inside the outline. The later alternative (middle node only) changes this function only.
+Private Function PierLinkNodes(ByVal c As Long) As Collection
+    Dim i As Long
+    Set PierLinkNodes = New Collection
+    For i = 1 To nFootN
+        If InOutline(nX(i), nY(i), c, False, LTOL) Then
+            If Not hollow Then
+                PierLinkNodes.Add nId(i)
+            ElseIf Not InOutline(nX(i), nY(i), c, True, -LTOL) Then
+                PierLinkNodes.Add nId(i)
+            End If
+        End If
+    Next i
+End Function
+
+' THE ONE PLACE of the fill-plate test (F13 (c)): a footing plate carries the fill when its centre is outside the OUTER
+' outline of every column (a hollow column's inside carries no fill either)
+Private Function FillPlate(ByVal e As Long) As Boolean
+    Dim c As Long
+    If eKind(e) <> 1 Or eMem(e) <> M_FOOT Then Exit Function
+    For c = 1 To nCol
+        If InOutline(eCu(e), eCv(e), c, False, 0) Then Exit Function
+    Next c
+    FillPlate = True
+End Function
+
+Private Sub BuildFillStats()
+    Dim i As Long, ar As Double, ux As Double, uy As Double, uz As Double, w As Double
+    nFillPl = 0: fillA = 0: fillAx = 0: fillAy = 0: wPlate = 0: wPx = 0: wPy = 0
+    For i = 1 To nPlate
+        PlateGeo i, ar, ux, uy, uz
+        w = denConc * tFt * ar
+        wPlate = wPlate + w: wPx = wPx + w * eCu(i): wPy = wPy + w * eCv(i)
+        If FillPlate(i) Then
+            nFillPl = nFillPl + 1
+            fillA = fillA + ar: fillAx = fillAx + ar * eCu(i): fillAy = fillAy + ar * eCv(i)
+        End If
+    Next i
+End Sub
+
+Private Sub PushV(arr() As Double, ByRef n As Long, ByVal v As Double)
+    n = n + 1
+    If n > UBound(arr) Then ReDim Preserve arr(1 To 2 * UBound(arr))
+    arr(n) = v
+End Sub
+
+' pile axis (priority 1) and the two lines of the square inscribed in the pile circle (priority 0)
+Private Sub PushPile(arr() As Double, pri() As Long, ByRef n As Long, ByVal a As Double)
+    Dim d As Double, k As Long
+    d = pDia / (2# * Sqr(2#))
+    For k = -1 To 1
+        PushL arr, pri, n, a + k * d, IIf(k = 0, 1, 0)
+    Next k
+End Sub
+
+Private Sub PushL(arr() As Double, pri() As Long, ByRef n As Long, ByVal v As Double, ByVal p As Long)
+    n = n + 1
+    If n > UBound(arr) Then
+        ReDim Preserve arr(1 To 2 * UBound(arr)): ReDim Preserve pri(1 To 2 * UBound(pri))
+    End If
+    arr(n) = v: pri(n) = p
+End Sub
+
+' sorted unique lines inside [first, last of the outline], each gap in round(gap / stp) parts.
+' Priority 2 = outline and columns, 1 = pile axis, 0 = pile-square line. A pile-square line closer than
+' 0.2 x mesh to another line is snapped onto it (no sliver plates); two such close lines of priority
+' >= 1 are both kept and reported.
+Private Sub LinesFrom(bLin() As Double, bPri() As Long, ByVal nB As Long, ByVal stp As Double, out() As Double, ByRef nOut As Long, ByVal what As String)
+    Dim i As Long, j As Long, t As Double, tp As Long, k As Long, lo As Double, hi As Double, w() As Double, wp() As Long, nW As Long
+    Dim tol As Double, nSnap As Long, nClose As Long, mv As Double, mvMax As Double
+    lo = bLin(1): hi = bLin(2)
+    tol = 0.2 * meshM
+    For i = 2 To nB
+        t = bLin(i): tp = bPri(i): j = i - 1
+        Do While j >= 1
+            If bLin(j) <= t Then Exit Do
+            bLin(j + 1) = bLin(j): bPri(j + 1) = bPri(j): j = j - 1
+        Loop
+        bLin(j + 1) = t: bPri(j + 1) = tp
+    Next i
+    ReDim w(1 To nB): ReDim wp(1 To nB): nW = 0
+    For i = 1 To nB
+        If bLin(i) >= Min2(lo, hi) - EPS And bLin(i) <= Max2(lo, hi) + EPS Then
+            If nW = 0 Then
+                nW = 1: w(1) = bLin(i): wp(1) = bPri(i)
+            ElseIf bLin(i) - w(nW) <= 0.0001 Then
+                If bPri(i) > wp(nW) Then wp(nW) = bPri(i)
+            ElseIf bLin(i) - w(nW) < tol And (bPri(i) = 0 Or wp(nW) = 0) Then
+                mv = bLin(i) - w(nW): If mv > mvMax Then mvMax = mv
+                nSnap = nSnap + 1
+                If bPri(i) > wp(nW) Then w(nW) = bLin(i): wp(nW) = bPri(i)
+            Else
+                If bLin(i) - w(nW) < tol Then nClose = nClose + 1
+                nW = nW + 1: w(nW) = bLin(i): wp(nW) = bPri(i)
+            End If
+        End If
+    Next i
+    If nSnap > 0 Then Warn what & ": " & nSnap & " pile-square mesh line(s) closer than " & JN(tol) & " m to another line snapped onto it (largest move " & JN(Round(mvMax, 3)) & " m)."
+    If nClose > 0 Then Warn what & ": " & nClose & " pair(s) of outline / pile lines closer than " & JN(tol) & " m; the narrow plates between them are kept."
+    nOut = 0: ReDim out(1 To 512)
+    PushV out, nOut, w(1)
+    For i = 2 To nW
+        k = Int((w(i) - w(i - 1)) / stp + 0.5): If k < 1 Then k = 1
+        For j = 1 To k
+            PushV out, nOut, w(i - 1) + (w(i) - w(i - 1)) * j / k
+        Next j
+    Next i
+End Sub
+
+Private Function Min2(ByVal a As Double, ByVal b As Double) As Double
+    Min2 = IIf(a < b, a, b)
+End Function
+
+Private Function Max2(ByVal a As Double, ByVal b As Double) As Double
+    Max2 = IIf(a > b, a, b)
+End Function
+
+Private Sub BuildFooting()
+    Dim i As Long, j As Long, n(1 To 4) As Long, cu As Double, cv As Double
+    For i = 1 To nXL - 1
+        For j = 1 To nYL - 1
+            n(1) = NodeAt(xL(i), yL(j), 0): n(2) = NodeAt(xL(i + 1), yL(j), 0)
+            n(3) = NodeAt(xL(i + 1), yL(j + 1), 0): n(4) = NodeAt(xL(i), yL(j + 1), 0)
+            cu = (xL(i) + xL(i + 1)) / 2#: cv = (yL(j) + yL(j + 1)) / 2#
+            AddPlate M_FOOT, 1, n, 4, 0, 0, 1, cu, cv, 0
+        Next j
+    Next i
+End Sub
+
+' no skew in this model: tan(theta) = 0
+Private Function XOf(ByVal a As Double, ByVal b As Double) As Double
+    XOf = a
+End Function
+
+Private Function YOf(ByVal a As Double, ByVal b As Double) As Double
+    YOf = b
+End Function
+
+Private Function NodeAt(ByVal a As Double, ByVal b As Double, ByVal z As Double) As Long
+    Dim k As String, x As Double, y As Double
+    x = XOf(a, b): y = YOf(a, b)
+    k = KeyOf(x, y, z)
+    If nodeKey.Exists(k) Then NodeAt = nodeKey(k): Exit Function
+    GrowN
+    nId(nCnt) = nCnt: nX(nCnt) = x: nY(nCnt) = y: nZ(nCnt) = z
+    nodeKey(k) = nCnt
+    NodeAt = nCnt
+End Function
+
+Private Function NodeFind(ByVal a As Double, ByVal b As Double, ByVal z As Double) As Long
+    Dim k As String
+    k = KeyOf(XOf(a, b), YOf(a, b), z)
+    If nodeKey.Exists(k) Then NodeFind = nodeKey(k)
+End Function
+
+Private Function KeyOf(ByVal x As Double, ByVal y As Double, ByVal z As Double) As String
+    KeyOf = Trim$(Str$(Round(x, 4))) & "|" & Trim$(Str$(Round(y, 4))) & "|" & Trim$(Str$(Round(z, 4)))
+End Function
+
+' a node with its own number (load nodes, pile nodes)
+Private Sub AddNodeId(ByVal id As Long, ByVal x As Double, ByVal y As Double, ByVal z As Double)
+    GrowN
+    nId(nCnt) = id: nX(nCnt) = x: nY(nCnt) = y: nZ(nCnt) = z
+    idIdx(id) = nCnt
+End Sub
+
+Private Sub GrowN()
+    nCnt = nCnt + 1
+    If nCnt > UBound(nX) Then
+        ReDim Preserve nId(1 To 2 * UBound(nX)): ReDim Preserve nY(1 To 2 * UBound(nX)): ReDim Preserve nZ(1 To 2 * UBound(nX)): ReDim Preserve nX(1 To 2 * UBound(nX))
+    End If
+End Sub
+
+Private Function NodeIdx(ByVal id As Long) As Long
+    If id < LOAD0 Then NodeIdx = id: Exit Function
+    If idIdx.Exists(id) Then NodeIdx = idIdx(id)
+End Function
+
+' plate with nn = 3 or 4 nodes; the node order is reversed when its normal points away from (dx, dy, dz)
+Private Sub AddPlate(ByVal mem As Long, ByVal thk As Long, n() As Long, ByVal nn As Long, ByVal dx As Double, ByVal dy As Double, ByVal dz As Double, _
+                     ByVal cu As Double, ByVal cv As Double, ByVal cz As Double)
+    Dim ax As Double, ay As Double, az As Double, bx As Double, by As Double, bz As Double, cx As Double, cy As Double, cz2 As Double, t As Long, last As Long
+    last = nn
+    ax = nX(n(2)) - nX(n(1)): ay = nY(n(2)) - nY(n(1)): az = nZ(n(2)) - nZ(n(1))
+    bx = nX(n(last)) - nX(n(1)): by = nY(n(last)) - nY(n(1)): bz = nZ(n(last)) - nZ(n(1))
+    cx = ay * bz - az * by: cy = az * bx - ax * bz: cz2 = ax * by - ay * bx
+    If cx * dx + cy * dy + cz2 * dz < 0 Then
+        t = n(2): n(2) = n(last): n(last) = t
+    End If
+    eCnt = eCnt + 1
+    GrowE
+    eId(eCnt) = eCnt: eKind(eCnt) = 1: eMem(eCnt) = mem: eThk(eCnt) = thk: eNn(eCnt) = nn
+    For t = 1 To 4: eNds(eCnt, t) = IIf(t <= nn, n(t), 0): Next t
+    eCu(eCnt) = cu: eCv(eCnt) = cv: eCz(eCnt) = cz
+End Sub
+
+Private Sub GrowE()
+    Dim m As Long, a() As Long, i As Long, j As Long
+    If eCnt <= UBound(eId) Then Exit Sub
+    m = 2 * UBound(eId)
+    ReDim Preserve eId(1 To m): ReDim Preserve eKind(1 To m): ReDim Preserve eMem(1 To m): ReDim Preserve eThk(1 To m): ReDim Preserve eNn(1 To m)
+    ReDim Preserve eCu(1 To m): ReDim Preserve eCv(1 To m): ReDim Preserve eCz(1 To m): ReDim Preserve eRjt(1 To m): ReDim Preserve ePrj(1 To m): ReDim Preserve ePssf(1 To m)
+    ReDim a(1 To m, 1 To 4)
+    For i = 1 To UBound(eNds, 1)
+        For j = 1 To 4: a(i, j) = eNds(i, j): Next j
+    Next i
+    eNds = a
+End Sub
+
+' THE ONE PLACE of the pile grid and numbering (F6): pile p = nPy * i + j (i along X, j along Y), node / element
+' 14000 + nP * level + p, level 0 = head at the footing mid-plane less h/2; springs kh x D x segment (full length at the
+' end nodes too), tip kv x pi D^2 / 4 (F7); the head is linked to the footing node at the pile axis (F8, PileLinks)
+Private Sub BuildPiles()
+    Dim i As Long, j As Long, s As Long, p As Long, x As Double, y As Double, m As Long, id As Long, k As Double, kz As Double, d As Double
+    ReDim pileTop(0 To nP - 1): ReDim pileMaster(0 To nP - 1): ReDim pileLoad(0 To nP - 1)
+    ReDim springs(1 To nP * (nSeg + 1)): nSpring = 0
+    For i = 0 To nPx - 1
+        For j = 0 To nPy - 1
+            p = nPy * i + j
+            x = -fLx / 2# + cPx + i * sPx: y = -fLy / 2# + cPy + j * sPy
+            m = NodeFind(x, y, 0)
+            If m = 0 Then Err.Raise vbObjectError + 56, , "Pile " & p + 1 & " is not on a footing node."
+            pileMaster(p) = m
+            For s = 0 To nSeg
+                id = PILE0 + nP * s + p
+                AddNodeId id, XOf(x, y), YOf(x, y), -zFt - s * segL
+                If s = 0 Then pileTop(p) = id
+                d = s * segL
+                k = LayerK(d) * pDia * segL
+                kz = 0
+                If s = nSeg Then kz = kvTip * PI_ * pDia * pDia / 4#
+                nSpring = nSpring + 1
+                springs(nSpring) = QS(CStr(id)) & ":{""ITEMS"":[{""ID"":1,""TYPE"":""LINEAR"",""GROUP_NAME"":""Statik"",""FormType"":0,""SDR"":[" & JN(k) & "," & JN(k) & "," & JN(kz) & ",0,0,0]," & _
+                     """F_S"":[false,false,false,false,false,false],""DAMPING"":false,""Cr"":[0,0,0,0,0,0],""EFFAREA"":0,""DK"":[0,0,0]}]}"
+                If s < nSeg Then
+                    eCnt = eCnt + 1
+                    GrowE
+                    eId(eCnt) = id: eKind(eCnt) = 2: eMem(eCnt) = 0: eThk(eCnt) = 1: eNn(eCnt) = 2
+                    eNds(eCnt, 1) = id: eNds(eCnt, 2) = id + nP: eNds(eCnt, 3) = 0: eNds(eCnt, 4) = 0
+                    eCu(eCnt) = x: eCv(eCnt) = y: eCz(eCnt) = -zFt - (s + 0.5) * segL
+                End If
+            Next s
+        Next j
+    Next i
+    ' footing quads around each pile node (group KAZIK_RJT)
+    For i = 1 To nPlate
+        For p = 0 To nP - 1
+            For j = 1 To 4
+                If eNds(i, j) = pileMaster(p) Then ePrj(i) = True
+            Next j
+        Next p
+    Next i
+End Sub
+
+' R2 (no chained rigid links): a pile whose footing node is in the linked set of column c gets its head into the slave list
+' of load node c and no own pile-head record
+Private Sub PileLinks()
+    Dim p As Long, c As Long
+    nPileInLink = 0
+    For p = 0 To nP - 1
+        pileLoad(p) = 0
+        For c = 1 To nCol
+            If lkSet(c).Exists(pileMaster(p)) Then pileLoad(p) = c: nPileInLink = nPileInLink + 1: Exit For
+        Next c
+    Next p
+End Sub
+
+' lateral subgrade modulus at depth d below the pile head: first layer whose bottom is deeper
+Private Function LayerK(ByVal d As Double) As Double
+    Dim i As Long
+    For i = 1 To nLay
+        If d < layD(i) - EPS Then LayerK = layK(i): Exit Function
+    Next i
+    LayerK = layK(nLay)
+End Function
+
+' area and unit normal (local z) of plate e: node order n1 -> n2 -> n3 (-> n4) counter-clockwise about +z
+Private Sub PlateGeo(ByVal e As Long, ByRef ar As Double, ByRef ux As Double, ByRef uy As Double, ByRef uz As Double)
+    Dim i1 As Long, i2 As Long, i3 As Long, i4 As Long, ax As Double, ay As Double, az As Double, bx As Double, by As Double, bz As Double, cx As Double, cy As Double, cz As Double, ln As Double
+    i1 = NodeIdx(eNds(e, 1)): i2 = NodeIdx(eNds(e, 2)): i3 = NodeIdx(eNds(e, 3))
+    If eNn(e) = 4 Then
+        i4 = NodeIdx(eNds(e, 4))
+        ax = nX(i3) - nX(i1): ay = nY(i3) - nY(i1): az = nZ(i3) - nZ(i1)
+        bx = nX(i4) - nX(i2): by = nY(i4) - nY(i2): bz = nZ(i4) - nZ(i2)
+    Else
+        ax = nX(i2) - nX(i1): ay = nY(i2) - nY(i1): az = nZ(i2) - nZ(i1)
+        bx = nX(i3) - nX(i1): by = nY(i3) - nY(i1): bz = nZ(i3) - nZ(i1)
+    End If
+    cx = ay * bz - az * by: cy = az * bx - ax * bz: cz = ax * by - ay * bx
+    ln = Sqr(cx * cx + cy * cy + cz * cz)
+    ar = 0.5 * ln: ux = 0: uy = 0: uz = 0
+    If ln > 0 Then ux = cx / ln: uy = cy / ln: uz = cz / ln
+End Sub
+
+' ============================================================================
+'  payloads
+' ============================================================================
+Private Sub BuildPayloads()
+    Dim s As String, i As Long, j As Long, c As Long, m As Long, cnt As Long, buf() As String, nb As Long, it As String
+    Dim ax As Double, ay As Double, fDC As Double, pEV As Double, w(1 To 6) As Double, x As Double, y As Double, z As Double
+    Dim keys As Object, slv As Object, kv As Variant, lst As String, rec As String, curLen As Double, items() As String, nIt As Long
+    Set payloads = New Collection
+    nGrupW = 0: nBodfW = 0: nCnldN = 0: nCnldI = 0: nPresE = 0: nPresI = 0: nPresReq = 0: nSeisW = 0: nEnvW = 0: nEnvMemW = 0
+    ReDim apF(1 To nCase, 1 To 6)
+    SetShared
+    nCombW = 0: nCombMemW = 0
+    For m = 1 To nCase
+        If IsSeismicCase(m) Then nSeisW = nSeisW + 1
+    Next m
+    For i = 1 To nShared
+        If shEQ(i) Then nSeisW = nSeisW + 1
+    Next i
+    Add "db/UNIT", "{""Assign"":{""1"":{""FORCE"":""KN"",""DIST"":""M"",""HEAT"":""J"",""TEMPER"":""C""}}}"
+    Add "db/STYP", "{""Assign"":{""1"":{""STYP"":0,""MASS"":1,""GRAV"":" & JN(GRAV_STYP) & ",""TEMP"":0,""bALIGNBEAM"":false,""bALIGNSLAB"":false,""bMASSOFFSET"":false,""bSELFWEIGHT"":true,""SMASS"":1}}}"
+    Add "db/PJCF", "{""Assign"":{""1"":{""PROJECT"":" & QS(Pj(projName)) & ",""USER"":" & QS(Pj(Application.UserName)) & ",""CLIENT"":" & QS(Pj(clientName)) & _
+        ",""TITLE"":" & QS(Pj(bridgeName & " " & grpName)) & ",""COMMENT"":" & QS(Pj(SCRIPT_ID & " " & SCRIPT_VERSION & " FOUNDATION" & IIf(mdlKind = 2, " STATIK", IIf(mdlKind = 3, " DEPREM", "")) & Choose(ldSetup, "", " SHARED", " CRITICAL " & critPier) & "; " & grpName & " " & TYPE_PILED)) & "}}}"
+    Add "db/MATL", "{""Assign"":{" & MatJ(2, clsConc, denConc) & "," & MatJ(3, clsConc & " (W=0)", 0) & "}}"
+    Add "db/SECT", "{""Assign"":{""1"":{""SECTTYPE"":""DBUSER"",""SECT_NAME"":""KAZIK"",""SECT_BEFORE"":{""OFFSET_PT"":""CC"",""OFFSET_CENTER"":0,""USER_OFFSET_REF"":0,""HORZ_OFFSET_OPT"":0,""USERDEF_OFFSET_YI"":0," & _
+        """VERT_OFFSET_OPT"":0,""USERDEF_OFFSET_ZI"":0,""USE_SHEAR_DEFORM"":true,""USE_WARPING_EFFECT"":false,""SHAPE"":""SR"",""DATATYPE"":2,""SECT_I"":{""vSIZE"":[" & JN(pDia) & ",0,0,0,0,0,0,0,0,0]}}}}}"
+    Add "db/CO_S", "{""Assign"":{" & ColJ("1", PILE_COLOR) & "}}"
+    Add "db/THIK", "{""Assign"":{" & ThkJ(1, tFt, 0) & "}}"
+    Add "db/CO_T", "{""Assign"":{" & ColJ("1", ThkColor(1)) & "}}"
+    ' nodes
+    ReDim buf(1 To 4 * CHUNK): nb = 0
+    For i = 1 To nCnt
+        SbPush buf, nb, QS(CStr(nId(i))) & ":{""X"":" & JN(nX(i)) & ",""Y"":" & JN(nY(i)) & ",""Z"":" & JN(nZ(i)) & "}"
+        If nb = 4 * CHUNK Then Add "db/NODE", "{""Assign"":{" & SbJoin(buf, nb) & "}}": nb = 0
+    Next i
+    If nb > 0 Then Add "db/NODE", "{""Assign"":{" & SbJoin(buf, nb) & "}}"
+    ' elements
+    nb = 0
+    For i = 1 To eCnt
+        If eKind(i) = 1 Then
+            SbPush buf, nb, QS(CStr(eId(i))) & ":{""TYPE"":""PLATE"",""MATL"":2,""SECT"":" & eThk(i) & ",""NODE"":[" & eNds(i, 1) & "," & eNds(i, 2) & "," & eNds(i, 3) & "," & eNds(i, 4) & ",0,0,0,0],""ANGLE"":0,""STYPE"":3}"
+        Else
+            SbPush buf, nb, QS(CStr(eId(i))) & ":{""TYPE"":""BEAM"",""MATL"":3,""SECT"":1,""NODE"":[" & eNds(i, 1) & "," & eNds(i, 2) & ",0,0,0,0,0,0],""ANGLE"":0,""STYPE"":0}"
+        End If
+        If nb = 4 * CHUNK Then Add "db/ELEM", "{""Assign"":{" & SbJoin(buf, nb) & "}}": nb = 0
+    Next i
+    If nb > 0 Then Add "db/ELEM", "{""Assign"":{" & SbJoin(buf, nb) & "}}"
+    Add "db/GRUP", "{""Assign"":{" & GrupJ() & "}}"
+    Add "db/BNGR", "{""Assign"":{""1"":{""NAME"":""Sismik"",""AUTOTYPE"":0},""2"":{""NAME"":""Statik"",""AUTOTYPE"":0}}}"
+    ' pile springs, in chunks like NODE (R3)
+    nb = 0
+    For i = 1 To nSpring
+        SbPush buf, nb, springs(i)
+        If nb = 4 * CHUNK Then Add "db/NSPR", "{""Assign"":{" & SbJoin(buf, nb) & "}}": nb = 0
+    Next i
+    If nb > 0 Then Add "db/NSPR", "{""Assign"":{" & SbJoin(buf, nb) & "}}"
+    ' rigid links (F8, F9, R2): pile heads not under a column, then one record per load node
+    Set keys = CreateObject("Scripting.Dictionary"): Set slv = CreateObject("Scripting.Dictionary")
+    nb = 0: nRigdRec = 0: nRigdSlv = 0
+    For i = 0 To nP - 1
+        If pileLoad(i) = 0 Then
+            SbPush buf, nb, QS(CStr(pileMaster(i))) & ":{""ITEMS"":[{""ID"":1,""GROUP_NAME"":""Statik"",""DOF"":111111,""S_NODE"":[" & pileTop(i) & "]}]}"
+            RigdNote keys, slv, pileMaster(i), pileTop(i)
+        End If
+    Next i
+    For c = 1 To nCol
+        lst = ""
+        For Each kv In SortedLongKeys(lkSet(c))
+            lst = lst & IIf(lst = "", "", ",") & kv
+            RigdNote keys, slv, LOAD0 + c, CLng(kv)
+        Next kv
+        For i = 0 To nP - 1
+            If pileLoad(i) = c Then
+                lst = lst & "," & pileTop(i)
+                RigdNote keys, slv, LOAD0 + c, pileTop(i)
+            End If
+        Next i
+        SbPush buf, nb, QS(CStr(LOAD0 + c)) & ":{""ITEMS"":[{""ID"":1,""GROUP_NAME"":""Statik"",""DOF"":111111,""S_NODE"":[" & lst & "]}]}"
+    Next c
+    nRigdRec = keys.Count: nRigdSlv = slv.Count
+    For Each kv In keys.Keys
+        If slv.Exists(kv) Then Err.Raise vbObjectError + 57, , "Rigid links: node " & kv & " is a master and a slave (chained links are not allowed, R2)."
+    Next kv
+    Add "db/RIGD", "{""Assign"":{" & SbJoin(buf, nb) & "}}"
+    Add "db/SECF", "{""Assign"":{""1"":{""ITEMS"":[{""ID"":1,""GROUP_NAME"":""Sismik"",""AREA_SF"":1,""ASY_SF"":1,""ASZ_SF"":1,""IXX_SF"":1,""IYY_SF"":" & JN(fPile) & _
+        ",""IZZ_SF"":" & JN(fPile) & ",""WGT_SF"":1,""W_SF"":1,""IPART"":1,""bDiffIJ"":false}]}}}"
+    Add "db/LDGR", "{""Assign"":{""1"":{""NAME"":""AYAK""},""2"":{""NAME"":""DC""},""3"":{""NAME"":""EV""}}}"
+    ' load cases: all in one PUT (keys are renumbered on the first PUT)
+    ReDim buf(1 To nCase + 4): nb = 0
+    For m = 1 To nCase
+        SbPush buf, nb, QS(CStr(m)) & ":{""NO"":" & m & ",""NAME"":" & QS(LcName(m)) & ",""TYPE"":""USER"",""DESC"":""""}"
+    Next m
+    For i = 1 To nShared
+        SbPush buf, nb, QS(CStr(nCase + i)) & ":{""NO"":" & nCase + i & ",""NAME"":" & QS(shNm(i)) & ",""TYPE"":" & IIf(shDC(i), """D""", """EV""") & ",""DESC"":""""}"
+    Next i
+    Add "db/STLD", "{""Assign"":{" & SbJoin(buf, nb) & "}}"
+    ' self weight: ONE body-force record per case (abutment rule M14), FV [ax, ay, -fDC] in group DC
+    nb = 0
+    For m = 1 To nCase
+        fDC = FacDC(m)
+        SeisInertia m, ax, ay
+        apF(m, 1) = apF(m, 1) + ax * wPlate: apF(m, 2) = apF(m, 2) + ay * wPlate: apF(m, 3) = apF(m, 3) - fDC * wPlate
+        apF(m, 4) = apF(m, 4) - fDC * wPy: apF(m, 5) = apF(m, 5) + fDC * wPx: apF(m, 6) = apF(m, 6) + ay * wPx - ax * wPy
+        If ldSetup <> 2 And Abs(ax) + Abs(ay) + Abs(fDC) > EPS Then
+            nBodfW = nBodfW + 1
+            SbPush buf, nb, QS(CStr(nBodfW)) & ":{""LCNAME"":" & QS(csName(m)) & ",""GROUP_NAME"":""DC"",""FV"":[" & JN(ax) & "," & JN(ay) & "," & JN(-fDC) & "]}"
+        End If
+    Next m
+    ' setup 2: one unfactored self-weight record per shared DC case (the seismic inertia hook has no place there: TODO if Q1 changes)
+    For i = 1 To nShared
+        If shDC(i) Then
+            nBodfW = nBodfW + 1
+            SbPush buf, nb, QS(CStr(nBodfW)) & ":{""LCNAME"":" & QS(shNm(i)) & ",""GROUP_NAME"":""DC"",""FV"":[0,0,-1]}"
+        End If
+    Next i
+    If nb > 0 Then Add "db/BODF", "{""Assign"":{" & SbJoin(buf, nb) & "}}"
+    ' column forces on the load nodes (F13 a)
+    Dim cbuf() As String
+    nb = 0: ReDim buf(1 To nCol + 1)
+    For c = 1 To nCol
+        ReDim cbuf(1 To nCase): nIt = 0
+        x = nX(NodeIdx(LOAD0 + c)): y = nY(NodeIdx(LOAD0 + c)): z = nZ(NodeIdx(LOAD0 + c))
+        For m = 1 To nCase
+            BaseToNodal m, c, w
+            If Abs(w(1)) + Abs(w(2)) + Abs(w(3)) + Abs(w(4)) + Abs(w(5)) + Abs(w(6)) > EPS Then
+                nIt = nIt + 1
+                cbuf(nIt) = CnldItem(nIt, LcName(m), "AYAK", w)
+            End If
+            apF(m, 1) = apF(m, 1) + w(1): apF(m, 2) = apF(m, 2) + w(2): apF(m, 3) = apF(m, 3) + w(3)
+            apF(m, 4) = apF(m, 4) + w(4) + y * w(3) - z * w(2)
+            apF(m, 5) = apF(m, 5) + w(5) + z * w(1) - x * w(3)
+            apF(m, 6) = apF(m, 6) + w(6) + x * w(2) - y * w(1)
+        Next m
+        If nIt > 0 Then
+            SbPush buf, nb, QS(CStr(LOAD0 + c)) & ":{""ITEMS"":[" & SbJoin(cbuf, nIt) & "]}"
+            nCnldN = nCnldN + 1: nCnldI = nCnldI + nIt
+        End If
+    Next c
+    If nb > 0 Then Add "db/CNLD", "{""Assign"":{" & SbJoin(buf, nb) & "}}"
+    ' fill (F13 c): the same items on every fill plate, so they are written once and repeated; cut by size (R3)
+    ReDim items(1 To nCase + 4): nIt = 0
+    For m = 1 To nCase
+        pEV = -FacEV(m) * hFill * gFill
+        If Abs(pEV) > EPS And nFillPl > 0 Then
+            If ldSetup <> 2 Then
+                nIt = nIt + 1
+                items(nIt) = PresItem(nIt, csName(m), "EV", pEV)
+            End If
+            apF(m, 3) = apF(m, 3) + pEV * fillA
+            apF(m, 4) = apF(m, 4) + pEV * fillAy: apF(m, 5) = apF(m, 5) - pEV * fillAx
+        End If
+    Next m
+    ' setup 2: the unfactored fill on the shared EV cases
+    For i = 1 To nShared
+        If Not shDC(i) Then
+            nIt = nIt + 1
+            items(nIt) = PresItem(nIt, shNm(i), "EV", -hFill * gFill)
+        End If
+    Next i
+    If nIt > 0 Then
+        it = SbJoin(items, nIt)
+        ReDim buf(1 To 64): nb = 0: curLen = 0
+        For i = 1 To nPlate
+            If FillPlate(i) Then
+                rec = QS(CStr(eId(i))) & ":{""ITEMS"":[" & it & "]}"
+                If nb > 0 And curLen + Len(rec) > PRES_BYTES Then
+                    Add "db/PRES", "{""Assign"":{" & SbJoin(buf, nb) & "}}": nPresReq = nPresReq + 1
+                    ReDim buf(1 To 64): nb = 0: curLen = 0
+                End If
+                SbPush buf, nb, rec
+                curLen = curLen + Len(rec) + 1
+                nPresE = nPresE + 1: nPresI = nPresI + nIt
+            End If
+        Next i
+        If nb > 0 Then Add "db/PRES", "{""Assign"":{" & SbJoin(buf, nb) & "}}": nPresReq = nPresReq + 1
+    End If
+    AddCombos
+    AddEnvelopes
+    Add "db/BCCT", "{""Assign"":{""1"":{""bSPT"":true,""bSPR"":true,""bGSPR"":true,""bCGLINK"":true,""bSSSF"":true,""bPSSF"":true,""bRLS"":true,""bCDOF"":false," & _
+        """vBOUNDARY"":[{""BGCNAME"":""ST"",""vBG"":[""Statik""]},{""BGCNAME"":""EQ"",""vBG"":[""Sismik"",""Statik""]}],""vLOADANAL"":[" & BcctRows() & "]}}}"
+End Sub
+
+Private Sub RigdNote(keys As Object, slv As Object, ByVal master As Long, ByVal slave As Long)
+    keys(master) = 1
+    If slv.Exists(slave) Then Err.Raise vbObjectError + 57, , "Rigid links: node " & slave & " would be a slave twice (R2)."
+    slv(slave) = master
+End Sub
+
+Private Sub SbPush(buf() As String, ByRef n As Long, ByVal s As String)
+    n = n + 1
+    If n > UBound(buf) Then ReDim Preserve buf(1 To 2 * UBound(buf))
+    buf(n) = s
+End Sub
+
+Private Function SbJoin(buf() As String, ByVal n As Long) As String
+    Dim a() As String, i As Long
+    If n = 0 Then Exit Function
+    If n = UBound(buf) Then SbJoin = Join(buf, ","): Exit Function
+    ReDim a(1 To n)
+    For i = 1 To n: a(i) = buf(i): Next i
+    SbJoin = Join(a, ",")
+End Function
+
+' F15: per pier ENV_SER_<pier> (Servis), ENV_STR_<pier> (STR), ENV_DEP_<pier> (TKDY, H-TKDY) over its cases; an envelope
+' without a member is not written; no ENV_ALL
+Private Sub AddEnvelopes()
+    Dim k As Long, e As Long, m As Long, its As String, t As String, env As String, inE As Boolean
+    For k = 1 To nPier
+        If pierIn(k) Then
+            For e = 1 To 3
+                env = Choose(e, "ENV_SER", "ENV_STR", "ENV_DEP")
+                its = ""
+                For m = 1 To nCase
+                    If csPier(m) = k Then
+                        Select Case csCls(m)
+                            Case C_SER: inE = (e = 1)
+                            Case C_STRMAX, C_STR4MAX, C_STRMIN: inE = (e = 2)
+                            Case C_TKDY, C_HTKDY: inE = (e = 3)
+                            Case Else: inE = False
+                        End Select
+                        If inE Then its = its & IIf(its = "", "", ",") & "{""ANAL"":""" & IIf(ldSetup = 2, "CB", "ST") & """,""LCNAME"":" & QS(csName(m)) & ",""FACTOR"":1}": nEnvMemW = nEnvMemW + 1
+                    End If
+                Next m
+                If its <> "" Then
+                    nEnvW = nEnvW + 1
+                    t = t & IIf(t = "", "", ",") & QS(CStr(nCombW + nEnvW)) & ":{""NO"":" & nCombW + nEnvW & ",""NAME"":" & QS(EnvName(env, pierNm(k))) & ",""ACTIVE"":""ACTIVE"",""bCB"":true,""iTYPE"":1,""DESC"":"""",""vCOMB"":[" & its & "]}"
+                End If
+            Next e
+        End If
+    Next k
+    If t <> "" Then Add "db/LCOM-GEN", "{""Assign"":{" & t & "}}"
+End Sub
+
+' setup 2: one add combination per row, '<comb>_<pier>' = 1.0 x '<comb>_<pier>_A' + fDC x DC + fEV x EV (the -EQ copies for a
+' case on the cracked set), written before the envelopes
+Private Sub AddCombos()
+    Dim m As Long, its As String, t As String, eq As Boolean, f As Double, nm As String
+    If ldSetup <> 2 Then Exit Sub
+    For m = 1 To nCase
+        eq = IsSeismicCase(m)
+        its = "{""ANAL"":""ST"",""LCNAME"":" & QS(LcName(m)) & ",""FACTOR"":1}": nCombMemW = nCombMemW + 1
+        f = FacDC(m): nm = ShName(True, eq)
+        If Abs(f) > EPS And nm <> "" Then its = its & ",{""ANAL"":""ST"",""LCNAME"":" & QS(nm) & ",""FACTOR"":" & JN(f) & "}": nCombMemW = nCombMemW + 1
+        f = FacEV(m): nm = ShName(False, eq)
+        If Abs(f) > EPS And nm <> "" Then its = its & ",{""ANAL"":""ST"",""LCNAME"":" & QS(nm) & ",""FACTOR"":" & JN(f) & "}": nCombMemW = nCombMemW + 1
+        nCombW = nCombW + 1
+        t = t & IIf(t = "", "", ",") & QS(CStr(nCombW)) & ":{""NO"":" & nCombW & ",""NAME"":" & QS(csName(m)) & ",""ACTIVE"":""ACTIVE"",""bCB"":" & IIf(COMB_BCB, "true", "false") & ",""iTYPE"":0,""DESC"":"""",""vCOMB"":[" & its & "]}"
+    Next m
+    If t <> "" Then Add "db/LCOM-GEN", "{""Assign"":{" & t & "}}"
+End Sub
+
+Private Function CombCount() As Long
+    CombCount = nCombW + nEnvW
+End Function
+
+Private Function BcctRows() As String
+    Dim s As String, m As Long
+    For m = 1 To nCase
+        s = s & IIf(s = "", "", ",") & "{""TYPE"":""ST"",""BGCNAME"":""" & IIf(IsSeismicCase(m), "EQ", "ST") & """,""LCNAME"":" & QS(LcName(m)) & "}"
+    Next m
+    For m = 1 To nShared
+        s = s & ",{""TYPE"":""ST"",""BGCNAME"":""" & IIf(shEQ(m), "EQ", "ST") & """,""LCNAME"":" & QS(shNm(m)) & "}"
+    Next m
+    BcctRows = s & ",{""TYPE"":""MV"",""BGCNAME"":""ST""},{""TYPE"":""SM"",""BGCNAME"":""ST""},{""TYPE"":""ULAT"",""BGCNAME"":""EQ""},{""TYPE"":""THRSEV"",""BGCNAME"":""EQ""}," & _
+        "{""TYPE"":""THNS"",""BGCNAME"":""UNCHANGED""},{""TYPE"":""PO"",""BGCNAME"":""UNCHANGED""}"
+End Function
+
+Private Function MatJ(ByVal no As Long, ByVal nm As String, ByVal den As Double) As String
+    MatJ = QS(CStr(no)) & ":{""TYPE"":""CONC"",""NAME"":" & QS(nm) & ",""HE_SPEC"":0,""HE_COND"":0,""bMASS_DENS"":false,""DAMP_RAT"":0.05,""PARAM"":[{""P_TYPE"":2,""ELAST"":" & JN(eConc) & _
+        ",""POISN"":0.2,""THERMAL"":0.00001,""DEN"":" & JN(den) & "}]}"
+End Function
+
+Private Function ThkJ(ByVal no As Long, ByVal t As Double, ByVal off As Double) As String
+    ThkJ = QS(CStr(no)) & ":{""NAME"":" & QS(CStr(no)) & ",""TYPE"":""VALUE"",""bINOUT"":false,""T_IN"":" & JN(t) & ",""T_OUT"":0,""OFFSET"":" & IIf(Abs(off) > EPS, 2, 0) & ",""O_VALUE"":" & JN(off) & "}"
+End Function
+
+' uniform plate pressure in local z (negative = down on a footing with local z up)
+Private Function PresItem(ByVal id As Long, ByVal lc As String, ByVal grp As String, ByVal p As Double) As String
+    PresItem = "{""ID"":" & id & ",""LCNAME"":" & QS(lc) & ",""GROUP_NAME"":" & QS(grp) & ",""CMD"":""PRES"",""ELEM_TYPE"":""PLATE"",""FACE_EDGE_TYPE"":""FACE"",""DIRECTION"":""LZ"",""FORCES"":[" & JN(p) & ",0,0,0,0]}"
+End Function
+
+' nodal load with moments (MX proven live by MIDAS_USTYAPI, MY / MZ by the docs)
+Private Function CnldItem(ByVal id As Long, ByVal lc As String, ByVal grp As String, w() As Double) As String
+    CnldItem = "{""ID"":" & id & ",""LCNAME"":" & QS(lc) & ",""GROUP_NAME"":" & QS(grp) & ",""FX"":" & JN(w(1)) & ",""FY"":" & JN(w(2)) & ",""FZ"":" & JN(w(3)) & _
+        ",""MX"":" & JN(w(4)) & ",""MY"":" & JN(w(5)) & ",""MZ"":" & JN(w(6)) & "}"
+End Function
+
+' colours of thickness 1 (footing): W rgb, HF rgb, HE rgb
+Private Function ThkColor(ByVal id As Long) As String
+    ThkColor = "106,67,0,255,192,87,106,67,0"
+End Function
+
+' one db/CO_T or db/CO_S record (the schema spells the opacity switch bBLEMD)
+Private Function ColJ(ByVal key As String, ByVal c As String) As String
+    Dim v As Variant
+    v = Split(c, ",")
+    ColJ = QS(key) & ":{""W_R"":" & v(0) & ",""W_G"":" & v(1) & ",""W_B"":" & v(2) & ",""HF_R"":" & v(3) & ",""HF_G"":" & v(4) & ",""HF_B"":" & v(5) & _
+        ",""HE_R"":" & v(6) & ",""HE_G"":" & v(7) & ",""HE_B"":" & v(8) & ",""bBLEMD"":false,""FACT"":0.5}"
+End Function
+
+' record "key" of a GET answer (spaces removed) holds the 9 colour numbers, in any field order
+Private Function ColHas(ByVal resp As String, ByVal key As String, ByVal c As String) As Boolean
+    Dim p As Long, q As Long, rec As String, v As Variant, f As Variant, i As Long
+    p = InStr(resp, """" & key & """:{")
+    If p = 0 Then Exit Function
+    q = InStr(p, resp, "}")
+    If q = 0 Then Exit Function
+    rec = Mid$(resp, p, q - p + 1)
+    v = Split(c, ",")
+    f = Array("W_R", "W_G", "W_B", "HF_R", "HF_G", "HF_B", "HE_R", "HE_G", "HE_B")
+    For i = 0 To 8
+        If InStr(rec, """" & f(i) & """:" & v(i) & ",") = 0 And InStr(rec, """" & f(i) & """:" & v(i) & "}") = 0 Then Exit Function
+    Next i
+    ColHas = True
+End Function
+
+' structure groups (F18, R4): KAZIK, TEMEL, KAZIK_RJT as the abutment builder; AYAK_BAG = the footing plates under the
+' columns (E_LIST) with the load nodes and every slave of the pier links (N_LIST); a group without elements is skipped
+Private Function GrupJ() As String
+    Dim nmA As Variant, g As Long, i As Long, j As Long, c As Long, eL As String, nL As String, d As Object, s As String, inG As Boolean, k As Long, kv As Variant
+    nmA = Array("KAZIK", "TEMEL", "KAZIK_RJT", "AYAK_BAG")
+    For g = 0 To UBound(nmA)
+        eL = "": Set d = CreateObject("Scripting.Dictionary")
+        For i = 1 To eCnt
+            Select Case nmA(g)
+                Case "KAZIK": inG = (eKind(i) = 2)
+                Case "TEMEL": inG = (eMem(i) = M_FOOT And eKind(i) = 1)
+                Case "KAZIK_RJT": inG = (eKind(i) = 2) Or (eKind(i) = 1 And ePrj(i))
+                Case "AYAK_BAG": inG = (eKind(i) = 1 And Not FillPlate(i))
+            End Select
+            If inG Then
+                eL = eL & IIf(eL = "", "", ",") & eId(i)
+                If nmA(g) <> "AYAK_BAG" Then
+                    For j = 1 To IIf(eKind(i) = 1, eNn(i), 2)
+                        d(eNds(i, j)) = 1
+                    Next j
+                End If
+            End If
+        Next i
+        If nmA(g) = "KAZIK" Then
+            For i = 0 To nP - 1: d(pileMaster(i)) = 1: Next i
+        End If
+        If nmA(g) = "AYAK_BAG" Then
+            For c = 1 To nCol
+                d(LOAD0 + c) = 1
+                For Each kv In lkSet(c).Keys: d(CLng(kv)) = 1: Next kv
+            Next c
+            For i = 0 To nP - 1
+                If pileLoad(i) > 0 Then d(pileTop(i)) = 1
+            Next i
+        End If
+        If eL <> "" Then
+            nL = ""
+            For Each kv In SortedLongKeys(d)
+                nL = nL & IIf(nL = "", "", ",") & kv
+            Next kv
+            k = k + 1
+            s = s & IIf(s = "", "", ",") & QS(CStr(k)) & ":{""NAME"":" & QS(CStr(nmA(g))) & ",""P_TYPE"":0,""N_LIST"":[" & nL & "],""E_LIST"":[" & eL & "]}"
+        End If
+    Next g
+    nGrupW = k
+    GrupJ = s
+End Function
+
+Private Sub Add(ByVal ep As String, ByVal body As String)
+    payloads.Add Array("PUT", ep, body, False)
+End Sub
+
+' dry run: NNN_<table>.json (numbered from 000, R3) and summary.txt
+Private Sub WritePayloads(ByVal dirPath As String)
+    Dim i As Long, p As Variant, t0 As Double, ws As Double
+    t0 = Timer
+    MakeDir dirPath
+    outBytes = 0: presBytes = 0: maxReq = 0
+    For i = 1 To payloads.Count
+        p = payloads(i)
+        WriteText dirPath & "\" & Format(i - 1, "000") & "_" & Replace(Replace(p(1), "db/", ""), "/", "_") & ".json", CStr(p(2))
+        outBytes = outBytes + Len(CStr(p(2)))
+        If p(1) = "db/PRES" Then presBytes = presBytes + Len(CStr(p(2)))
+        If Len(CStr(p(2))) > maxReq Then maxReq = Len(CStr(p(2)))
+    Next i
+    ws = Timer - t0
+    If ws < 0 Then ws = ws + 86400#
+    WriteText dirPath & "\summary.txt", Summary(True) & "Dry run: payloads built in " & Format(prepSec, "0.0") & " s, written in " & Format(ws, "0.0") & " s (" & payloads.Count & " files)." & vbCrLf
+End Sub
+
+' ============================================================================
+'  send and check (live; blocked while SIGN_MEASURED is False)
+' ============================================================================
+Private Function SendAll(Optional ByVal saveModel As Boolean = True) As String
+    Dim rep As String, i As Long, p As Variant, resp As String, t0 As Single, cleanRep As String
+    t0 = Timer
+    If Not GetKey() Then SendAll = "FAIL: no MAPI key.": Exit Function
+    McCloseHttp
+    If Not Api("GET", "db/NODE", "", resp) Then SendAll = "FAIL: Civil NX does not answer (db/NODE): " & Left$(resp, 300): Exit Function
+    If Not ModelOk(rep) Then SendAll = rep: Exit Function
+    rep = ""
+    If ModelIsEmpty() Then
+        ProgReset 1 + payloads.Count + 8
+        cleanRep = "Clean pass skipped: the open model is empty."
+    Else
+        ProgReset 2 * (UBound(CleanTables()) + 1) + 1 + payloads.Count + 8
+        cleanRep = CleanModel()
+    End If
+    If Left$(cleanRep, 7) = "STOPPED" Then SendAll = cleanRep & vbCrLf & "Nothing was written.": Exit Function
+    For i = 1 To payloads.Count
+        p = payloads(i)
+        Prog "table " & i & "/" & payloads.Count & "  " & p(1) & "  " & Format$(Len(CStr(p(2))) / 1024#, "0") & " kB"
+        If Not Api(CStr(p(0)), CStr(p(1)), CStr(p(2)), resp) Then
+            SendAll = cleanRep & vbCrLf & "FAIL at step " & i & " (" & p(1) & "):" & vbCrLf & Left$(resp, 600) & vbCrLf & vbCrLf & "Model is incomplete; nothing saved."
+            Exit Function
+        End If
+    Next i
+    rep = ReadBack()
+    Prog "save"
+    If InStr(rep, "FAIL") > 0 Then
+        rep = rep & "NOT SAVED: the read-back failed." & vbCrLf
+    ElseIf Not saveModel Then
+        rep = rep & "Not saved (saveModel = False)." & vbCrLf
+    ElseIf Api("POST", "doc/SAVE", "{""Argument"":{}}", resp) Then
+        rep = rep & "Saved (open model file)." & vbCrLf
+    Else
+        rep = rep & "FAIL save: " & Left$(resp, 300) & vbCrLf
+    End If
+    If warnText <> "" Then rep = rep & "WARNINGS:" & vbCrLf & warnText
+    SendAll = cleanRep & vbCrLf & "All " & payloads.Count & " tables sent (" & Format(Timer - t0, "0") & " s)." & vbCrLf & rep & vbCrLf & AppliedTable() & vbCrLf & OpenItems() & vbCrLf & SCRIPT_ID & " " & SCRIPT_VERSION & ", group " & grpNo & " " & grpName
+End Function
+
+' read back every table written and compare counts and key values; any FAIL = the model is not saved
+Private Function ReadBack() As String
+    Dim r As String, resp As String, raw As String, i As Long, miss As String, dup As String, bad As String, n As Long
+    r = "Read-back:" & vbCrLf
+    Prog "read-back nodes"
+    If RbGet("db/NODE", resp, r) Then r = r & RbN("nodes", CountOf(resp, """X"":"), nCnt)
+    Prog "read-back elements"
+    If RbGet("db/ELEM", resp, r) Then r = r & RbN("elements", CountOf(resp, """TYPE"":"), eCnt) & RbN("plates", CountOf(resp, """TYPE"":""PLATE"""), nPlate)
+    If RbGet("db/THIK", resp, r) Then r = r & RbN("thickness records", CountOf(resp, """T_IN"":"), 1)
+    Prog "read-back groups"
+    If RbGet("db/GRUP", resp, r) Then r = r & RbN("structure groups", CountOf(resp, """E_LIST"":"), nGrupW)
+    If RbGet("db/BNGR", resp, r) Then r = r & "  boundary groups Sismik / Statik " & IIf(InStr(resp, """Sismik""") > 0 And InStr(resp, """Statik""") > 0, "OK", "FAIL") & vbCrLf
+    Prog "read-back supports"
+    r = r & SpringCheck()
+    If RbGet("db/RIGD", resp, r) Then r = r & RbN("rigid link records", CountOf(resp, """S_NODE"":"), nRigdRec) & RbN("rigid link slaves", SlaveCount(resp), nRigdSlv)
+    If RbGet("db/SECF", resp, r) Then r = r & RbN("pile stiffness factor records", CountOf(resp, """IYY_SF"":"), 1)
+    Prog "read-back colours"
+    If RbGet("db/CO_T", resp, r) Then r = r & "  footing thickness colour: " & IIf(ColHas(resp, "1", ThkColor(1)), "OK", "FAIL") & vbCrLf
+    If RbGet("db/CO_S", resp, r) Then r = r & "  pile section colour: " & IIf(ColHas(resp, "1", PILE_COLOR), "OK", "FAIL") & vbCrLf
+    Prog "read-back load groups and cases"
+    If RbGet("db/LDGR", resp, r) Then
+        miss = ""
+        If InStr(resp, """NAME"":""AYAK""") = 0 Then miss = miss & " AYAK"
+        If InStr(resp, """NAME"":""DC""") = 0 Then miss = miss & " DC"
+        If InStr(resp, """NAME"":""EV""") = 0 Then miss = miss & " EV"
+        r = r & RbN("load groups", CountOf(resp, """NAME"":"), 3) & IIf(miss = "", "", "  load groups missing:" & miss & "  FAIL" & vbCrLf)
+    End If
+    ' R1: RbGet removes every space, so the names are compared without their spaces
+    If RbGet("db/STLD", resp, r) Then
+        miss = ""
+        For i = 1 To nCase
+            If InStr(resp, """NAME"":" & QS(Replace(LcName(i), " ", ""))) = 0 Then miss = miss & " " & LcName(i)
+        Next i
+        For i = 1 To nShared
+            If InStr(resp, """NAME"":" & QS(shNm(i))) = 0 Then miss = miss & " " & shNm(i)
+        Next i
+        r = r & RbN("load cases", CountOf(resp, """NAME"":"), nCase + nShared) & IIf(miss = "", "", "  load cases missing:" & miss & "  FAIL" & vbCrLf)
+    End If
+    Prog "read-back loads"
+    If RbGet("db/BODF", resp, r) Then
+        dup = ""
+        For i = 1 To nCase
+            If CountOf(resp, """LCNAME"":" & QS(Replace(LcName(i), " ", ""))) > 1 Then dup = dup & " " & LcName(i)
+        Next i
+        r = r & RbN("self-weight records", CountOf(resp, """FV"":"), nBodfW) & IIf(dup = "", "", "  more than one self-weight record in:" & dup & "  FAIL" & vbCrLf)
+    End If
+    If Api("GET", "db/CNLD", "", raw) Then
+        resp = Replace(Replace(raw, " ", ""), "\/", "/")
+        r = r & RbN("load nodes with loads", CountOf(resp, """ITEMS"":"), nCnldN) & RbN("nodal load items", CountOf(resp, """FX"":"), nCnldI) & CnldSums(raw)
+    Else
+        r = r & "  db/CNLD not readable  FAIL" & vbCrLf
+    End If
+    r = r & PresSample()
+    Prog "read-back combinations"
+    If RbGet("db/LCOM-GEN", resp, r) Then
+        r = r & RbN(IIf(ldSetup = 2, "combinations + envelopes", "envelopes"), CountOf(resp, """iTYPE"":"), CombCount())
+        ' review 2026-11-30: a member dropped from vCOMB would pass the envelope count, so the members are counted too
+        If ldSetup = 2 Then
+            r = r & RbN("combinations", CountOf(resp, """iTYPE"":0"), nCombW) & RbN("combination members", CountOf(resp, """ANAL"":""ST"""), nCombMemW) & _
+                RbN("envelope members", CountOf(resp, """ANAL"":""CB"""), nEnvMemW)
+        Else
+            r = r & RbN("envelope members", CountOf(resp, """ANAL"":""ST"""), nEnvMemW)
+        End If
+    End If
+    If RbGet("db/BCCT", resp, r) Then
+        r = r & RbN("cases on the cracked boundary set EQ", CountOf(resp, """TYPE"":""ST"",""BGCNAME"":""EQ"""), nSeisW) & _
+            RbN("cases on the boundary set ST", CountOf(resp, """TYPE"":""ST"",""BGCNAME"":""ST"""), nCase + nShared - nSeisW)
+    End If
+    ReadBack = r
+End Function
+
+' slaves listed in every S_NODE array of a RIGD answer (spaces removed)
+Private Function SlaveCount(ByVal resp As String) As Long
+    Dim p As Long, q As Long, a As String
+    p = InStr(resp, """S_NODE"":[")
+    Do While p > 0
+        q = InStr(p, resp, "]")
+        If q = 0 Then Exit Do
+        a = Mid$(resp, p + 10, q - p - 10)
+        If Len(a) > 0 Then SlaveCount = SlaveCount + CountOf(a, ",") + 1
+        p = InStr(q, resp, """S_NODE"":[")
+    Loop
+End Function
+
+' per case: sums of the six nodal components read back against the ones sent
+' number of a parsed JSON answer: a Double from a db GET (never through CStr: decimal comma), a String from post/TABLE
+Private Function NumV(ByVal v As Variant) As Double
+    If IsEmpty(v) Or IsNull(v) Then Exit Function
+    If VarType(v) = vbString Then NumV = Val(v) Else NumV = CDbl(v)
+End Function
+
+Private Function CnldSums(ByVal raw As String) As String
+    Dim root As Object, tb As Object, nd As Variant, its As Variant, i As Long, m As Long, k As Variant, got As Object, sent As Object, w(1 To 6) As Double
+    Dim c As Long, a As Variant, j As Long, bad As Long, comp As Variant
+    On Error GoTo Quit
+    Set root = ParseJson(raw)
+    If root Is Nothing Then GoTo Quit
+    For Each k In root.Keys
+        If UCase$(CStr(k)) = "CNLD" Then Set tb = root(k)
+    Next k
+    If tb Is Nothing Then GoTo Quit
+    Set got = CreateObject("Scripting.Dictionary"): Set sent = CreateObject("Scripting.Dictionary")
+    comp = Array("FX", "FY", "FZ", "MX", "MY", "MZ")
+    For Each nd In tb.Keys
+        its = tb(nd)("ITEMS")
+        For i = LBound(its) To UBound(its)
+            k = Replace(CStr(its(i)("LCNAME")), " ", "")
+            If Not got.Exists(k) Then got(k) = Array(0#, 0#, 0#, 0#, 0#, 0#)
+            a = got(k)
+            For j = 0 To 5: a(j) = a(j) + NumV(its(i)(comp(j))): Next j
+            got(k) = a
+        Next i
+    Next nd
+    For m = 1 To nCase
+        a = Array(0#, 0#, 0#, 0#, 0#, 0#)
+        For c = 1 To nCol
+            BaseToNodal m, c, w
+            For j = 0 To 5: a(j) = a(j) + w(j + 1): Next j
+        Next c
+        k = Replace(LcName(m), " ", "")
+        If Not got.Exists(k) Then
+            ' a case whose six components are all zero sends no CNLD item
+            For j = 0 To 5
+                If Abs(a(j)) > 0.01 Then bad = bad + 1: Exit For
+            Next j
+        Else
+            For j = 0 To 5
+                If Abs(got(k)(j) - a(j)) > 0.01 + 0.0001 * Abs(a(j)) Then bad = bad + 1: Exit For
+            Next j
+        End If
+    Next m
+    CnldSums = "  nodal load sums FX..MZ per case equal to the sent ones: " & IIf(bad = 0, nCase & " / " & nCase & " OK", bad & " case(s) differ  FAIL") & vbCrLf
+    Exit Function
+Quit:
+    CnldSums = "  nodal load sums per case: CNLD answer could not be parsed  FAIL" & vbCrLf
+End Function
+
+' R3: no GET of the whole PRES table; a sample of fill plates read by key (single-key GET is not measured yet, M5),
+' so an unreadable sample is a note, not a FAIL; the reaction totals of L2 are the real check
+Private Function PresSample() As String
+    Dim i As Long, n As Long, ok As Long, resp As String, ids As Collection, id As Variant, want As Long
+    If nPresE = 0 Then PresSample = "  fill pressures: none written" & vbCrLf: Exit Function
+    want = nPresI \ nPresE
+    Set ids = New Collection
+    For i = 1 To nPlate
+        If FillPlate(i) Then
+            n = n + 1
+            If n = 1 Or n = nPresE \ 2 Or n = nPresE Then ids.Add eId(i)
+        End If
+    Next i
+    n = 0
+    For Each id In ids
+        If Api("GET", "db/PRES/" & id, "", resp) Then
+            n = n + 1
+            If CountOf(Replace(resp, " ", ""), """CMD"":") = want Then ok = ok + 1
+        End If
+    Next id
+    If n = 0 Then
+        PresSample = "  fill pressures: sample by key not readable (not checked; " & nPresE & " plates x " & want & " items sent)" & vbCrLf
+    Else
+        PresSample = "  fill pressures, sample of " & n & " plate(s) by key: " & ok & " with " & want & " items" & IIf(ok = n, "", "  FAIL") & vbCrLf
+    End If
+End Function
+
+Private Function RbGet(ByVal ep As String, ByRef resp As String, ByRef r As String) As Boolean
+    If Api("GET", ep, "", resp) Then
+        resp = Replace(Replace(resp, " ", ""), "\/", "/")
+        RbGet = True
+    Else
+        r = r & "  " & ep & " not readable  FAIL" & vbCrLf
+    End If
+End Function
+
+Private Function RbN(ByVal what As String, ByVal n As Long, ByVal want As Long) As String
+    RbN = "  " & what & " " & n & " / " & want & IIf(n = want, "", "  FAIL") & vbCrLf
+End Function
+
+' piles: one spring record per pile node
+Private Function SpringCheck() As String
+    Dim resp As String, n As Long
+    If Not Api("GET", "db/NSPR", "", resp) Then SpringCheck = "  springs: FAIL (db/NSPR not readable)" & vbCrLf: Exit Function
+    n = CountOf(resp, """ITEMS"":")
+    SpringCheck = "  pile springs " & n & " / " & nSpring & IIf(n = nSpring, "", "  FAIL") & vbCrLf
+End Function
+
+Private Function ModelIsEmpty() As Boolean
+    Dim t As Variant, resp As String
+    For Each t In Array("NODE", "ELEM", "MATL", "STLD")
+        If Not Api("GET", "db/" & t, "", resp) Then Exit Function
+        If TableHasRecords(resp, CStr(t)) Then Exit Function
+    Next t
+    ModelIsEmpty = True
+End Function
+
+' do not wipe a bridge, superstructure or abutment model by mistake (any case: the builders write the PJCF comment through Pj, in capitals)
+Private Function ModelOk(ByRef msg As String) As Boolean
+    Dim p As String, txt As String
+    ModelOk = True
+    If Not Api("GET", "db/PJCF", "", p) Then Exit Function
+    If InStr(1, p, "midas-ustyapi-build", vbTextCompare) > 0 Or InStr(1, p, "midas-bridge-build", vbTextCompare) > 0 Then
+        txt = "The model open in Civil NX was built by " & IIf(InStr(1, p, "midas-ustyapi-build", vbTextCompare) > 0, "MIDAS_USTYAPI", "MIDAS_KOPRU") & ", not by this macro."
+    ElseIf InStr(1, p, "midas-abutment-build", vbTextCompare) > 0 Then
+        txt = "The model open in Civil NX is an abutment model (MIDAS_KENARAYAK)."
+    Else
+        Exit Function
+    End If
+    If askUser Then
+        If UiMsg(txt & vbCrLf & vbCrLf & "WIPE it anyway?", vbYesNo + vbExclamation + vbDefaultButton2, MSG_TITLE) = vbYes Then Exit Function
+    End If
+    msg = "STOPPED: " & txt & " Nothing was changed. Open an empty file or a foundation model."
+    ModelOk = False
+End Function
+
+Private Function CleanTables() As Variant
+    CleanTables = Array("LCOM-CONC", "LCOM-GEN", "BCCT", "EIGV", "SPLC", "SPFC", "PRES", "CNLD", "BODF", "STLD", "LDGR", "PSSF", "SECF", "NSPR", "RIGD", "CONS", "BNGR", "GRUP", "ELEM", "NODE", "THIK", "SECT", "MATL")
+End Function
+
+Private Function CleanModel() As String
+    Dim t As Variant, resp As String, remain As String, nTry As Long, leftTbl As Collection, keys As String
+    Set leftTbl = New Collection
+    For Each t In CleanTables(): leftTbl.Add CStr(t): Next t
+    For nTry = 1 To 3
+        If nTry > 1 Then
+            For Each t In leftTbl
+                Prog "clean pass " & nTry & "  delete by key " & t
+                If Api("GET", "db/" & t, "", resp) Then
+                    keys = TopKeys(resp)
+                    If keys <> "" Then Call Api("DELETE", "db/" & t, "{""Argument"":[" & keys & "]}", resp)
+                End If
+            Next t
+        Else
+            For Each t In leftTbl
+                Prog "clean pass 1  delete " & t
+                Call Api("DELETE", "db/" & t, "{}", resp)
+            Next t
+        End If
+        remain = ""
+        Set leftTbl = New Collection
+        For Each t In CleanTables()
+            Prog "clean pass " & nTry & "  check " & t
+            If Not Api("GET", "db/" & t, "", resp) Then
+                remain = remain & "  " & t & " (cannot read: " & Left$(resp, 80) & ")" & vbCrLf
+                leftTbl.Add CStr(t)
+            ElseIf TableHasRecords(resp, CStr(t)) Then
+                remain = remain & "  " & t & vbCrLf
+                leftTbl.Add CStr(t)
+            End If
+        Next t
+        If remain = "" Then Exit For
+    Next nTry
+    If remain = "" Then
+        CleanModel = "Clean pass: OK (" & (UBound(CleanTables()) + 1) & " tables deleted and read back empty)."
+    Else
+        CleanModel = "STOPPED: the clean pass could not empty the model open in Civil NX. Still holding records:" & vbCrLf & remain & _
+            "Delete them by hand in Civil NX (or open an empty model) and run again."
+    End If
+End Function
+
+' ============================================================================
+'  texts
+' ============================================================================
+Private Function Summary(ByVal full As Boolean) As String
+    Dim s As String, k As Long, m As Long, nCls(1 To 6) As Long, longest As String, nIn As Long, inL As String, outL As String, nm As Long
+    For m = 1 To nCase
+        nCls(csCls(m)) = nCls(csCls(m)) + 1
+        If Len(csName(m)) > Len(longest) Then longest = csName(m)
+    Next m
+    For k = 1 To nPier
+        If pierIn(k) Then
+            nIn = nIn + 1: inL = inL & IIf(inL = "", "", ", ") & pierNm(k) & " (" & pierNCase(k) & ")"
+        Else
+            outL = outL & IIf(outL = "", "", ", ") & pierNm(k)
+        End If
+    Next k
+    If Not SIGN_MEASURED Then s = "PROVISIONAL: SIGN_MEASURED = False; live builds are blocked." & vbCrLf
+    s = s & "Load setup " & SetupName() & Choose(ldSetup, " (every row one factored case with its own self weight and fill)", _
+        " (every row a case with the column forces + a combination with the shared " & Join(ShList(), ", ") & ")", " (one pier only, as setup 1)") & vbCrLf
+    s = s & "Model: " & ModelName() & Choose(mdlKind, " (all rows; seismic cases on the cracked set EQ)", " (rows that are not seismic, nothing cracked)", " (seismic rows only, everything cracked)") & vbCrLf
+    s = s & "Group " & grpNo & " '" & grpName & "', data sheet '" & dsName & "': " & nPier & " pier(s), in the model " & nIn & ": " & inL & IIf(outL = "", "", "; left out (no rows): " & outL) & vbCrLf
+    s = s & "Footing " & JN(fLx) & " (X, along the bridge) x " & JN(fLy) & " (Y, along the cap) x " & JN(tFt) & " m; " & nCol & " column(s) " & secTyp & " " & JN(cEn) & " x " & JN(cBoy) & IIf(hollow, " wall " & JN(cT), " solid") & _
+        IIf(nCol > 1, " at " & JN(sCol) & " m", "") & "; linked footing nodes " & nLinkN & " (" & IIf(hollow, "wall ring", "whole section") & "), pile heads linked to a load node " & nPileInLink & vbCrLf
+    s = s & "Mesh " & JN(meshM) & " m: " & nXL & " x " & nYL & " lines, " & nCnt & " nodes, " & nPlate & " plates, " & eCnt - nPlate & " pile elements; fill plates " & nFillPl & " = " & JN(Round(fillA, 3)) & " m2 (Lx Ly - column area = " & _
+        JN(Round(fLx * fLy - nCol * ColArea(), 3)) & ", difference " & JN(Round(fillA - (fLx * fLy - nCol * ColArea()), 3)) & ")" & vbCrLf
+    s = s & "Piles " & nPx & " x " & nPy & " D " & JN(pDia) & " m, spacing " & JN(sPx) & " / " & JN(sPy) & ", edge " & JN(Round(cPx, 3)) & " / " & JN(Round(cPy, 3)) & ", length " & JN(lPile) & " m in " & nSeg & " elements; " & _
+        nSpring & " springs kh x D x L (" & nLay & " layers), tip kv " & JN(kvTip) & "; cracked Iyy / Izz x " & JN(fPile) & vbCrLf
+    s = s & "Rigid links: " & nRigdRec & " records, " & nRigdSlv & " slaves (no node twice, no chained link)" & vbCrLf
+    s = s & "Fill: " & JN(hFill) & " m x " & JN(gFill) & " kN/m3; plate weight " & JN(Round(wPlate, 1)) & " kN" & vbCrLf
+    s = s & "Load cases: " & nCase & " (Servis " & nCls(C_SER) & ", STR Maks " & nCls(C_STRMAX) & ", STR-4 Maks " & nCls(C_STR4MAX) & ", STR Min " & nCls(C_STRMIN) & ", TKDY " & nCls(C_TKDY) & ", H-TKDY " & nCls(C_HTKDY) & _
+        ")" & IIf(ldSetup = 2, " + " & nShared & " shared (" & Join(ShList(), ", ") & "); combinations " & nCombW & " (" & nCombMemW & " members)", "") & "; on EQ " & nSeisW & ", on ST " & nCase + nShared - nSeisW & _
+        "; envelopes " & nEnvW & " (" & nEnvMemW & " members); longest " & IIf(ldSetup = 2, "combination", "case") & " name " & Len(longest) & " characters (" & longest & ")" & IIf(ldSetup = 2, ", longest case name " & Len(longest) + Len(A_SFX), "") & vbCrLf
+    If nCritOut > 0 Then s = s & "Rows of the other piers of the group left out (Kritik ayak): " & nCritOut & vbCrLf
+    If nGateOut > 0 Then s = s & "Rows left out by the model choice (" & ModelName() & "): " & nGateOut & vbCrLf
+    If nLeft > 0 Then s = s & "Rows of an unknown class left out: " & nLeft & ": " & leftL & vbCrLf
+    s = s & "Factors T_YUK_KATSAYI (DC / EV): "
+    For k = 1 To 6: s = s & ClassName(k) & " " & JN(facT(1, k)) & " / " & JN(facT(2, k)) & IIf(k < 6, ", ", vbCrLf): Next k
+    s = s & "Payload: " & payloads.Count & " tables; PRES " & nPresE & " plates x " & IIf(nPresE > 0, nPresI \ nPresE, 0) & " = " & nPresI & " items in " & nPresReq & " request(s)" & _
+        IIf(outBytes > 0, ", " & Format(presBytes / 1048576#, "0.00") & " MB; all tables " & Format(outBytes / 1048576#, "0.00") & " MB, largest request " & Format(maxReq / 1048576#, "0.000") & " MB", "") & vbCrLf
+    s = s & "Reader limits: GSD rows with all heads " & nP * nCase & " / " & GSD_MAX & IIf(nP * nCase > GSD_MAX, " (over: pick elements in the GSD read)", "") & "; pile rows " & nP * nIn & " / " & PILE_ROWS_MAX & IIf(nP * nIn > PILE_ROWS_MAX, " (over)", "") & vbCrLf
+    s = s & "Sign map (rows FX FY FZ MX MY MZ, columns Pu My Mz Vy Vz T): " & BASE_MAP & IIf(SIGN_MEASURED, "", " (PROVISIONAL)") & vbCrLf
+    If warnText <> "" Then s = s & "WARNINGS:" & vbCrLf & warnText
+    If full Then
+        s = s & AppliedTable()
+    Else
+        s = s & AppliedRange()
+    End If
+    Summary = s & OpenItems()
+End Function
+
+Private Function ShList() As Variant
+    Dim a() As String, i As Long
+    If nShared = 0 Then ShList = Array("none"): Exit Function
+    ReDim a(0 To nShared - 1)
+    For i = 1 To nShared: a(i - 1) = shNm(i): Next i
+    ShList = a
+End Function
+
+' plan area of one column outline (exact; the mesh follows the grid, the fill difference is printed)
+Private Function ColArea() As Double
+    Dim r As Double
+    Select Case secTyp
+        Case "KUTU", "DIKDORTGEN": ColArea = cEn * cBoy
+        Case "DAIRESEL": ColArea = PI_ * cEn * cEn / 4#
+        Case "OVAL"
+            r = Min2(cEn, cBoy) / 2#
+            ColArea = PI_ * r * r + 2# * r * (Max2(cEn, cBoy) - 2# * r)
+    End Select
+End Function
+
+' applied load totals per case about the footing centre (0, 0, 0): self weight, column loads, fill. The macro does not run
+' the analysis: Civil NX's reaction totals of each case should equal minus these
+Private Function AppliedTable() As String
+    Dim t As String, m As Long
+    t = "Applied loads per " & IIf(ldSetup = 2, "combination (factored members)", "load case") & " (kN, kN.m about the footing centre at mid-plane):" & vbCrLf
+    For m = 1 To nCase
+        t = t & "  " & csName(m) & ": FX " & JN(Round(apF(m, 1), 2)) & ", FY " & JN(Round(apF(m, 2), 2)) & ", FZ " & JN(Round(apF(m, 3), 2)) & _
+            ", MX " & JN(Round(apF(m, 4), 2)) & ", MY " & JN(Round(apF(m, 5), 2)) & ", MZ " & JN(Round(apF(m, 6), 2)) & vbCrLf
+    Next m
+    AppliedTable = t
+End Function
+
+' window: the range of the applied totals per pier
+Private Function AppliedRange() As String
+    Dim t As String, k As Long, m As Long, j As Long, lo(1 To 6) As Double, hi(1 To 6) As Double, n As Long
+    t = "Applied loads per pier, smallest .. largest over its cases (kN, kN.m about the footing centre):" & vbCrLf
+    For k = 1 To nPier
+        n = 0
+        For m = 1 To nCase
+            If csPier(m) = k Then
+                n = n + 1
+                For j = 1 To 6
+                    If n = 1 Then
+                        lo(j) = apF(m, j): hi(j) = apF(m, j)
+                    Else
+                        lo(j) = Min2(lo(j), apF(m, j)): hi(j) = Max2(hi(j), apF(m, j))
+                    End If
+                Next j
+            End If
+        Next m
+        If n > 0 Then
+            t = t & "  " & pierNm(k) & " (" & n & "): "
+            For j = 1 To 6
+                t = t & Choose(j, "FX", "FY", "FZ", "MX", "MY", "MZ") & " " & JN(Round(lo(j), 0)) & ".." & JN(Round(hi(j), 0)) & IIf(j < 6, ", ", vbCrLf)
+            Next j
+        End If
+    Next k
+    AppliedRange = t
+End Function
+
+Private Function OpenItems() As String
+    Dim su As String
+    If ldSetup = 2 Then
+        su = "load setup 2 (owner 2026-11-30): shared cases DC (self weight, BODF) and EV (fill as plate pressure outside the column outlines), with copies DC-EQ / EV-EQ on the cracked set; " & _
+             "each combination row = its pier-only case x 1 + fDC x DC + fEV x EV; "
+    Else
+        su = IIf(ldSetup = 3, "load setup 3 (owner 2026-11-30): the chosen pier only; ", "") & _
+             "one factored load case per combination row, no component cases; self weight by BODF x fDC, fill as plate pressure outside the column outlines x fEV; "
+    End If
+    OpenItems = "Owner rules (plan D1-D9, 2026-11-27 / 2026-11-30): " & su & _
+        "no seismic inertia of footing and fill (Q1 a, hook SeisInertia); no water; footing not reduced, piles Iyy / Izz x T_RIJITLIK_KAZIK in the cracked set; " & _
+        "column base forces act at the footing top. Measured 2026-11-30: sign map (L0), case names (L1), pier link with 142 slaves (group 1, no chained links). Open: the GSD name length." & vbCrLf
+End Function
+
+Private Sub Warn(ByVal t As String)
+    warnText = warnText & "- " & t & vbCrLf
+End Sub
+
+' ============================================================================
+'  sign test L0 (scripted only; plan 9 L0). Builds, on an EMPTY model, two fixed-base columns as MIDAS_KOPRU builds them
+'  (I top, J base; element angle 0 and -20), six unit load cases at the tops in global axes, runs the analysis, reads the
+'  J-end forces as MIDAS_AYAK does and the base reactions, and derives the 6 x 6 table: action on the footing top
+'  (= minus the reaction, column 2 turned into its pier frame) against the J-end forces. NOT RUN yet (needs the owner's go;
+'  doc/ANAL writes the open file). The table is reported only: BASE_MAP and SIGN_MEASURED are changed by hand after it.
+' ============================================================================
+Public Sub MIDAS_TEMEL_ISARET_TEST(ByVal reportFile As String, ByVal apiKey As String, Optional ByVal outDir As String = "")
+    Dim rep As String
+    On Error GoTo Fail
+    askUser = False: warnText = ""
+    L0Payloads
+    If Len(outDir) > 0 Then
+        MakeDir outDir
+        Dim i As Long, p As Variant
+        For i = 1 To payloads.Count
+            p = payloads(i)
+            WriteText outDir & "\" & Format(i - 1, "000") & "_" & Replace(Replace(p(1), "db/", ""), "/", "_") & ".json", CStr(p(2))
+        Next i
+        WriteText reportFile, "Sign test payloads written to " & outDir & " (no HTTP)."
+        Exit Sub
+    End If
+    McSetKey apiKey
+    rep = L0Run()
+    WriteText reportFile, rep
+    Application.StatusBar = False
+    Exit Sub
+Fail:
+    WriteText reportFile, "FAIL: " & Err.Description
+    Application.StatusBar = False
+End Sub
+
+Private Function L0Cases() As Variant
+    L0Cases = Array("L0_FX", "L0_FY", "L0_FZ", "L0_MX", "L0_MY", "L0_MZ")
+End Function
+
+Private Sub L0Payloads()
+    Dim k As Long, it As String, lc As Variant, s As String, a(1 To 6) As Double, j As Long
+    Set payloads = New Collection
+    eConc = 30000000#: clsConc = "SIGNTEST"
+    Add "db/UNIT", "{""Assign"":{""1"":{""FORCE"":""KN"",""DIST"":""M"",""HEAT"":""J"",""TEMPER"":""C""}}}"
+    Add "db/PJCF", "{""Assign"":{""1"":{""TITLE"":""L0 sign test"",""COMMENT"":" & QS(SCRIPT_ID & " " & SCRIPT_VERSION & " SIGN TEST L0") & "}}}"
+    Add "db/MATL", "{""Assign"":{" & MatJ(1, "SIGNTEST", 0) & "}}"
+    Add "db/SECT", "{""Assign"":{""1"":{""SECTTYPE"":""DBUSER"",""SECT_NAME"":""SIGNTEST"",""SECT_BEFORE"":{""OFFSET_PT"":""CC"",""OFFSET_CENTER"":0,""USER_OFFSET_REF"":0,""HORZ_OFFSET_OPT"":0,""USERDEF_OFFSET_YI"":0," & _
+        """VERT_OFFSET_OPT"":0,""USERDEF_OFFSET_ZI"":0,""USE_SHEAR_DEFORM"":true,""USE_WARPING_EFFECT"":false,""SHAPE"":""SB"",""DATATYPE"":2,""SECT_I"":{""vSIZE"":[4,6.5,0,0,0,0,0,0,0,0]}}}}}"
+    Add "db/NODE", "{""Assign"":{""1"":{""X"":0,""Y"":0,""Z"":10},""2"":{""X"":0,""Y"":0,""Z"":0},""3"":{""X"":30,""Y"":0,""Z"":10},""4"":{""X"":30,""Y"":0,""Z"":0}}}"
+    Add "db/ELEM", "{""Assign"":{""1"":{""TYPE"":""BEAM"",""MATL"":1,""SECT"":1,""NODE"":[1,2,0,0,0,0,0,0],""ANGLE"":0,""STYPE"":0},""2"":{""TYPE"":""BEAM"",""MATL"":1,""SECT"":1,""NODE"":[3,4,0,0,0,0,0,0],""ANGLE"":-20,""STYPE"":0}}}"
+    Add "db/CONS", "{""Assign"":{""2"":{""ITEMS"":[{""ID"":1,""GROUP_NAME"":"""",""CONSTRAINT"":""1111111""}]},""4"":{""ITEMS"":[{""ID"":1,""GROUP_NAME"":"""",""CONSTRAINT"":""1111111""}]}}}"
+    s = "": k = 0
+    For Each lc In L0Cases()
+        k = k + 1
+        s = s & IIf(s = "", "", ",") & QS(CStr(k)) & ":{""NO"":" & k & ",""NAME"":" & QS(CStr(lc)) & ",""TYPE"":""USER"",""DESC"":""""}"
+    Next lc
+    Add "db/STLD", "{""Assign"":{" & s & "}}"
+    it = "": k = 0
+    For Each lc In L0Cases()
+        k = k + 1
+        For j = 1 To 6: a(j) = IIf(j = k, 1, 0): Next j
+        it = it & IIf(it = "", "", ",") & CnldItem(k, CStr(lc), "", a)
+    Next lc
+    Add "db/CNLD", "{""Assign"":{""1"":{""ITEMS"":[" & it & "]},""3"":{""ITEMS"":[" & it & "]}}}"
+End Sub
+
+Private Function L0Run() As String
+    Dim resp As String, i As Long, p As Variant, r As String, lcs As String, lc As Variant, bf As Object, rx As Object, c As Long, k As Long, j As Long
+    Dim b(1 To 6, 1 To 6) As Double, a(1 To 6, 1 To 6) As Double, mp As Variant, ang As Double, cs As Double, sn As Double, t As Variant, res As Double
+    If Not GetKey() Then L0Run = "FAIL: no MAPI key.": Exit Function
+    McCloseHttp
+    If Not Api("GET", "db/NODE", "", resp) Then L0Run = "FAIL: Civil NX does not answer (db/NODE): " & Left$(resp, 300): Exit Function
+    If Not ModelIsEmpty() Then L0Run = "STOPPED: the sign test runs on an EMPTY scratch model only (doc/ANAL writes the open file). Nothing was changed.": Exit Function
+    For i = 1 To payloads.Count
+        p = payloads(i)
+        If Not Api(CStr(p(0)), CStr(p(1)), CStr(p(2)), resp) Then L0Run = "FAIL at " & p(1) & ": " & Left$(resp, 600): Exit Function
+    Next i
+    If Not Api("POST", "doc/ANAL", "{}", resp) Then L0Run = "FAIL doc/ANAL: " & Left$(resp, 300): Exit Function
+    For Each lc In L0Cases(): lcs = lcs & IIf(lcs = "", "", ",") & QS(CStr(lc) & "(ST)"): Next lc
+    If Not Api("POST", "post/TABLE", "{""Argument"":{""TABLE_NAME"":""F"",""TABLE_TYPE"":""BEAMFORCE"",""UNIT"":{""FORCE"":""KN"",""DIST"":""M""},""NODE_ELEMS"":{""KEYS"":[1,2]},""LOAD_CASE_NAMES"":[" & lcs & "],""PARTS"":[""PartJ""]}}", resp) Then
+        L0Run = "FAIL beam forces: " & Left$(resp, 300): Exit Function
+    End If
+    r = "Raw beam forces: " & Left$(resp, 3000) & vbCrLf
+    Set bf = L0Rows(resp, "F", Array("Axial", "Moment-y", "Moment-z", "Shear-y", "Shear-z", "Torsion"), "Elem")
+    If Not Api("POST", "post/TABLE", "{""Argument"":{""TABLE_NAME"":""R"",""TABLE_TYPE"":""REACTIONG"",""UNIT"":{""FORCE"":""KN"",""DIST"":""M""},""NODE_ELEMS"":{""KEYS"":[2,4]},""LOAD_CASE_NAMES"":[" & lcs & "]}}", resp) Then
+        L0Run = r & "FAIL reactions: " & Left$(resp, 300): Exit Function
+    End If
+    r = r & "Raw reactions: " & Left$(resp, 3000) & vbCrLf
+    Set rx = L0Rows(resp, "R", Array("FX", "FY", "FZ", "MX", "MY", "MZ"), "Node")
+    If bf Is Nothing Or rx Is Nothing Then L0Run = r & "FAIL: the tables could not be read by their headers (see the raw answers)." : Exit Function
+    For c = 1 To 2
+        ang = IIf(c = 1, 0, -20) * PI_ / 180#
+        ' pier frame of column c: global turned by -angle about Z (convention to confirm: column 2 must give column 1's table)
+        cs = Cos(-ang): sn = Sin(-ang)
+        For k = 1 To 6
+            lc = L0Cases()(k - 1)
+            t = bf(c & "|" & lc)
+            b(1, k) = -t(0): b(2, k) = t(1): b(3, k) = t(2): b(4, k) = t(3): b(5, k) = t(4): b(6, k) = t(5)
+            t = rx(CStr(2 * c) & "|" & lc)
+            a(1, k) = -(cs * t(0) + sn * t(1)): a(2, k) = -(-sn * t(0) + cs * t(1)): a(3, k) = -t(2)
+            a(4, k) = -(cs * t(3) + sn * t(4)): a(5, k) = -(-sn * t(3) + cs * t(4)): a(6, k) = -t(5)
+        Next k
+        mp = L0Solve(a, b)
+        r = r & "Column " & c & " (angle " & IIf(c = 1, "0", "-20") & "): map rows FX FY FZ MX MY MZ, columns Pu My Mz Vy Vz T" & vbCrLf
+        For i = 1 To 6
+            r = r & "  "
+            For j = 1 To 6: r = r & Format(mp(i, j), "0.000") & IIf(j < 6, ", ", vbCrLf): Next j
+        Next i
+        res = 0
+        For i = 1 To 6
+            For k = 1 To 6
+                t = 0
+                For j = 1 To 6: t = t + Round(mp(i, j), 0) * b(j, k): Next j
+                If Abs(t - a(i, k)) > res Then res = Abs(t - a(i, k))
+            Next k
+        Next i
+        r = r & "  closure with the map rounded to whole numbers: largest difference " & Format(res, "0.000000") & IIf(res < 0.001, "  OK", "  CHECK") & vbCrLf
+    Next c
+    L0Run = r & "Compare with BASE_MAP (" & BASE_MAP & ") and the owner's ER23:EX25 conversion; set BASE_MAP and SIGN_MEASURED by hand." & vbCrLf & _
+        "The open file now holds the sign-test model and its results (doc/ANAL writes the file)."
+End Function
+
+' rows of a post/TABLE answer: key '<elem or node>|<load case>' -> the columns named in cols
+Private Function L0Rows(ByVal resp As String, ByVal tbl As String, cols As Variant, ByVal keyCol As String) As Object
+    Dim root As Object, tb As Object, head As Variant, data As Variant, ix() As Long, i As Long, j As Long, iK As Long, iL As Long, d As Object, v() As Double, nm As String
+    On Error GoTo Quit
+    Set root = ParseJson(resp)
+    If root Is Nothing Then GoTo Quit
+    If Not root.Exists(tbl) Then GoTo Quit
+    Set tb = root(tbl)
+    head = tb("HEAD"): data = tb("DATA")
+    ReDim ix(0 To UBound(cols))
+    For j = LBound(head) To UBound(head)
+        If CStr(head(j)) = keyCol Then iK = j
+        If CStr(head(j)) = "Load" Then iL = j
+        For i = 0 To UBound(cols)
+            If CStr(head(j)) = cols(i) Then ix(i) = j
+        Next i
+    Next j
+    If iK = 0 Or iL = 0 Then GoTo Quit
+    For i = 0 To UBound(cols)
+        If ix(i) = 0 Then GoTo Quit
+    Next i
+    Set d = CreateObject("Scripting.Dictionary")
+    For i = LBound(data) To UBound(data)
+        ReDim v(0 To UBound(cols))
+        For j = 0 To UBound(cols): v(j) = Val(CStr(data(i)(ix(j)))): Next j
+        nm = CStr(data(i)(iL))
+        If InStr(nm, "(") > 0 Then nm = Left$(nm, InStr(nm, "(") - 1)
+        d(CStr(CLng(Val(CStr(data(i)(iK))))) & "|" & nm) = v
+    Next i
+    Set L0Rows = d
+Quit:
+End Function
+
+' M = A B^-1 (6 x 6), Gauss-Jordan with partial pivoting
+Private Function L0Solve(a() As Double, b() As Double) As Variant
+    Dim w(1 To 6, 1 To 12) As Double, i As Long, j As Long, k As Long, pv As Long, t As Double, inv(1 To 6, 1 To 6) As Double, m(1 To 6, 1 To 6) As Double
+    For i = 1 To 6
+        For j = 1 To 6: w(i, j) = b(i, j): w(i, j + 6) = IIf(i = j, 1, 0): Next j
+    Next i
+    For k = 1 To 6
+        pv = k
+        For i = k + 1 To 6
+            If Abs(w(i, k)) > Abs(w(pv, k)) Then pv = i
+        Next i
+        If Abs(w(pv, k)) < 1E-12 Then Err.Raise vbObjectError + 70, , "Sign test: the J-end force table is singular."
+        For j = 1 To 12: t = w(k, j): w(k, j) = w(pv, j): w(pv, j) = t: Next j
+        t = w(k, k)
+        For j = 1 To 12: w(k, j) = w(k, j) / t: Next j
+        For i = 1 To 6
+            If i <> k Then
+                t = w(i, k)
+                For j = 1 To 12: w(i, j) = w(i, j) - t * w(k, j): Next j
+            End If
+        Next i
+    Next k
+    For i = 1 To 6
+        For j = 1 To 6: inv(i, j) = w(i, j + 6): Next j
+    Next i
+    For i = 1 To 6
+        For j = 1 To 6
+            t = 0
+            For k = 1 To 6: t = t + a(i, k) * inv(k, j): Next k
+            m(i, j) = t
+        Next j
+    Next i
+    L0Solve = m
+End Function
+
+' ============================================================================
+'  helpers
+' ============================================================================
+Private Function NV(ByVal nm As String) As Double
+    NV = Num(NmRange(ThisWorkbook, nm).Cells(1, 1).Value, nm)
+End Function
+
+Private Function NSOr(ByVal nm As String) As String
+    Dim v As Variant
+    On Error Resume Next
+    v = ThisWorkbook.Names(nm).RefersToRange.Cells(1, 1).Value
+    If Err.Number = 0 And Not IsError(v) Then NSOr = CStr(v)
+    On Error GoTo 0
+End Function
+
+Private Function Fold(ByVal s As String) As String
+    s = UCase$(Trim$(s))
+    s = Replace(s, ChrW(220), "U"): s = Replace(s, ChrW(252), "U")
+    s = Replace(s, ChrW(304), "I"): s = Replace(s, ChrW(305), "I")
+    s = Replace(s, ChrW(350), "S"): s = Replace(s, ChrW(351), "S")
+    s = Replace(s, ChrW(286), "G"): s = Replace(s, ChrW(287), "G")
+    s = Replace(s, ChrW(199), "C"): s = Replace(s, ChrW(231), "C")
+    s = Replace(s, ChrW(214), "O"): s = Replace(s, ChrW(246), "O")
+    Fold = s
+End Function
+
+Private Function CellTxt(ByVal v As Variant) As String
+    If IsError(v) Then Exit Function
+    If IsNull(v) Then Exit Function
+    CellTxt = Trim$(CStr(v))
+End Function
+
+Private Function SortedLongKeys(d As Object) As Variant
+    Dim a() As Long, i As Long, j As Long, t As Long, k As Variant
+    If d.Count = 0 Then SortedLongKeys = Array(): Exit Function
+    ReDim a(1 To d.Count)
+    For Each k In d.Keys
+        i = i + 1: a(i) = CLng(k)
+    Next k
+    For i = 2 To UBound(a)
+        t = a(i): j = i - 1
+        Do While j >= 1
+            If a(j) <= t Then Exit Do
+            a(j + 1) = a(j): j = j - 1
+        Loop
+        a(j + 1) = t
+    Next i
+    SortedLongKeys = a
+End Function
+
+' the values of a list, ascending, as a 1-based array
+Private Function SortedDoubles(lst As Variant) As Variant
+    Dim a() As Double, i As Long, j As Long, t As Double, n As Long, v As Variant
+    For Each v In lst: n = n + 1: Next v
+    ReDim a(1 To n)
+    n = 0
+    For Each v In lst: n = n + 1: a(n) = CDbl(v): Next v
+    For i = 2 To n
+        t = a(i): j = i - 1
+        Do While j >= 1
+            If a(j) <= t Then Exit Do
+            a(j + 1) = a(j): j = j - 1
+        Loop
+        a(j + 1) = t
+    Next i
+    SortedDoubles = a
+End Function
+
+Private Function WbName(wb As Workbook, ByVal nm As String) As Name
+    Dim n As Name
+    On Error Resume Next
+    Set n = wb.Names(nm)
+    On Error GoTo 0
+    If Not n Is Nothing Then
+        If TypeOf n.Parent Is Workbook Then Set WbName = n: Exit Function
+    End If
+    For Each n In wb.Names
+        If StrComp(n.Name, nm, vbTextCompare) = 0 Then
+            If TypeOf n.Parent Is Workbook Then Set WbName = n: Exit Function
+        End If
+    Next n
+End Function
+
+Private Function NameOnSheet(nm As Name, ws As Worksheet) As Boolean
+    On Error Resume Next
+    NameOnSheet = (TypeOf nm.Parent Is Worksheet)
+    If NameOnSheet Then NameOnSheet = (nm.Parent.Name = ws.Name)
+    On Error GoTo 0
+End Function
+
+Private Function SheetNameObj(ws As Worksheet, ByVal nm As String) As Name
+    Dim n As Name
+    On Error Resume Next
+    Set n = ws.Names(nm)
+    On Error GoTo 0
+    If n Is Nothing Then Exit Function
+    If NameOnSheet(n, ws) Then Set SheetNameObj = n
+End Function
+
+Private Function SheetRangeOpt(ws As Worksheet, ByVal nm As String) As Range
+    Dim n As Name, r As Range
+    Set n = SheetNameObj(ws, nm)
+    If n Is Nothing Then Exit Function
+    On Error Resume Next
+    Set r = n.RefersToRange
+    On Error GoTo 0
+    If r Is Nothing Then Exit Function
+    If r.Worksheet.Name <> ws.Name Then Exit Function
+    Set SheetRangeOpt = r
+End Function
+
+Private Function NameNumber(ws As Worksheet, ByVal nm As String) As Long
+    Dim n As Name, v As String
+    Set n = SheetNameObj(ws, nm)
+    If n Is Nothing Then Exit Function
+    v = Trim$(Mid$(n.RefersTo, 2))
+    If Len(v) > 0 And Len(v) <= 6 Then
+        If v Like String$(Len(v), "#") Then NameNumber = CLng(v)
+    End If
+End Function
+
+Private Function SheetOf(wb As Workbook, ByVal nm As String) As Worksheet
+    On Error Resume Next
+    Set SheetOf = wb.Worksheets(nm)
+    On Error GoTo 0
+End Function
+
+Private Sub ProgReset(ByVal total As Long)
+    progStep = 0
+    progTotal = IIf(total < 1, 1, total)
+End Sub
+
+Private Sub Prog(ByVal stepName As String)
+    Dim pct As Long, filled As Long
+    progStep = progStep + 1
+    If progTotal < 1 Then progTotal = 1
+    pct = CLng((progStep - 1) * 100 / progTotal)
+    If pct < 0 Then pct = 0
+    If pct > 100 Then pct = 100
+    filled = CLng(pct * PROG_BAR_WIDTH / 100)
+    UiProgress pct, stepName
+    On Error Resume Next
+    Application.StatusBar = "MIDAS_TEMEL  [" & String(filled, ChrW(9608)) & String(PROG_BAR_WIDTH - filled, ChrW(9617)) & _
+        "] " & pct & "%   (" & progStep & "/" & progTotal & ")  " & stepName
+    On Error GoTo 0
+    DoEvents
+End Sub
+
+Private Function Api(ByVal method As String, ByVal ep As String, ByVal body As String, ByRef resp As String) As Boolean
+    Api = McApi(method, ep, body, resp)
+    If McStatus() = 404 And Left$(ep, 4) = "doc/" Then McForgetKey
+End Function
+
+Private Function GetKey() As Boolean
+    GetKey = McGetKey(ThisWorkbook, askUser, MSG_TITLE)
+End Function
+
+Private Function Pj(ByVal s As String) As String
+    Dim i As Long, c As Long, o As String
+    s = Fold(s)
+    For i = 1 To Len(s)
+        c = AscW(Mid$(s, i, 1)) And &HFFFF&
+        If c >= 32 And c <= 126 Then o = o & ChrW(c) Else o = o & "?"
+    Next i
+    Pj = Left$(o, 80)
+End Function
+
+Private Function U(ByVal s As String) As String
+    Dim p As Long
+    p = InStr(s, "\u")
+    Do While p > 0
+        s = Left$(s, p - 1) & ChrW(CLng("&H" & Mid$(s, p + 2, 4))) & Mid$(s, p + 6)
+        p = InStr(p + 1, s, "\u")
+    Loop
+    U = s
+End Function

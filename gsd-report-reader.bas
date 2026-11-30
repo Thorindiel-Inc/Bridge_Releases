@@ -1,7 +1,8 @@
 Attribute VB_Name = "GSD_OKU"
 Option Explicit
 ' ============================================================================
-'  GSD_OKU - results of MIDAS GSD (General Section Designer) into the data sheets of the 8'7 workbook.
+'  GSD_OKU - results of MIDAS GSD (General Section Designer) into the data sheets of the 8'7 workbook (pier groups),
+'  of the 8'8 workbook (foundation groups, see Foundation mode below) and of the 8'6 workbook (abutment piles).
 '  Owner 2026-11-17. GSD has no API: the owner runs GSD for a pier group and exports its report to Excel
 '  ('<pier runs>_Section<n>.xlsx', e.g. 'P2-P3,P16-P17_Section1.xlsx'); this macro copies the report into
 '  the group's data sheet (MIDAS_<pier runs>, found by its group number in M_TESIR_NO) and replaces the
@@ -52,14 +53,31 @@ Option Explicit
 '  The design-load check reads the export's header row, so both layouts are understood: one row per load
 '  (No, Name, Pu, My, Mz, Vy, Vz, T) and two rows per load (Pu, My, Mz over Vy, Vz, T).
 '  Test entry in this mode: GSD_OKU_RUN <export file>, "", <report file>.
+'
+'  Foundation mode (2026-11-27a, 8'8 foundation groups, docs/global-input/foundation-stage4-plan.md): a workbook with the
+'  name T_GRUP_TABLO AND a sheet SABLON_MIDAS reads the GSD pile export of each foundation group into the group's data
+'  sheet (MIDAS_<pier runs>, found by its group number in M_TESIR_NO). Modes are tried in this order: foundation, pier
+'  groups (OA_GRUP_TABLO, 8'7), single sheet (8'6, and an 8'8 workbook still in the single-pier layout: it has
+'  T_GRUP_TABLO but no SABLON_MIDAS).
+'  Groups: T_GRUP_TABLO, row k = group k, 2nd column = pier runs. File of a group: '<pier runs>_KAZIK*.xlsx' in the
+'  folder, spaces ignored (e.g. 'P2-P3,P16-P17_KAZIK_1AS.xlsx'); a picked group without one gets a file dialog whose
+'  title names the group (Cancel skips the group, with a line), so its file may sit in any folder. A group whose Temel
+'  Tip (column 7 of G_AYAK_TABLOSU, group from T_GRUP_NO beside it) is YUZEYSEL has no piles and is skipped with a line;
+'  a group without a data sheet is skipped ('Temel grubu sayfalari' of TEMEL_GRUP makes it). Areas, Property blocks
+'  (template SABLON_MIDAS) and pictures as in the 8'7 mode; no figures on the group sheet (its P-M chart reads the data
+'  sheet); the loads are compared with the rows MIDAS_KAZIK wrote (M_TESIR_BLOK).
+'  Test entry in this mode: GSD_OKU_RUN <folder or "">, <groups>, <report file>; groups = "" (every piled group, one
+'  without a file in the folder is skipped with a line), "1,3-5", or "k=<file>" (group k reads that file; a name without
+'  a folder is taken from <folder>); several items joined by '|', e.g. "2=C:\x\P2-P3,P16-P17_KAZIK_1AS.xlsx|5".
+'  All modes: a sheet named SABLON_... (a template) is never taken for a group's data sheet.
 ' ============================================================================
 
 Private Const SCRIPT_ID As String = "gsd-report-reader"
-Private Const SCRIPT_VERSION As String = "2026-11-23a"
-Private Const SCRIPT_CHANGELOG As String = "Abutment workbook: pile section properties placed block by block on a data sheet in the pier-sheet layout (Rebar block left out), an older GSD layout is refused there; Section properties placed block by block at the rows of the data-sheet template (an export with an extra material block no longer shifts As, Area and the rest), blocks the template lacks are reported, the section picture follows; Abutment workbook (8'6): the pile GSD export (file picked every run) into MIDAS_CIKTISI_KAZIK, loads compared with the typed force block; the load check understands the one-row-per-load export layout too; new: GSD Excel exports (Property, P-M Curve, My-Mz Curve, P-My-Mz Curve; values and pictures) into the MIDAS_<group> data sheets of the 8'7 workbook, every group or ticked groups, design loads checked against the MIDAS_AYAK rows"
+Private Const SCRIPT_VERSION As String = "2026-11-27a"
+Private Const SCRIPT_CHANGELOG As String = "Foundation workbook (8'8 foundation groups): the pile exports <pier runs>_KAZIK*.xlsx into the groups' data sheets, a file asked for a picked group without one, YUZEYSEL groups skipped, loads checked against the MIDAS_KAZIK rows, a SABLON_ sheet is never taken for a data sheet; Abutment workbook: pile section properties placed block by block on a data sheet in the pier-sheet layout (Rebar block left out), an older GSD layout is refused there; Section properties placed block by block at the rows of the data-sheet template, blocks the template lacks are reported; Abutment workbook (8'6): the pile GSD export into MIDAS_CIKTISI_KAZIK, loads compared with the typed force block; new: GSD Excel exports (values and pictures) into the MIDAS_<group> data sheets of the 8'7 workbook, every group or ticked groups, design loads checked against the MIDAS_AYAK rows"
 Private Const SCRIPT_NEEDS As String = "midas-core"   ' UPDATE adds this module when the workbook lacks it
 ' macro-window row(s) of this module (PANEL reads them): order|group|title|macro|sheet|text|fields[|modules]
-'@TOOL 86|MIDAS sonu\u00E7lar\u0131|GSD sonu\u00E7lar\u0131|GSD_OKU_AC||GSD'nin Excel'e aktard\u0131\u011F\u0131 raporlar\u0131 (<ayaklar>_Section1.xlsx) grubun MIDAS_<grup> sayfas\u0131na okur: kesit \u00F6zellikleri, P-M ve My-Mz e\u011Frileri, oran tablosu ve resimler; grup sayfas\u0131ndaki iki grafi\u011Fi yeniler. Klas\u00F6r her \u00E7al\u0131\u015Ft\u0131rmada sorulur. Kenar ayak dosyas\u0131nda kaz\u0131k raporu (dosya sorulur) MIDAS_CIKTISI_KAZIK sayfas\u0131na okunur; Gruplar alan\u0131 kullan\u0131lmaz. GSD dosyalar\u0131na bir \u015Fey yazmaz.|grup~Gruplar~c~T\u00FCm\u00FC/Se\u00E7ili gruplar
+'@TOOL 86|MIDAS sonu\u00E7lar\u0131|GSD sonu\u00E7lar\u0131|GSD_OKU_AC||GSD'nin Excel'e aktard\u0131\u011F\u0131 raporlar\u0131 grubun MIDAS_<grup> veri sayfas\u0131na okur: kesit \u00F6zellikleri, P-M ve My-Mz e\u011Frileri, oran tablosu ve resimler. Klas\u00F6r her \u00E7al\u0131\u015Ft\u0131rmada sorulur. Ayak dosyas\u0131 (8'7): <ayaklar>_Section1.xlsx, grup sayfas\u0131ndaki iki grafi\u011Fi de yeniler. Temel dosyas\u0131 (8'8): <ayaklar>_KAZIK*.xlsx, dosyas\u0131 bulunmayan grup i\u00E7in dosya sorulur, Y\u00DCZEYSEL gruplar atlan\u0131r. Kenar ayak dosyas\u0131: kaz\u0131k raporu (dosya sorulur) MIDAS_CIKTISI_KAZIK sayfas\u0131na, Gruplar alan\u0131 kullan\u0131lmaz. GSD dosyalar\u0131na bir \u015Fey yazmaz.|grup~Gruplar~c~T\u00FCm\u00FC/Se\u00E7ili gruplar
 
 Private Const MSG_TITLE As String = "GSD_OKU"
 Private Const N_GTAB As String = "OA_GRUP_TABLO"
@@ -78,12 +96,20 @@ Private Const NEAR_COLS As Long = 8           ' an old picture this close to the
 Private Const NEAR_ROWS As Long = 4
 Private Const PIC_COLS As Long = 16           ' a curve picture spans the first 16 columns of its sheet (A:P), the table follows
 Private Const DATA_TPL As String = "SABLON_MIDAS"   ' data-sheet template: the rows of the Property blocks
+Private Const TPL_PFX As String = "SABLON_"         ' template sheets: never a group's data sheet
+Private Const N_TTAB As String = "T_GRUP_TABLO"     ' 8'8 foundation groups (with a sheet DATA_TPL: foundation mode)
+Private Const N_TGRP As String = "T_GRUP_NO"        ' 8'8: group number of each row of the pier table
+Private Const N_PIERS As String = "G_AYAK_TABLOSU"
+Private Const COL_TYPE As Long = 7                  ' pier table: Temel Tip (KAZIKLI / YUZEYSEL)
+Private Const TYPE_SHALLOW As String = "YUZEYSEL"
+Private Const PILE_TAG As String = "_KAZIK"         ' foundation mode: file of a group = <pier runs>_KAZIK*.xlsx
 
 Private mScripted As Boolean
 Private mLog As String
 Private mLastFolder As String
 Private mLastW As Double                      ' width of the last picture that took an old picture's width
 Private mSingle As Boolean                    ' single-sheet mode (no pier groups)
+Private mPile As Boolean                      ' foundation mode (8'8 foundation groups)
 
 ' ============================================================================
 Public Sub GSD_OKU_AC()
@@ -105,6 +131,9 @@ Private Function RunPull(ByVal folder As String, ByVal groups As String) As Stri
     On Error GoTo Fail
     mLog = ""
     Set wb = ThisWorkbook
+    ' modes in this order: foundation groups (8'8), pier groups (8'7), single sheet (8'6; an 8'8 in the single-pier layout)
+    mPile = HasName(wb, N_TTAB) And HasSheet(wb, DATA_TPL)
+    If mPile Then mSingle = False: RunPull = RunPile(wb, folder, groups): Exit Function
     mSingle = Not HasName(wb, N_GTAB)
     If mSingle Then RunPull = RunSingle(wb, folder): Exit Function
     gt = NmRange(wb, N_GTAB).Value
@@ -301,10 +330,131 @@ Fail:
     RunSingle = "STOPPED: " & s
 End Function
 
+' foundation mode (8'8): the pile export of each picked foundation group into its data sheet; files(k) = full path
+Private Function RunPile(wb As Workbook, ByVal folder As String, ByVal groups As String) As String
+    Dim gt As Variant, nG As Long, k As Long, files() As String, pick() As Boolean, tps() As String, ds() As Worksheet
+    Dim nPick As Long, s As String, sumTxt As String, cm As Long, act As Object, nOk As Long, one As String, gNm As String
+    On Error GoTo Fail
+    gt = NmRange(wb, N_TTAB).Value
+    nG = UBound(gt, 1)
+    ReDim files(1 To nG): ReDim pick(1 To nG): ReDim ds(1 To nG)
+    tps = GroupTypes(wb, nG)
+
+    ' ---- folder (scripted: may be empty when every group is given with its file) ----
+    If Not mScripted Then
+        folder = AskFolder(wb, U("GSD kaz\u0131k raporlar\u0131n\u0131n klas\u00F6r\u00FC (<ayaklar>_KAZIK*.xlsx)"))
+        If Len(folder) = 0 Then RunPile = "STOPPED: no folder chosen: nothing was read.": Exit Function
+    End If
+    If Right$(folder, 1) = "\" Then folder = Left$(folder, Len(folder) - 1)
+    If Len(folder) > 0 Then
+        If Len(Dir$(folder, vbDirectory)) = 0 Then RunPile = "STOPPED: folder not found: " & folder: Exit Function
+        mLastFolder = folder
+        MatchFiles folder, gt, nG, files, PILE_TAG
+    End If
+
+    ' ---- groups to read ----
+    If mScripted Then
+        If Len(Trim$(groups)) = 0 Then
+            For k = 1 To nG: pick(k) = True: Next k
+        Else
+            ParsePileList groups, folder, nG, pick, files
+        End If
+    Else
+        If UiIdx("grup", 1) = 2 Then
+            If Not AskGroups(wb, gt, nG, files, pick, tps) Then RunPile = "STOPPED: nothing was read.": Exit Function
+        Else
+            For k = 1 To nG: pick(k) = True: Next k
+        End If
+    End If
+    For k = 1 To nG
+        If pick(k) Then
+            gNm = CellTxt(gt(k, 2))
+            If Len(gNm) = 0 Then
+                pick(k) = False
+            ElseIf tps(k) = TYPE_SHALLOW Then
+                mLog = mLog & "Group " & k & " (" & gNm & "): YUZEYSEL foundation, no piles: skipped." & vbCrLf
+                pick(k) = False
+            Else
+                Set ds(k) = DataSheetOf(wb, k)
+                If ds(k) Is Nothing Then
+                    mLog = mLog & "Group " & k & " (" & gNm & "): no data sheet: run 'Temel grubu sayfalari' (TEMEL_GRUP) first; skipped." & vbCrLf
+                    pick(k) = False
+                Else
+                    If Len(files(k)) > 0 Then
+                        If Len(Dir$(files(k))) = 0 Then
+                            mLog = mLog & "Group " & k & " (" & gNm & "): file not found: " & files(k) & ", skipped." & vbCrLf
+                            files(k) = ""
+                            pick(k) = False
+                        End If
+                    ElseIf Not mScripted Then
+                        files(k) = AskFile(wb, U("GSD kaz\u0131k raporu: grup ") & k & " (" & gNm & ")")
+                        If Len(files(k)) = 0 Then mLog = mLog & "Group " & k & " (" & gNm & "): no file chosen, skipped." & vbCrLf: pick(k) = False
+                    Else
+                        mLog = mLog & "Group " & k & " (" & gNm & "): no export file in the folder, skipped." & vbCrLf
+                        pick(k) = False
+                    End If
+                End If
+            End If
+            If pick(k) Then nPick = nPick + 1
+        End If
+    Next k
+    If nPick = 0 Then RunPile = "STOPPED: no picked foundation group has an export file." & vbCrLf & mLog: Exit Function
+
+    If Not mScripted Then
+        s = "Folder: " & folder & vbCrLf & "Groups:"
+        For k = 1 To nG
+            If pick(k) Then s = s & vbCrLf & "  " & k & "  " & CellTxt(gt(k, 2)) & "  <-  " & ShownPath(files(k), folder)
+        Next k
+        If Len(mLog) > 0 Then s = s & vbCrLf & vbCrLf & mLog
+        s = s & vbCrLf & vbCrLf & "The GSD values and pictures of these groups are replaced on their data sheets. Continue?"
+        If UiMsg(s, vbOKCancel + vbQuestion, MSG_TITLE) <> vbOK Then RunPile = "STOPPED: nothing was read.": Exit Function
+    End If
+
+    ' ---- read (no group-sheet figures: k = 0) ----
+    Set act = ActiveSheet
+    cm = Application.Calculation
+    Application.ScreenUpdating = False
+    Application.Calculation = xlCalculationManual
+    For k = 1 To nG
+        If pick(k) Then
+            If UiStopped() Then mLog = mLog & "Stopped by the user before group " & k & "." & vbCrLf: Exit For
+            Logp "GSD: group " & k & " (" & CellTxt(gt(k, 2)) & ")"
+            one = PullSheet(wb, ds(k), 0, files(k), "group " & k & " (" & CellTxt(gt(k, 2)) & ")")
+            If Left$(one, 5) <> "FAIL:" Then nOk = nOk + 1
+            sumTxt = sumTxt & one & vbCrLf
+        End If
+    Next k
+    Application.Calculation = cm
+    Application.Calculate
+    On Error Resume Next
+    act.Parent.Activate
+    act.Activate
+    On Error GoTo Fail
+    Application.ScreenUpdating = True
+    RunPile = "Done. " & IIf(Len(folder) > 0, "Folder: " & folder, "Files as given") & vbCrLf & nOk & " of " & nPick & " foundation groups read." & vbCrLf & sumTxt & mLog
+    Exit Function
+Fail:
+    s = Err.Description
+    On Error Resume Next
+    If cm <> 0 Then Application.Calculation = cm
+    Application.ScreenUpdating = True
+    RunPile = "STOPPED: " & s & IIf(Len(sumTxt) > 0, vbCrLf & sumTxt, "") & IIf(Len(mLog) > 0, vbCrLf & mLog, "")
+End Function
+
+' a file inside the folder by its name, any other by its full path
+Private Function ShownPath(ByVal path As String, ByVal folder As String) As String
+    ShownPath = path
+    If Len(folder) > 0 Then
+        If StrComp(Left$(path, Len(folder) + 1), folder & "\", vbTextCompare) = 0 Then ShownPath = Mid$(path, Len(folder) + 2)
+    End If
+End Function
+
 ' areas whose default differs in single-sheet mode (the default is used only when the sheet lacks the name)
 Private Function AreaMM(ds As Worksheet) As Range
     If mSingle Then
         Set AreaMM = McAnchor(ds, "M_GSD_MM", "AY1:BV10086", True)
+    ElseIf mPile Then
+        Set AreaMM = McAnchor(ds, "M_GSD_MM", "AY1:BV3839", True)
     Else
         Set AreaMM = McAnchor(ds, "M_GSD_MM", "AY1:BV29", True)
     End If
@@ -635,7 +785,7 @@ Private Function CheckLoads(src As Worksheet, ds As Worksheet) As String
     Dim nm As String, nGsd As Long, nMiss As Long, nDif As Long, firstMiss As String, firstDif As String, g(1 To 6) As Double, rowB As Long, bad As Boolean, used As Long, nVz As Long
     Dim c As Long, c2 As Long, cNm As Long, hRow As Long, stp As Long, col(1 To 6) As Long, rOff(1 To 6) As Long, t As String, ro As Long, srcB As String
     On Error GoTo Quit
-    srcB = IIf(mSingle, "force block (M_TESIR_BLOK)", "MIDAS_AYAK")
+    srcB = IIf(mSingle, "force block (M_TESIR_BLOK)", IIf(mPile, "MIDAS_KAZIK", "MIDAS_AYAK"))
     Set blk = McAnchor(ds, "M_TESIR_BLOK", "CW26:DE3839", True)
     bv = blk.Value
     Set d = CreateObject("Scripting.Dictionary")
@@ -729,13 +879,14 @@ Quit:
 End Function
 
 ' ---- folder, files, groups ----
-Private Function AskFolder(wb As Workbook) As String
+Private Function AskFolder(wb As Workbook, Optional ByVal ttl As String = "") As String
     Dim fd As Object, start As String
     start = mLastFolder
     If Len(start) = 0 Then start = wb.path
+    If Len(ttl) = 0 Then ttl = U("GSD Excel raporlar\u0131n\u0131n klas\u00F6r\u00FC (<ayaklar>_Section1.xlsx)")
     Set fd = Application.FileDialog(4)          ' msoFileDialogFolderPicker
     With fd
-        .title = U("GSD Excel raporlar\u0131n\u0131n klas\u00F6r\u00FC (<ayaklar>_Section1.xlsx)")
+        .title = ttl
         .AllowMultiSelect = False
         If Len(start) > 0 Then .InitialFileName = start & "\"
         If .Show <> -1 Then Exit Function
@@ -743,14 +894,15 @@ Private Function AskFolder(wb As Workbook) As String
     End With
 End Function
 
-' single-sheet mode: the export file
-Private Function AskFile(wb As Workbook) As String
+' single-sheet mode: the export file; foundation mode: the file of a group without one in the folder (title names it)
+Private Function AskFile(wb As Workbook, Optional ByVal ttl As String = "") As String
     Dim fd As Object, start As String
     start = mLastFolder
     If Len(start) = 0 Then start = wb.path
+    If Len(ttl) = 0 Then ttl = U("GSD Excel raporu (kaz\u0131k)")
     Set fd = Application.FileDialog(3)          ' msoFileDialogFilePicker
     With fd
-        .title = U("GSD Excel raporu (kaz\u0131k)")
+        .title = ttl
         .AllowMultiSelect = False
         .Filters.Clear
         .Filters.Add "Excel", "*.xlsx"
@@ -761,9 +913,10 @@ Private Function AskFile(wb As Workbook) As String
 End Function
 
 ' files(k) = export of group k (its name, spaces ignored, starts with the group's pier runs and '_');
+' tag (foundation mode, '_KAZIK'): the name starts with the pier runs and tag, files(k) = full path.
 ' returns how many groups have one
-Private Function MatchFiles(ByVal folder As String, gt As Variant, ByVal nG As Long, files() As String) As Long
-    Dim f As String, base As String, k As Long, key As String
+Private Function MatchFiles(ByVal folder As String, gt As Variant, ByVal nG As Long, files() As String, Optional ByVal tag As String = "") As Long
+    Dim f As String, base As String, k As Long, key As String, hit As Boolean
     f = Dir$(folder & "\*.xlsx")
     Do While Len(f) > 0
         If Left$(f, 2) <> "~$" Then
@@ -771,12 +924,17 @@ Private Function MatchFiles(ByVal folder As String, gt As Variant, ByVal nG As L
             For k = 1 To nG
                 key = Norm(CellTxt(gt(k, 2)))
                 If Len(key) > 0 Then
-                    If base = key Or Left$(base, Len(key) + 1) = key & "_" Then
+                    If Len(tag) > 0 Then
+                        hit = (Left$(base, Len(key) + Len(tag)) = key & Norm(tag))
+                    Else
+                        hit = (base = key Or Left$(base, Len(key) + 1) = key & "_")
+                    End If
+                    If hit Then
                         If Len(files(k)) = 0 Then
-                            files(k) = f
+                            files(k) = IIf(Len(tag) > 0, folder & "\" & f, f)
                             MatchFiles = MatchFiles + 1
                         Else
-                            mLog = mLog & "Group " & k & ": more than one export (" & files(k) & " is read, " & f & " is not)." & vbCrLf
+                            mLog = mLog & "Group " & k & ": more than one export (" & Mid$(files(k), InStrRev(files(k), "\") + 1) & " is read, " & f & " is not)." & vbCrLf
                         End If
                     End If
                 End If
@@ -798,11 +956,14 @@ Private Function FirstGroupName(gt As Variant, ByVal nG As Long) As String
 End Function
 
 ' tick list of the groups (PANEL.UiTicks); with an older PANEL a typed list. False on Cancel.
-Private Function AskGroups(wb As Workbook, gt As Variant, ByVal nG As Long, files() As String, pick() As Boolean) As Boolean
-    Dim items() As String, idx() As Long, n As Long, k As Long, def As String, ans As Variant, s As String, i As Long
+' tps (foundation mode): Temel Tip of each group, YUZEYSEL groups are not listed
+Private Function AskGroups(wb As Workbook, gt As Variant, ByVal nG As Long, files() As String, pick() As Boolean, Optional ByVal tps As Variant) As Boolean
+    Dim items() As String, idx() As Long, n As Long, k As Long, def As String, ans As Variant, s As String, i As Long, skip As Boolean
     ReDim items(1 To nG): ReDim idx(1 To nG)
     For k = 1 To nG
-        If Len(CellTxt(gt(k, 2))) > 0 Then
+        skip = False
+        If Not IsMissing(tps) Then skip = (CStr(tps(k)) = TYPE_SHALLOW)
+        If Len(CellTxt(gt(k, 2))) > 0 And Not skip Then
             n = n + 1: idx(n) = k
             items(n) = k & "   " & CellTxt(gt(k, 2)) & IIf(Len(files(k)) > 0, "", U("   (dosya yok)"))
             def = def & IIf(Len(files(k)) > 0, "1", "0")
@@ -849,19 +1010,45 @@ Private Sub ParseList(ByVal s As String, ByVal nG As Long, pick() As Boolean)
     Next part
 End Sub
 
+' foundation mode, test entry: items joined by '|'; "1,3-5" picks groups (ParseList), "k=<file>" picks group k with that
+' file (a name without a folder is taken from folder). '|' cannot be in a file name, ',' can.
+Private Sub ParsePileList(ByVal s As String, ByVal folder As String, ByVal nG As Long, pick() As Boolean, files() As String)
+    Dim part As Variant, t As String, p As Long, k As Long, f As String
+    For Each part In Split(s, "|")
+        t = Trim$(CStr(part))
+        p = InStr(t, "=")
+        If p > 0 Then
+            k = CLng(Val(Left$(t, p - 1)))
+            f = Trim$(Mid$(t, p + 1))
+            If k >= 1 And k <= nG And Len(f) > 0 Then
+                If InStr(f, "\") = 0 And Len(folder) > 0 Then f = folder & "\" & f
+                pick(k) = True
+                files(k) = f
+            Else
+                mLog = mLog & "Groups: '" & t & "' not understood, ignored." & vbCrLf
+            End If
+        ElseIf Len(t) > 0 Then
+            ParseList t, nG, pick
+        End If
+    Next part
+End Sub
+
 ' ---- sheets ----
-' the data sheet of group k: sheet-level name M_TESIR_NO = k (ORTA_AYAK), else an older sheet MIDAS_<k>
+' the data sheet of group k: sheet-level name M_TESIR_NO = k (ORTA_AYAK, TEMEL_GRUP), else an older sheet MIDAS_<k>;
+' never a template sheet SABLON_... (8'8's SABLON_MIDAS carries M_TESIR_NO = 1)
 Private Function DataSheetOf(wb As Workbook, ByVal k As Long) As Worksheet
     Dim ws As Worksheet, nm As Name, old As Worksheet
     For Each ws In wb.Worksheets
-        Set nm = Nothing
-        On Error Resume Next
-        Set nm = ws.Names(M_DATA_NO)
-        On Error GoTo 0
-        If Not nm Is Nothing Then
-            If nm.RefersTo = "=" & k Then Set DataSheetOf = ws: Exit Function
-        ElseIf StrComp(ws.Name, "MIDAS_" & k, vbTextCompare) = 0 Then
-            Set old = ws
+        If StrComp(Left$(ws.Name, Len(TPL_PFX)), TPL_PFX, vbTextCompare) <> 0 Then
+            Set nm = Nothing
+            On Error Resume Next
+            Set nm = ws.Names(M_DATA_NO)
+            On Error GoTo 0
+            If Not nm Is Nothing Then
+                If nm.RefersTo = "=" & k Then Set DataSheetOf = ws: Exit Function
+            ElseIf StrComp(ws.Name, "MIDAS_" & k, vbTextCompare) = 0 Then
+                Set old = ws
+            End If
         End If
     Next ws
     Set DataSheetOf = old
@@ -888,6 +1075,46 @@ Private Function GroupSheetOf(wb As Workbook, ByVal k As Long) As Worksheet
             End If
         End If
     Next ws
+End Function
+
+' foundation mode: Temel Tip of each group = column COL_TYPE of its first pier in the pier table (T_GRUP_NO beside
+' G_AYAK_TABLOSU), ASCII upper case; "" when a name is missing or the group has no pier
+Private Function GroupTypes(wb As Workbook, ByVal nG As Long) As String()
+    Dim t As Variant, g As Variant, i As Long, k As Long, v As Variant, r() As String
+    ReDim r(1 To nG)
+    On Error GoTo Done
+    t = NmRange(wb, N_PIERS).Value
+    g = NmRange(wb, N_TGRP).Value
+    If UBound(t, 2) >= COL_TYPE Then
+        For i = 1 To UBound(g, 1)
+            If i > UBound(t, 1) Then Exit For
+            v = g(i, 1)
+            If Not IsError(v) Then
+                If IsNumeric(v) And Not IsEmpty(v) Then
+                    If CDbl(v) = Int(CDbl(v)) And CDbl(v) >= 1 And CDbl(v) <= nG Then
+                        k = CLng(v)
+                        If Len(r(k)) = 0 Then r(k) = NormType(t(i, COL_TYPE))
+                    End If
+                End If
+            End If
+        Next i
+    End If
+Done:
+    GroupTypes = r
+End Function
+
+' upper case without Turkish letters (YUZEYSEL, KAZIKLI)
+Private Function NormType(ByVal v As Variant) As String
+    Dim s As String
+    If IsError(v) Then Exit Function
+    s = UCase$(Trim$(CStr(v)))
+    s = Replace(s, ChrW(304), "I"): s = Replace(s, ChrW(305), "I")
+    s = Replace(s, ChrW(214), "O"): s = Replace(s, ChrW(246), "O")
+    s = Replace(s, ChrW(220), "U"): s = Replace(s, ChrW(252), "U")
+    s = Replace(s, ChrW(286), "G"): s = Replace(s, ChrW(287), "G")
+    s = Replace(s, ChrW(350), "S"): s = Replace(s, ChrW(351), "S")
+    s = Replace(s, ChrW(199), "C"): s = Replace(s, ChrW(231), "C")
+    NormType = s
 End Function
 
 Private Function HasName(wb As Workbook, ByVal nm As String) As Boolean

@@ -1,6 +1,6 @@
 Attribute VB_Name = "ORTA_AYAK"
 Option Explicit
-' Pier report workbook (8'7_...) - 2026-11-26a
+' Pier report workbook (8'7_...) - 2026-11-27a
 ' GRUP_SAYFALARI: one report sheet per pier group, named <group number>_<the group's pier runs> without spaces
 '   (1_P1-P3,P16-P17; owner 2026-11-16), at most 31 characters (longer names are cut and end with an ellipsis),
 '   <group number>_AYAK when the group has no name. A group sheet is found by the group number in the first
@@ -75,8 +75,8 @@ Option Explicit
 ' VERI_SABLON_UYGULA_SESSIZ [doApply, force]: the same without questions; returns the log.
 
 Private Const SCRIPT_ID As String = "pier-sheets"
-Private Const SCRIPT_VERSION As String = "2026-11-26a"
-Private Const SCRIPT_CHANGELOG As String = "A new group or data sheet is copied after the last visible sheet and found by its new name (with a very hidden last sheet the old copy took and renamed the wrong sheet); the data-template apply no longer copies the template's pictures onto the data sheets (each sheet keeps its own pictures; cells, formats and merged cells only); data-sheet template tools: show / hide SABLON_MIDAS and carry its changes (cells, formats, merged cells) to every MIDAS_ data sheet, three-way against the last apply; the template apply also carries the place and size of pictures moved or resized on SABLON_AYAK (the group sheet's own image stays); the shown template has every row and picture of every section type open (closed again as before when it is hidden); template tools: show / hide SABLON_AYAK and carry its changes to every group sheet (three-way against the last apply, cells changed by hand on a group sheet are listed and kept)"
+Private Const SCRIPT_VERSION As String = "2026-11-27a"
+Private Const SCRIPT_CHANGELOG As String = "A template apply or list pass no longer changes the size of the template's pictures (the cell-edge search moves a 1 x 1 point helper shape instead of the picture; five dry passes had changed the size of 22 of the 40 SABLON_AYAK pictures, by up to 8 points). 2026-11-26a: a new group or data sheet is copied after the last visible sheet and found by its new name (with a very hidden last sheet the old copy renamed the wrong sheet). Earlier: data-template tools for SABLON_MIDAS (cells, formats, merged cells, no pictures), picture place and size carried by the template apply, template tools for SABLON_AYAK (three-way against the last apply, cells changed by hand on a group sheet are listed and kept)"
 ' macro-window row(s) of this module (PANEL reads them): order|group|title|macro|sheet|text|fields[|modules]
 '@TOOL 30|Girdiler|Ayak grubu sayfalar\u0131|ORTA_AYAK.GRUP_SAYFALARI||Ayak tablosundaki Grup No s\u00FCtununa g\u00F6re her ayak grubu i\u00E7in bir rapor sayfas\u0131 a\u00E7ar. Sayfa ad\u0131 grup numaras\u0131 ve grubun ayaklar\u0131d\u0131r (1_P1-P3,P16-P17); ayaklar de\u011Fi\u015Fince ad da de\u011Fi\u015Fir, sayfadaki de\u011Ferlere dokunulmaz. Kesit tipine g\u00F6re sayfalar\u0131 g\u00F6sterir / gizler, yazd\u0131rma alan\u0131n\u0131, numaralar\u0131 ve listeleri yeniler.|
 '@TOOL 31|Girdiler|\u015Eablonu g\u00F6ster / gizle|ORTA_AYAK.SABLON_GOSTER||Gizli \u015Fablon sayfas\u0131n\u0131 (SABLON_AYAK) d\u00FCzenlemek i\u00E7in a\u00E7ar; tekrar bas\u0131l\u0131nca gizler. B\u00FCt\u00FCn grup sayfalar\u0131na gidecek bir d\u00FCzeltmeyi \u015Fablonda bir kez yap\u0131n, sonra '\u015Eablonu grup sayfalar\u0131na uygula'.|
@@ -97,6 +97,7 @@ Private Const N_PREV As String = "G_ONCEKI_NUMARA"
 Private Const N_LAST As String = "G_SON_NUMARA"
 Private Const M_CHAIN As String = "M_AYAK_ZINCIR"      ' sheet-level names of the template, copied with it
 Private Const M_GATE As String = "M_AYAK_KAPI"
+Private Const EDGE_HELPER As String = "OA_KENAR_YARDIMCI"   ' 1 x 1 pt shape of the edge search, lives only during GeoList / MoveShapes
 Private Const M_PAGE As String = "M_AYAK_SAYFA"
 Private Const M_PRINT As String = "M_AYAK_BASKI"
 Private Const SEC_TYPES As String = "|KUTU|DAIRESEL|DIKDORTGEN|OVAL|2 KUTU|ALTIGEN|"
@@ -1475,29 +1476,62 @@ End Sub
 
 ' "id|name|row|column|x in the cell|y in the cell|width|height" (points) of every picture / drawing; comments
 ' and controls are left out, as in GateShapes. The id stays the same on the copies of the template.
+' 2026-11-27a: the edge search moves a helper shape, never the picture. Measured on a copy of the owner's 8'7 save: each
+' of the ~24 probe moves re-anchors a 'move and size' picture to whole pixels, so five dry passes changed the size of
+' 22 of the 40 SABLON_AYAK pictures (Picture 8 181.9 -> 175.9 points high) and listed them as moved one after another.
+' Width / Height are read before anything moves.
 Private Function GeoList(ws As Worksheet) As Collection
     Dim c As New Collection, s As Shape, tl As Range, t0 As Double, l0 As Double, et As Double, el As Double
+    Dim hp As Shape, hid As Long, w0 As Double, h0 As Double, eN As Long, eD As String
+    Set hp = EdgeHelper(ws)
+    hid = hp.ID
+    On Error GoTo Clean
     For Each s In ws.Shapes
-        Select Case s.Type
-            Case msoComment, msoFormControl, msoOLEControlObject
-            Case Else
-                Set tl = Nothing
-                On Error Resume Next
-                Set tl = s.TopLeftCell
-                On Error GoTo 0
-                If Not tl Is Nothing Then
-                    ' the cell's edge in the shape's own coordinates (see EdgeTop), then the shape back where it was
-                    t0 = s.Top: l0 = s.Left
-                    et = EdgeTop(s, tl.Row)
-                    s.Top = t0
-                    el = EdgeLeft(s, tl.Column)
-                    s.Left = l0
-                    c.Add s.ID & "|" & Replace(s.Name, "|", "/") & "|" & tl.Row & "|" & tl.Column & "|" & NumTx(l0 - el) & "|" & _
-                        NumTx(t0 - et) & "|" & NumTx(s.Width) & "|" & NumTx(s.Height)
-                End If
-        End Select
+        If s.ID <> hid Then
+            Select Case s.Type
+                Case msoComment, msoFormControl, msoOLEControlObject
+                Case Else
+                    Set tl = TopLeftOf(s)
+                    If Not tl Is Nothing Then
+                        ' the cell's edge in shape coordinates (see EdgeTop), found with the helper at the shape's corner
+                        t0 = s.Top: l0 = s.Left: w0 = s.Width: h0 = s.Height
+                        hp.Top = t0: hp.Left = l0
+                        et = EdgeTop(hp, tl.Row)
+                        hp.Top = t0
+                        el = EdgeLeft(hp, tl.Column)
+                        c.Add s.ID & "|" & Replace(s.Name, "|", "/") & "|" & tl.Row & "|" & tl.Column & "|" & NumTx(l0 - el) & "|" & _
+                            NumTx(t0 - et) & "|" & NumTx(w0) & "|" & NumTx(h0)
+                    End If
+            End Select
+        End If
     Next s
+    hp.Delete
     Set GeoList = c
+    Exit Function
+Clean:
+    eN = Err.Number: eD = Err.Description
+    On Error Resume Next
+    hp.Delete
+    On Error GoTo 0
+    Err.Raise eN, , eD
+End Function
+
+' 1 x 1 point rectangle the edge search moves instead of a picture (its top-left corner gives the same TopLeftCell as the
+' picture's corner at the same Top / Left); deleted by the caller. A helper left behind by a stopped run is removed first.
+Private Function EdgeHelper(ws As Worksheet) As Shape
+    Dim h As Shape
+    On Error Resume Next
+    ws.Shapes(EDGE_HELPER).Delete
+    On Error GoTo 0
+    Set h = ws.Shapes.AddShape(msoShapeRectangle, 0, 0, 1, 1)
+    h.Name = EDGE_HELPER
+    h.Placement = xlFreeFloating
+    Set EdgeHelper = h
+End Function
+
+Private Function TopLeftOf(s As Shape) As Range
+    On Error Resume Next
+    Set TopLeftOf = s.TopLeftCell
 End Function
 
 ' Top at which the shape starts exactly at the top edge of row r. Measured 2026-11-16: on a sheet whose rows were
@@ -1636,7 +1670,11 @@ End Function
 ' the group sheet's own picture of the same id goes to the template's place and size (its image is not touched);
 ' rows below lastRow are shiftRows lower on this sheet. Both sheets have their rows open. Returns the number moved.
 Private Function MoveShapes(ws As Worksheet, chg As Collection, ByVal shiftRows As Long, ByVal lastRow As Long, ByRef miss As String) As Long
-    Dim q As Variant, s As Shape, hit As Shape, r As Long, c As Long, la As Long
+    Dim q As Variant, s As Shape, hit As Shape, r As Long, c As Long, la As Long, hp As Shape, nt As Double, nl As Double
+    Dim eN As Long, eD As String
+    ' 2026-11-27a: the edges come from the helper (see GeoList), so the picture moves once, to its place, and keeps its size
+    Set hp = EdgeHelper(ws)
+    On Error GoTo Clean
     For Each q In chg
         Set hit = Nothing
         For Each s In ws.Shapes
@@ -1650,21 +1688,34 @@ Private Function MoveShapes(ws As Worksheet, chg As Collection, ByVal shiftRows 
         Else
             r = CLng(q(2)): c = CLng(q(3))
             If lastRow > 0 And r > lastRow Then r = r + shiftRows
-            la = msoFalse
-            On Error Resume Next
-            la = hit.LockAspectRatio
-            hit.LockAspectRatio = msoFalse
-            On Error GoTo 0
+            hp.Top = hit.Top: hp.Left = hit.Left
+            nt = EdgeTop(hp, r) + CDbl(q(5))
+            nl = EdgeLeft(hp, c) + CDbl(q(4))
+            la = SetLock(hit, msoFalse)
+            hit.Top = nt
+            hit.Left = nl
             hit.Width = CDbl(q(6))
             hit.Height = CDbl(q(7))
-            hit.Top = EdgeTop(hit, r) + CDbl(q(5))
-            hit.Left = EdgeLeft(hit, c) + CDbl(q(4))
-            On Error Resume Next
-            hit.LockAspectRatio = la
-            On Error GoTo 0
+            SetLock hit, la
             MoveShapes = MoveShapes + 1
         End If
     Next q
+    hp.Delete
+    Exit Function
+Clean:
+    eN = Err.Number: eD = Err.Description
+    On Error Resume Next
+    hp.Delete
+    On Error GoTo 0
+    Err.Raise eN, , eD
+End Function
+
+' sets LockAspectRatio (pictures that have none are left alone) and returns the value it had
+Private Function SetLock(s As Shape, ByVal v As Long) As Long
+    SetLock = msoFalse
+    On Error Resume Next
+    SetLock = s.LockAspectRatio
+    s.LockAspectRatio = v
 End Function
 
 ' tests / install: the picture list of the last apply = the template of another file (a backup from before the

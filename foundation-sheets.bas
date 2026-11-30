@@ -1,6 +1,6 @@
 Attribute VB_Name = "TEMEL_GRUP"
 Option Explicit
-' Foundation report workbook (8'8_...) - 2026-11-26a
+' Foundation report workbook (8'8_...) - 2026-11-27a
 ' One set of sheets per foundation group (owner 2026-11-26, docs/global-input/foundation-plan.md), made and kept in step
 ' from very hidden templates the way ORTA_AYAK does it for the 8'7 pier groups. Every cell is found by a name of the
 ' contract in foundation-plan.md, never by an address.
@@ -69,8 +69,8 @@ Option Explicit
 '   VERI_ZORLA, GOSTER (show and hide again), VERI_GOSTER.
 
 Private Const SCRIPT_ID As String = "foundation-sheets"
-Private Const SCRIPT_VERSION As String = "2026-11-26a"
-Private Const SCRIPT_CHANGELOG As String = "new: one report sheet, landscape companion (_Y) and data sheet (MIDAS_) per foundation group of the 8'8 workbook from the templates SABLON_TEMEL / SABLON_TEMEL_Y / SABLON_MIDAS; per-pile pages grow with the pile count; GEO sheet with one block per group; base forces pulled from the 8'7 data sheets; template tools (show / hide, three-way apply)"
+Private Const SCRIPT_VERSION As String = "2026-11-27a"
+Private Const SCRIPT_CHANGELOG As String = "fix: a template apply or list pass no longer changes the size of the template's text boxes and pictures (the cell-edge search moves a 1 x 1 point helper shape instead of the picture; before, TextBox 11 / 12 of SABLON_TEMEL grew or shrank with every pass and were listed as moved). 2026-11-26a: one report sheet, _Y sheet and MIDAS_ data sheet per foundation group from the templates, per-pile pages, GEO blocks, base forces from 8'7, template tools"
 ' macro-window row(s) of this module (PANEL reads them): order|group|title|macro|sheet|text|fields[|modules]
 '@TOOL 40|Girdiler|Temel grubu sayfalar\u0131|TEMEL_GRUP.TEMEL_GRUP_SAYFALARI||Ayak tablosundaki Grup No s\u00FCtununa (T_GRUP_NO) g\u00F6re her temel grubu i\u00E7in bir rapor sayfas\u0131, yatay sayfas\u0131 (_Y) ve veri sayfas\u0131 (MIDAS_) a\u00E7ar. Bir gruptaki ayaklar\u0131n temel tipi, kal\u0131nl\u0131\u011F\u0131, eni, boyu ve kaz\u0131k \u00E7ap\u0131 ayn\u0131 olmal\u0131. Sayfa ad\u0131 grup numaras\u0131 ve grubun ayaklar\u0131d\u0131r; ayaklar de\u011Fi\u015Fince ad da de\u011Fi\u015Fir, sayfadaki de\u011Ferlere dokunulmaz. Temel tipine g\u00F6re sayfalar\u0131 g\u00F6sterir / gizler, kaz\u0131k tablosunu kaz\u0131k say\u0131s\u0131na g\u00F6re b\u00FCy\u00FCt\u00FCr, GEO sayfas\u0131n\u0131, numaralar\u0131 ve listeleri yeniler. Temel tesirlerinin 8'7'den de \u00E7ekilip \u00E7ekilmeyece\u011Fini ba\u015Fta sorar.|
 '@TOOL 41|Girdiler|Temel \u015Fablonlar\u0131n\u0131 g\u00F6ster / gizle|TEMEL_GRUP.TEMEL_GRUP_SABLON_GOSTER||Gizli temel \u015Fablonlar\u0131n\u0131 (SABLON_TEMEL, SABLON_TEMEL_Y ve GEO bloklar\u0131) d\u00FCzenlemek i\u00E7in a\u00E7ar; tekrar bas\u0131l\u0131nca gizler. B\u00FCt\u00FCn grup sayfalar\u0131na gidecek bir d\u00FCzeltmeyi \u015Fablonda bir kez yap\u0131n, sonra 'Temel \u015Fablonlar\u0131n\u0131 grup sayfalar\u0131na uygula'. GEO sayfas\u0131 her \u00E7al\u0131\u015Fmada bloklar\u0131ndan yeniden kurulur.|
@@ -110,6 +110,7 @@ Private Const TYPE_PILED As String = "KAZIKLI"
 Private Const TYPE_SHALLOW As String = "YUZEYSEL"
 Private Const M_CHAIN As String = "M_TEMEL_ZINCIR"      ' sheet-level names of SABLON_TEMEL, copied with it
 Private Const M_GATE As String = "M_TEMEL_KAPI"
+Private Const EDGE_HELPER As String = "TG_KENAR_YARDIMCI"   ' 1 x 1 pt shape of the edge search, lives only during GeoList / MoveShapes
 Private Const M_PAGE As String = "M_TEMEL_SAYFA"
 Private Const M_PRINT As String = "M_TEMEL_BASKI"
 Private Const M_FIRST As String = "M_ILK_SAYFA"         ' first page number cell: its column = the page-number column
@@ -2273,29 +2274,62 @@ End Sub
 
 ' "id|name|row|column|x in the cell|y in the cell|width|height" (points) of every picture / drawing; comments and controls
 ' are left out, as in GateShapes. The id stays the same on the copies of the template.
+' 2026-11-27a: the edge search moves a helper shape, never the picture. Measured on SABLON_TEMEL (copy of the 2026-11-26
+' T8 test file): each of the ~24 probe moves re-anchors a 'move and size' text box to whole pixels, so TextBox 11 went
+' from 75.8 x 25.8 to 81.5 x 21.8 points in five passes while its Top / Left came back; the list pass then reported it
+' as moved. Width / Height are read before anything moves.
 Private Function GeoList(ws As Worksheet) As Collection
     Dim c As New Collection, s As Shape, tl As Range, t0 As Double, l0 As Double, et As Double, el As Double
+    Dim hp As Shape, hid As Long, w0 As Double, h0 As Double, eN As Long, eD As String
+    Set hp = EdgeHelper(ws)
+    hid = hp.ID
+    On Error GoTo Clean
     For Each s In ws.Shapes
-        Select Case s.Type
-            Case msoComment, msoFormControl, msoOLEControlObject
-            Case Else
-                Set tl = Nothing
-                On Error Resume Next
-                Set tl = s.TopLeftCell
-                On Error GoTo 0
-                If Not tl Is Nothing Then
-                    ' the cell's edge in the shape's own coordinates (see EdgeTop), then the shape back where it was
-                    t0 = s.Top: l0 = s.Left
-                    et = EdgeTop(s, tl.Row)
-                    s.Top = t0
-                    el = EdgeLeft(s, tl.Column)
-                    s.Left = l0
-                    c.Add s.ID & "|" & Replace(s.Name, "|", "/") & "|" & tl.Row & "|" & tl.Column & "|" & NumTx(l0 - el) & "|" & _
-                        NumTx(t0 - et) & "|" & NumTx(s.Width) & "|" & NumTx(s.Height)
-                End If
-        End Select
+        If s.ID <> hid Then
+            Select Case s.Type
+                Case msoComment, msoFormControl, msoOLEControlObject
+                Case Else
+                    Set tl = TopLeftOf(s)
+                    If Not tl Is Nothing Then
+                        ' the cell's edge in shape coordinates (see EdgeTop), found with the helper at the shape's corner
+                        t0 = s.Top: l0 = s.Left: w0 = s.Width: h0 = s.Height
+                        hp.Top = t0: hp.Left = l0
+                        et = EdgeTop(hp, tl.Row)
+                        hp.Top = t0
+                        el = EdgeLeft(hp, tl.Column)
+                        c.Add s.ID & "|" & Replace(s.Name, "|", "/") & "|" & tl.Row & "|" & tl.Column & "|" & NumTx(l0 - el) & "|" & _
+                            NumTx(t0 - et) & "|" & NumTx(w0) & "|" & NumTx(h0)
+                    End If
+            End Select
+        End If
     Next s
+    hp.Delete
     Set GeoList = c
+    Exit Function
+Clean:
+    eN = Err.Number: eD = Err.Description
+    On Error Resume Next
+    hp.Delete
+    On Error GoTo 0
+    Err.Raise eN, , eD
+End Function
+
+' 1 x 1 point rectangle the edge search moves instead of a picture (its top-left corner gives the same TopLeftCell as the
+' picture's corner at the same Top / Left); deleted by the caller. A helper left behind by a stopped run is removed first.
+Private Function EdgeHelper(ws As Worksheet) As Shape
+    Dim h As Shape
+    On Error Resume Next
+    ws.Shapes(EDGE_HELPER).Delete
+    On Error GoTo 0
+    Set h = ws.Shapes.AddShape(msoShapeRectangle, 0, 0, 1, 1)
+    h.Name = EDGE_HELPER
+    h.Placement = xlFreeFloating
+    Set EdgeHelper = h
+End Function
+
+Private Function TopLeftOf(s As Shape) As Range
+    On Error Resume Next
+    Set TopLeftOf = s.TopLeftCell
 End Function
 
 ' Top at which the shape starts exactly at the top edge of row r. Measured 2026-11-16 (8'7): on a sheet whose rows were just
@@ -2450,7 +2484,11 @@ End Function
 ' the sheet's own picture of the same id goes to the template's place and size (its image is not touched); rows below
 ' lastRow are nShift lower on this sheet. Both sheets have their rows open. Returns the number moved.
 Private Function MoveShapes(ws As Worksheet, chg As Collection, ByVal nShift As Long, ByVal lastRow As Long, ByRef miss As String) As Long
-    Dim q As Variant, s As Shape, hit As Shape, r As Long, c As Long, la As Long
+    Dim q As Variant, s As Shape, hit As Shape, r As Long, c As Long, la As Long, hp As Shape, nt As Double, nl As Double
+    Dim eN As Long, eD As String
+    ' 2026-11-27a: the edges come from the helper (see GeoList), so the picture moves once, to its place, and keeps its size
+    Set hp = EdgeHelper(ws)
+    On Error GoTo Clean
     For Each q In chg
         Set hit = Nothing
         For Each s In ws.Shapes
@@ -2464,21 +2502,34 @@ Private Function MoveShapes(ws As Worksheet, chg As Collection, ByVal nShift As 
         Else
             r = CLng(q(2)): c = CLng(q(3))
             If lastRow > 0 And r > lastRow Then r = r + nShift
-            la = msoFalse
-            On Error Resume Next
-            la = hit.LockAspectRatio
-            hit.LockAspectRatio = msoFalse
-            On Error GoTo 0
+            hp.Top = hit.Top: hp.Left = hit.Left
+            nt = EdgeTop(hp, r) + CDbl(q(5))
+            nl = EdgeLeft(hp, c) + CDbl(q(4))
+            la = SetLock(hit, msoFalse)
+            hit.Top = nt
+            hit.Left = nl
             hit.Width = CDbl(q(6))
             hit.Height = CDbl(q(7))
-            hit.Top = EdgeTop(hit, r) + CDbl(q(5))
-            hit.Left = EdgeLeft(hit, c) + CDbl(q(4))
-            On Error Resume Next
-            hit.LockAspectRatio = la
-            On Error GoTo 0
+            SetLock hit, la
             MoveShapes = MoveShapes + 1
         End If
     Next q
+    hp.Delete
+    Exit Function
+Clean:
+    eN = Err.Number: eD = Err.Description
+    On Error Resume Next
+    hp.Delete
+    On Error GoTo 0
+    Err.Raise eN, , eD
+End Function
+
+' sets LockAspectRatio (pictures that have none are left alone) and returns the value it had
+Private Function SetLock(s As Shape, ByVal v As Long) As Long
+    SetLock = msoFalse
+    On Error Resume Next
+    SetLock = s.LockAspectRatio
+    s.LockAspectRatio = v
 End Function
 
 ' ==== data template to the data sheets ================================================================================
