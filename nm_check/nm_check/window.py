@@ -233,7 +233,7 @@ def write_csv(res: dict, path: str):
         w = csv.writer(fh, delimiter=";")
         w.writerow([f"N-M kontrolü {res.get('tool', '')}", res["book"], res["sheet"], res.get("stamp", "")])
         w.writerow([]); w.writerow(["Kesit", "GSD", "Kütüphane", "Fark %", "Not"])
-        for c in res["section"]["checks"]:
+        for c in res["section"]["checks"] + res.get("key_points", []):
             w.writerow([c["k"], f(c["gsd"]), f(c["lib"]), f(c["diff"]), c["note"]])
         for a, pm in res["pm"].items():
             if not pm["points"]:
@@ -245,10 +245,10 @@ def write_csv(res: dict, path: str):
                             f(p.get("phi_lib")), f(p.get("Pn")), f(p.get("Mn_gsd")), f(p.get("Mn_lib")), f(p.get("diff_n"))])
         if res.get("loads"):
             w.writerow([]); w.writerow(["Yük", "Ayak/eleman", "Tür", "Pu", "My", "Mz", "Oran GSD", "Oran kütüphane",
-                                        "Oran GSD noktaları", "Fark %"])
+                                        "Oran GSD noktaları", "Fark %", "Pu / (Ag fck)"])
             for L in res["loads"]:
                 w.writerow([L["name"], L.get("pier", ""), L["kind"], f(L["Pu"]), f(L["My"]), f(L["Mz"]), f(L["r_gsd"]),
-                            f(L["r_lib"]), f(L.get("r_gsd_pts")), f(L["diff"])])
+                            f(L["r_lib"]), f(L.get("r_gsd_pts")), f(L["diff"]), f(L.get("n_ratio"))])
 
 
 def static_page(api: Api, out: str, views_per_group: int = 3):

@@ -12,9 +12,11 @@ import sys
 import time
 
 from . import __version__
-from .calc import compare_pm, gsd_point_ratios, ratios, section_key
+from .calc import compare_pm, gsd_point_ratios, key_points, ratios, section_key
 from .reader import ExportData, GroupData, find_export, read_export, read_workbook
 from .section import SectionError, build
+
+AXIAL_LIMIT = 0.2      # Pu / (Ag fck) limit shown in the window (owner 2026-12-01)
 
 
 def _detail_at(exp: ExportData | None, angle: float):
@@ -70,6 +72,10 @@ def analyse(g: GroupData, exp: ExportData | None = None, do_ratios: bool = True,
     else:
         res["pm"]["90"] = compare_pm(bs, [], 90.0, None)
 
+    # pure bending and balanced points, angles 0 and 90
+    kp = key_points(bs, {0.0: (g.pm, _detail_at(exp, 0.0)), 90.0: (None, d90)})
+    res["key_points"] = [{"k": c[0], "gsd": c[1], "lib": c[2], "diff": c[3], "note": c[4]} for c in kp]
+
     # item 4
     if do_ratios and g.loads:
         lib = dict(ratios(bs, g.loads, section_key(prop, g.emf, bs)))
@@ -81,6 +87,7 @@ def analyse(g: GroupData, exp: ExportData | None = None, do_ratios: bool = True,
             r_lib = lib.get(name)
             kind = "eksenel" if abs(my) < 1e-6 and abs(mz) < 1e-6 else ("iki eksenli" if abs(my) > 1e-6 and abs(mz) > 1e-6 else "tek eksenli")
             rows.append({"name": name, "Pu": pu, "My": my, "Mz": mz, "kind": kind, "r_gsd": r_gsd, "r_lib": r_lib,
+                         "n_ratio": pu / (prop["Area"] * prop["fck"]),
                          "r_gsd_pts": own.get(name),
                          "diff": (r_lib / r_gsd - 1) * 100 if (r_gsd and r_lib is not None and r_gsd > 1e-9) else None})
         if any(r["kind"] == "eksenel" for r in rows):
@@ -104,6 +111,10 @@ def analyse(g: GroupData, exp: ExportData | None = None, do_ratios: bool = True,
                        "r_pts_diff_max": max(((r["r_gsd_pts"] / r["r_gsd"] - 1) * 100 for r in lg
                                               if r["r_gsd_pts"] and r["r_gsd"] >= 0.3 and r["kind"] != "eksenel"),
                                              key=abs, default=None)})
+    if res.get("loads"):
+        top_n = max(res["loads"], key=lambda r: r["n_ratio"])
+        sm.update({"n_ratio_max": top_n["n_ratio"], "n_ratio_max_name": top_n["name"], "n_limit": AXIAL_LIMIT,
+                   "n_over": sum(1 for r in res["loads"] if r["n_ratio"] > AXIAL_LIMIT)})
     res["summary"] = sm
     res["seconds"] = round(time.perf_counter() - t0, 1)
     res["ok"] = True
@@ -150,6 +161,8 @@ def main(argv=None) -> int:
                      + (f", oran GSD {sm['r_gsd_max']:.3f} / kütüphane {sm['r_lib_max']:.3f}, fark (oran>=0.3) {f(sm.get('r_diff_max'))}"
                         + (f", GSD'nin kendi noktalarıyla {f(sm.get('r_pts_diff_max'))}" if sm.get('r_pts_diff_max') is not None else "")
                         if 'r_gsd_max' in sm else "")
+                     + (f", Pu/(Ag·fck) en büyük {sm['n_ratio_max']:.3f} (sınır {sm['n_limit']:g}, aşan {sm['n_over']})"
+                        if 'n_ratio_max' in sm else "")
                      + f", φ: {'GSD + AASHTO' if r['export'] else 'AASHTO'}, {r['seconds']} s")
         print(line)
     if a.json:

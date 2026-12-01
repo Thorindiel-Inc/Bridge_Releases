@@ -35,14 +35,14 @@ def extreme_tension(bs: BuiltSection, eps_a: float, chi_y: float, chi_z: float) 
 
 def strength(bs: BuiltSection, theta: float, p_kn: float):
     """Nominal bending strength at axial load p (kN, compression +) for neutral-axis angle theta (rad).
-    Returns (M kNm, m_y, m_z, phi) or None outside the axial range."""
+    Returns (M kNm, m_y, m_z, phi, net tensile strain of the extreme bar) or None outside the axial range."""
     try:
         r = bs.sec.section_calculator.calculate_bending_strength(theta=theta, n=-p_kn * 1e3, tol=TOL_N)
     except Exception:
         return None
     my, mz = r.m_y / 1e6, r.m_z / 1e6
     et = extreme_tension(bs, r.eps_a, r.chi_y, r.chi_z)
-    return math.hypot(my, mz), my, mz, phi_aashto(et, bs.fy, bs.Es)
+    return math.hypot(my, mz), my, mz, phi_aashto(et, bs.fy, bs.Es), et
 
 
 def axial_limits(bs: BuiltSection) -> tuple[float, float]:
@@ -90,6 +90,92 @@ def compare_pm(bs: BuiltSection, gsd_design: list, theta_deg: float, gsd_detail:
                         "diff_n": (s[0] / mn - 1) * 100 if (s and mn > 1e-6) else None})
         pts.append(row)
     return {"theta": theta_deg, "points": pts, "lib_nominal": cur["nominal"], "lib_design": cur["design"]}
+
+
+# ---------------------------------------------------------------------------- key points (pure bending, balanced)
+
+def lib_balanced(bs: BuiltSection, theta: float, iters: int = 40):
+    """Library balanced point at one neutral-axis angle: concrete at ecu and the extreme bar at fy / Es.
+    Returns (Pb kN, Mb kNm) nominal, by bisection on P (the extreme bar strain falls as P grows)."""
+    ey = bs.fy / bs.Es
+    lo, hi = 0.0, axial_limits(bs)[1] * 0.98
+    s_lo, s_hi = strength(bs, theta, lo), strength(bs, theta, hi)
+    if not s_lo or not s_hi or s_lo[4] < ey or s_hi[4] > ey:
+        return None
+    best = None
+    for _ in range(iters):
+        mid = 0.5 * (lo + hi)
+        s = strength(bs, theta, mid)
+        if not s:
+            return None
+        best = (mid, s[0])
+        if s[4] > ey:
+            lo = mid
+        else:
+            hi = mid
+        if hi - lo < 1e-5 * max(abs(hi), 1.0):
+            break
+    return best
+
+
+def _cross(xs, ys, x0):
+    """linear interpolation of y at the first place where x passes x0 (going up the list)"""
+    for k in range(len(xs) - 1):
+        a, b = xs[k], xs[k + 1]
+        if a is None or b is None:
+            continue
+        if (a - x0) * (b - x0) <= 0 and a != b:
+            t = (x0 - a) / (b - a)
+            return ys[k] + t * (ys[k + 1] - ys[k])
+    return None
+
+
+def gsd_key_points(design: list | None, detail: list | None, fy: float, Es: float) -> dict:
+    """GSD's pure-bending and balanced points at one angle. design: [(Pu, Mu)] design curve (data sheet);
+    detail: export 'P-M detail' rows [(Pu, My, Mz, eps_st, phi)] at that angle (eps_st = net tensile strain)."""
+    out = {}
+    if detail:
+        rows = [r for r in detail if None not in r[:5] and r[4]]
+        pu = [r[0] for r in rows]
+        m = [math.hypot(r[1], r[2]) for r in rows]
+        pn = [r[0] / r[4] for r in rows]
+        mn = [math.hypot(r[1], r[2]) / r[4] for r in rows]
+        out["phiMn0"] = _cross(pu, m, 0.0)
+        out["Mn0"] = _cross(pn, mn, 0.0)
+        ey = fy / Es
+        eps = [r[3] for r in rows]
+        k = next((i for i in range(len(eps) - 1) if eps[i] <= ey < eps[i + 1]), None)
+        if k is not None:
+            t = (ey - eps[k]) / (eps[k + 1] - eps[k])
+            out["Pb"] = pn[k] + t * (pn[k + 1] - pn[k])
+            out["Mb"] = mn[k] + t * (mn[k + 1] - mn[k])
+    elif design:
+        pts = sorted(design)
+        out["phiMn0"] = _cross([p for p, _ in pts], [q for _, q in pts], 0.0)
+    return out
+
+
+def key_points(bs: BuiltSection, angles: dict) -> list:
+    """angles: {deg: (gsd design [(Pu, Mu)] or None, export detail rows or None)}.
+    Rows (label, GSD, library, diff %, note) for phi Mn and Mn at P = 0 and the balanced point Pb / Mb."""
+    rows = []
+    d = lambda lib, g: (lib / g - 1) * 100 if (lib is not None and g not in (None, 0)) else None
+    for deg, (design, detail) in angles.items():
+        th = math.radians(deg)
+        g = gsd_key_points(design, detail, bs.fy, bs.Es)
+        s0 = strength(bs, th, 0.0)
+        bal = lib_balanced(bs, th)
+        no_exp = "" if detail else "GSD için dışa aktarım dosyası gerekli"
+        lib_phi = s0[0] * s0[3] if s0 else None
+        rows.append((f"φMn, P = 0, açı {deg:g}° (kNm)", g.get("phiMn0"), lib_phi, d(lib_phi, g.get("phiMn0")),
+                     f"φ kütüphane {s0[3]:.3f}" if s0 else ""))
+        rows.append((f"Mn, P = 0, açı {deg:g}° (kNm)", g.get("Mn0"), s0[0] if s0 else None,
+                     d(s0[0] if s0 else None, g.get("Mn0")), no_exp))
+        rows.append((f"Dengeli nokta Pb, açı {deg:g}° (kN)", g.get("Pb"), bal[0] if bal else None,
+                     d(bal[0] if bal else None, g.get("Pb")), no_exp or "εcu = 0,003, en dış çubuk εy = fy / Es; nominal"))
+        rows.append((f"Dengeli nokta Mb, açı {deg:g}° (kNm)", g.get("Mb"), bal[1] if bal else None,
+                     d(bal[1] if bal else None, g.get("Mb")), no_exp or "nominal"))
+    return rows
 
 
 # ---------------------------------------------------------------------------- ratios

@@ -130,6 +130,16 @@ def build(prop: dict, emf: bytes, pm_design: list | None = None, integrator: str
     rho_gsd, rho_lib = prop["As"] / prop["Area"] * 100, prop["As"] / area * 100
     checks.append(("Donatı oranı ρ = As / Ag (%)", rho_gsd, rho_lib, (rho_lib / rho_gsd - 1) * 100,
                    "As her iki sütunda GSD'den; Ag = brüt alan (GSD / resimden), fark yalnız alan farkı"))
+    checks.append(("Çubuk sayısı (resimden)", None, float(nb), None, "GSD dışa aktarımı çubuk sayısı vermez"))
+    checks.append(("Çubuk çapı Ø (mm), As / sayı", None, dbar, None, "eşit çubuk varsayımı"))
+    if nb > 1:
+        nn = []
+        for i, (y0, z0) in enumerate(bars):
+            nn.append(min(math.hypot(y0 - y1, z0 - z1) for j, (y1, z1) in enumerate(bars) if j != i))
+        checks.append(("Çubuk aralığı en küçük (mm, merkezden)", None, min(nn), None,
+                       f"en yakın komşu; net {min(nn) - dbar:.0f} mm"))
+        checks.append(("Çubuk aralığı en büyük (mm, merkezden)", None, max(nn), None,
+                       f"en yakın komşu; net {max(nn) - dbar:.0f} mm"))
     checks.append(("Donatı merkezi kayması y / z (mm)", 0.0, max(abs(by), abs(bz)), None, f"{by:.1f} / {bz:.1f} (resim yuvarlaması)"))
     widths = sorted({round(e[2] * s) for e in bars_e})
     if len(widths) > 1 and widths[-1] - widths[0] > 6:

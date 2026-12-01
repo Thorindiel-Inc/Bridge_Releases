@@ -20,7 +20,7 @@ label.f{font-size:12px;display:flex;flex-direction:column;gap:3px;color:var(--mu
 .bar{padding:10px 12px;display:flex;gap:10px;align-items:flex-end;flex-wrap:wrap;border-bottom:1px solid var(--line);background:var(--panel)}
 main{flex:1;min-height:0;overflow:auto;padding:12px;display:flex;flex-direction:column;gap:12px}
 .box{border:1px solid var(--line);border-radius:6px;overflow:hidden;background:#fff}
-.tiles{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}
+.tiles{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:8px}
 @media (max-width:1100px){.tiles{grid-template-columns:repeat(2,minmax(0,1fr))}}
 .tile{border:1px solid var(--line);border-radius:6px;padding:8px 10px;display:flex;flex-direction:column;gap:2px}
 .tile .k{font-size:11px;color:var(--muted)}.tile .v{font-size:15px;font-weight:600;font-variant-numeric:tabular-nums}.tile .n{font-size:11px;color:var(--muted)}
@@ -248,7 +248,8 @@ function tiles(){
     ['Kesit alanı (resimden / GSD)', pc(sm.area_diff, 3), `${m.bars} çubuk × Ø${num(m.dbar, 1)} mm · ${esc(r.section_type || '')}`],
     ['P-M en büyük fark (açı 0°, M ≥ %5 Mmaks)', pc(sm.pm_max_diff), sm.pm_max_at != null ? `P = ${f0(sm.pm_max_at)} kN · tasarım eğrileri` : ''],
     ['En büyük oran: GSD / kütüphane', sm.r_gsd_max != null ? `${f3(sm.r_gsd_max)} / ${f3(sm.r_lib_max)}` : '—', sm.r_gsd_max_name ? esc(sm.r_gsd_max_name) + (sm.r_diff_max != null ? ` · en büyük fark (≥0,3) ${pc(sm.r_diff_max)}` : '') : ''],
-    ['φ ve malzeme', r.export ? 'AASHTO + GSD φ' : 'AASHTO φ', `fck ${num(m.fck, 1)} · fy ${num(m.fy, 0)} MPa (${esc(m.fy_source)}) · Es ${esc(m.Es_source)}`]];
+    ['φ ve malzeme', r.export ? 'AASHTO + GSD φ' : 'AASHTO φ', `fck ${num(m.fck, 1)} · fy ${num(m.fy, 0)} MPa (${esc(m.fy_source)}) · Es ${esc(m.Es_source)}`],
+    [`Eksenel yük oranı Pu / (Ag·fck), sınır ${num(sm.n_limit, 2)}`, sm.n_ratio_max != null ? `<span class="${sm.n_ratio_max > sm.n_limit ? 'flag' : ''}">${f3(sm.n_ratio_max)}</span>` : '—', sm.n_ratio_max_name ? `${esc(sm.n_ratio_max_name)} · sınırı aşan ${sm.n_over} yük` : 'yük yok']];
   return `<div class="tiles">${t.map(x => `<div class="tile"><span class="k">${x[0]}</span><span class="v">${x[1]}</span><span class="n">${x[2]}</span></div>`).join('')}</div>`;
 }
 
@@ -284,15 +285,15 @@ function pointsTable(){
 function loadsTable(){
   let L = visibleLoads().slice(); if (!L.length) return '';
   const hasPts = L.some(x => x.r_gsd_pts != null);
-  const key = {g: x => -(x.r_gsd ?? -1), l: x => -(x.r_lib ?? -1), d: x => (x.diff == null ? 1e9 : x.diff), n: x => x.name}[S.sort];
+  const key = {g: x => -(x.r_gsd ?? -1), l: x => -(x.r_lib ?? -1), d: x => (x.diff == null ? 1e9 : x.diff), n: x => x.name, a: x => -(x.n_ratio ?? -1)}[S.sort];
   L.sort((a, b) => { const ka = key(a), kb = key(b); return ka < kb ? -1 : ka > kb ? 1 : 0; });
   const total = L.length; if (S.show) L = L.slice(0, S.show);
   return `<div class="box"><div style="padding:10px 12px;display:flex;gap:14px;align-items:center;flex-wrap:wrap;border-bottom:1px solid var(--soft)">
   <b>Tasarım yüklerinin oranları</b><span class="muted" style="font-size:12px">${total} yük${S.pier ? ' (' + esc(S.pier) + ')' : ''} · satıra tıklayın: yük grafikte gösterilir</span><span style="flex:1"></span>
   <label style="font-size:12px">Göster <select id="selShow"><option value="25" ${S.show === 25 ? 'selected' : ''}>En büyük 25</option><option value="100" ${S.show === 100 ? 'selected' : ''}>100</option><option value="0" ${!S.show ? 'selected' : ''}>Tümü (${total})</option></select></label>
-  <label style="font-size:12px">Sırala <select id="selSort"><option value="g" ${S.sort === 'g' ? 'selected' : ''}>GSD oranı ↓</option><option value="l" ${S.sort === 'l' ? 'selected' : ''}>Kütüphane oranı ↓</option><option value="d" ${S.sort === 'd' ? 'selected' : ''}>Fark ↑ (en düşük önce)</option><option value="n" ${S.sort === 'n' ? 'selected' : ''}>Ad</option></select></label></div>
-  <div style="max-height:420px;overflow:auto"><table class="lt"><tr><th class="l">#</th><th class="l">Yük kombinasyonu</th><th class="l">Ayak/eleman</th><th class="l">Tür</th><th>Pu (kN)</th><th>My (kNm)</th><th>Mz (kNm)</th><th>GSD oranı</th><th>Kütüphane oranı</th>${hasPts ? '<th title="GSD\'nin kendi düzenli noktalarından">GSD noktaları</th>' : ''}<th>Fark</th></tr>
-  ${L.map((x, i) => `<tr data-n="${esc(x.name)}" class="${S.pick && S.pick.name === x.name ? 'pick' : ''}"><td class="l muted">${i + 1}</td><td class="l">${esc(x.name)}</td><td class="l">${esc(x.pier || '')}</td><td class="l muted">${esc(x.kind)}</td><td>${f0(x.Pu)}</td><td>${f0(x.My)}</td><td>${f0(x.Mz)}</td><td><b>${f3(x.r_gsd)}</b></td><td>${f3(x.r_lib)}</td>${hasPts ? `<td>${f3(x.r_gsd_pts)}</td>` : ''}<td>${pc(x.diff, 1)}</td></tr>`).join('')}</table></div>
+  <label style="font-size:12px">Sırala <select id="selSort"><option value="g" ${S.sort === 'g' ? 'selected' : ''}>GSD oranı ↓</option><option value="l" ${S.sort === 'l' ? 'selected' : ''}>Kütüphane oranı ↓</option><option value="d" ${S.sort === 'd' ? 'selected' : ''}>Fark ↑ (en düşük önce)</option><option value="a" ${S.sort === 'a' ? 'selected' : ''}>Pu/(Ag·fck) ↓</option><option value="n" ${S.sort === 'n' ? 'selected' : ''}>Ad</option></select></label></div>
+  <div style="max-height:420px;overflow:auto"><table class="lt"><tr><th class="l">#</th><th class="l">Yük kombinasyonu</th><th class="l">Ayak/eleman</th><th class="l">Tür</th><th>Pu (kN)</th><th>My (kNm)</th><th>Mz (kNm)</th><th>GSD oranı</th><th>Kütüphane oranı</th>${hasPts ? '<th title="GSD\'nin kendi düzenli noktalarından">GSD noktaları</th>' : ''}<th>Fark</th><th title="Pu / (Ag·fck), sınır ${num((S.res.summary || {}).n_limit, 2)}">Pu/(Ag·fck)</th></tr>
+  ${L.map((x, i) => `<tr data-n="${esc(x.name)}" class="${S.pick && S.pick.name === x.name ? 'pick' : ''}"><td class="l muted">${i + 1}</td><td class="l">${esc(x.name)}</td><td class="l">${esc(x.pier || '')}</td><td class="l muted">${esc(x.kind)}</td><td>${f0(x.Pu)}</td><td>${f0(x.My)}</td><td>${f0(x.Mz)}</td><td><b>${f3(x.r_gsd)}</b></td><td>${f3(x.r_lib)}</td>${hasPts ? `<td>${f3(x.r_gsd_pts)}</td>` : ''}<td>${pc(x.diff, 1)}</td><td class="${x.n_ratio > (S.res.summary || {}).n_limit ? 'flag' : ''}">${f3(x.n_ratio)}</td></tr>`).join('')}</table></div>
   <div class="muted" style="font-size:11px;padding:6px 12px">Oran = başlangıçtan yük noktasına ışın / kapasite yüzeyi (GSD'nin yöntemi). İki eksenli kutu kesit yüklerinde GSD, her yük için kendi eğrisini kullandığından kütüphaneden %7'ye kadar yüksek (güvenli yönde) oran verebilir; "GSD noktaları" sütunu bu payı ayırır.</div></div>`;
 }
 
@@ -310,7 +311,8 @@ function render(){
   ${tiles()}
   <div class="row"><div class="box" style="width:${W + 2}px;flex:none">${layersBar()}${pmChart(W, 440)}${S.view && S.pick ? `<div style="border-top:1px solid var(--soft)">${mmChart(W, 320)}</div>` : ''}</div>
   <div style="flex:1;min-width:560px;display:flex;flex-direction:column;gap:10px"><div class="box" style="display:flex;gap:14px;padding:12px;align-items:flex-start;flex-wrap:wrap">${sectionSvg(r.section, 150)}
-  <div style="flex:1;min-width:360px"><b>Kesit kontrolü</b><table style="margin-top:6px"><tr><th class="l">Özellik</th><th>GSD</th><th>Resimden</th><th>Fark</th></tr>${r.section.checks.map(c => `<tr><td class="l" title="${esc(c.note)}">${esc(c.k)}</td><td>${num(c.gsd, 4)}</td><td>${num(c.lib, 4)}</td><td title="${esc(c.note)}">${c.diff == null ? '<span class="muted">resim</span>' : pc(c.diff, 3)}</td></tr>`).join('')}</table></div></div>
+  <div style="flex:1;min-width:360px"><b>Kesit kontrolü</b><table style="margin-top:6px"><tr><th class="l">Özellik</th><th>GSD</th><th>Resimden</th><th>Fark</th></tr>${r.section.checks.map(c => { const dg = /sayısı/.test(c.k) ? 0 : /\(mm/.test(c.k) ? 1 : 4; return `<tr><td class="l" title="${esc(c.note)}">${esc(c.k)}</td><td>${num(c.gsd, dg)}</td><td>${num(c.lib, dg)}</td><td title="${esc(c.note)}">${c.diff == null ? '<span class="muted">resim</span>' : pc(c.diff, 3)}</td></tr>`; }).join('')}</table>
+  ${(r.key_points || []).length ? `<b style="display:block;margin-top:10px">Karakteristik noktalar</b><table style="margin-top:6px"><tr><th class="l">Nokta</th><th>GSD</th><th>Kütüphane</th><th>Fark</th></tr>${r.key_points.map(c => `<tr><td class="l" title="${esc(c.note)}">${esc(c.k)}</td><td>${f0(c.gsd)}</td><td>${f0(c.lib)}</td><td title="${esc(c.note)}" class="${c.diff != null && Math.abs(c.diff) >= 1 ? 'flag' : ''}">${pc(c.diff, 2)}</td></tr>`).join('')}</table><div class="muted" style="font-size:11px;margin-top:4px">P = 0 ve dengeli nokta (εcu = 0,003, en dış çubukta εy = fy / Es). GSD değerleri dışa aktarımın P-M detail satırlarından aradeğerleme; dışa aktarım yoksa yalnız açı 0° φMn.</div>` : ''}</div></div>
   ${pointsTable()}</div></div>
   ${loadsTable()}`;
 }
