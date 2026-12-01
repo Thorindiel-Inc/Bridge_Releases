@@ -21,9 +21,9 @@ Option Explicit
 ' ============================================================================
 
 Private Const SCRIPT_ID As String = "nm-check-launcher"
-Private Const SCRIPT_VERSION As String = "2026-12-01b"
-Private Const SCRIPT_CHANGELOG As String = "New managed module: macro-window row N-M kontrolu opens the N-M check window (Python tool, fib structuralcodes) for this workbook; on a PC without the tool it offers the one-click setup from the feed (Python by winget per user if missing, packages, tool folder saved for the button) or a folder to pick; warns about unsaved changes; writes nothing into the workbook"
-'@TOOL 88|MIDAS sonu\u00E7lar\u0131|N-M kontrol\u00FC (structuralcodes)|NM_KONTROL.NM_KONTROL_AC||Bu \u00E7al\u0131\u015Fma kitab\u0131n\u0131n GSD sonu\u00E7lar\u0131n\u0131 ba\u011F\u0131ms\u0131z bir N-M hesab\u0131yla (fib structuralcodes) kar\u015F\u0131la\u015Ft\u0131ran pencereyi a\u00E7ar: kesit kontrol\u00FC, P-M e\u011Frisi ve tasar\u0131m y\u00FCklerinin oranlar\u0131. Dosyan\u0131n son kayd\u0131n\u0131 okur, \u00E7al\u0131\u015Fma kitab\u0131na bir \u015Fey yazmaz. Python arac\u0131 (tools\nm_check) bu bilgisayarda kurulu olmal\u0131; ilk seferde klas\u00F6r\u00FC sorar.
+Private Const SCRIPT_VERSION As String = "2026-12-01c"
+Private Const SCRIPT_CHANGELOG As String = "Fixed: selecting the row in the macro window stopped with run-time error 9 (the tool row lacked its empty field list); New managed module: macro-window row N-M kontrolu opens the N-M check window (Python tool, fib structuralcodes) for this workbook; on a PC without the tool it offers the one-click setup from the feed (Python by winget per user if missing, packages, tool folder saved for the button) or a folder to pick; warns about unsaved changes; writes nothing into the workbook"
+'@TOOL 88|MIDAS sonu\u00E7lar\u0131|N-M kontrol\u00FC (structuralcodes)|NM_KONTROL.NM_KONTROL_AC||Bu \u00E7al\u0131\u015Fma kitab\u0131n\u0131n GSD sonu\u00E7lar\u0131n\u0131 ba\u011F\u0131ms\u0131z bir N-M hesab\u0131yla (fib structuralcodes) kar\u015F\u0131la\u015Ft\u0131ran pencereyi a\u00E7ar: kesit kontrol\u00FC, P-M e\u011Frisi ve tasar\u0131m y\u00FCklerinin oranlar\u0131. Dosyan\u0131n son kayd\u0131n\u0131 okur, \u00E7al\u0131\u015Fma kitab\u0131na bir \u015Fey yazmaz. Python arac\u0131 (tools\nm_check) bu bilgisayarda kurulu olmal\u0131; ilk seferde klas\u00F6r\u00FC sorar.|
 
 Private Const MSG_TITLE As String = "N-M KONTROLU"
 Private Const REG_APP As String = "BridgeMacros"
