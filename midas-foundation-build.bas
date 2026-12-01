@@ -45,6 +45,10 @@ Option Explicit
 '    computes every secant from the points and stops when the PY sheet's own value differs (formula check). Karma with
 '    gate 2 / 3: two items on every pile node, ID 1 in boundary group YAY_ST (ST set) and ID 2 in YAY_EQ (EQ set); measured
 '    live 2026-11-30 (M-P1, M-P3; TWO_SETS_MEASURED = True).
+'    Pm (owner 2026-12-01, bridge-py-gate-plan G11; window field Pm, scripted pmMode): 1 Satir (gercek) (default) = the
+'    row factors above, payloads as 2026-11-30b; 2 Ortalama = one typed Pm per direction on every pile, PY band block A
+'    'Ort.' cells (A0+5, band column +6) = X and (A0+7, +6) = Y; empty, not a number or <= 0 stops naming the group and
+'    the cell, above 1 is warned; read only when a p-y set is in the model. The kh springs never take a Pm.
 '  Load setup (owner 2026-11-30, window field Yuk kurgusu; scripted argument loadSetup):
 '    1 Tum ayaklar, ayri dolgu (default): every row of every pier = one factored load case with its own self weight (BODF x
 '      fDC) and fill (PRES x fEV), as above.
@@ -60,18 +64,18 @@ Option Explicit
 '  Live gate: SIGN_MEASURED (True since L0 measured BASE_MAP on 2026-11-30); while False OLUSTUR and BUILD stop and
 '  PAYLOAD marks PROVISIONAL.
 '  Entries: MIDAS_TEMEL_OLUSTUR (macro window), MIDAS_TEMEL_PAYLOAD outDir [, modelKind [, grp [, loadSetup [, critPier
-'  [, springGate]]]]] (dry run, no HTTP: NNN_<table>.json + summary.txt), MIDAS_TEMEL_BUILD reportFile, apiKey [, saveModel
-'  [, modelKind [, grp [, loadSetup [, critPier [, springGate]]]]]]] (scripted, grp required; critPier required for loadSetup 3), MIDAS_TEMEL_ISARET_TEST reportFile, apiKey [, outDir] (scripted only: sign test L0 on an EMPTY model;
+'  [, springGate [, pmMode]]]]]] (dry run, no HTTP: NNN_<table>.json + summary.txt), MIDAS_TEMEL_BUILD reportFile, apiKey [, saveModel
+'  [, modelKind [, grp [, loadSetup [, critPier [, springGate [, pmMode]]]]]]] (scripted, grp required; critPier required for loadSetup 3), MIDAS_TEMEL_ISARET_TEST reportFile, apiKey [, outDir] (scripted only: sign test L0 on an EMPTY model;
 '  doc/ANAL writes the open file; with outDir only its payloads are written, no HTTP).
 '  MAPI key: read by MIDAS_CORE (name G_MAPI_KEY, then INPUT!T3, then MIDAS_MAPI_KEY, then asked; memory only).
 ' ============================================================================
 
 Private Const SCRIPT_ID As String = "midas-foundation-build"
-Private Const SCRIPT_VERSION As String = "2026-11-30b"
-Private Const SCRIPT_CHANGELOG As String = "p-y springs: window field Zemin yaylari (1 Dogrusal = 2026-11-30a, 2 p-y: static kh + EQ secant, 3 p-y: static and EQ secant) from the PY sheet: nearest curve, row factors from the front, t-z shaft, Q-z tip; Karma with two spring sets YAY_ST / YAY_EQ (measured live on scratch models)"
+Private Const SCRIPT_VERSION As String = "2026-12-01a"
+Private Const SCRIPT_CHANGELOG As String = "Pm choice (owner 2026-12-01): window field Pm (Kazik), 1 Satir (gercek) = the row factors from the front as before, 2 Ortalama = one typed Pm X / Pm Y of the PY band (block A, Ort.) on every pile; p-y springs: window field Zemin yaylari (1 Dogrusal = 2026-11-30a, 2 p-y: static kh + EQ secant, 3 p-y: static and EQ secant) from the PY sheet: nearest curve, row factors from the front, t-z shaft, Q-z tip; Karma with two spring sets YAY_ST / YAY_EQ (measured live on scratch models)"
 Private Const SCRIPT_NEEDS As String = "midas-core"   ' UPDATE adds this module when the workbook lacks it
 ' macro-window row(s) of this module (PANEL reads them): order|group|title|macro|sheet|text|fields[|modules]
-'@TOOL 72|MIDAS modelleri|Temel modeli|MIDAS_TEMEL_OLUSTUR||Civil NX'te a\u00E7\u0131k modele etkin sayfan\u0131n temel grubunun kaz\u0131kl\u0131 temel modelini kurar: temel plak, kaz\u0131klar ve yaylar\u0131, her aya\u011F\u0131n her kombinasyonu bir y\u00FCk durumu, ayak ba\u015F\u0131na zarflar. Etkin sayfa bir grup sayfas\u0131 de\u011Filse grup sorulur. A\u00E7\u0131k model silinir.|yuk~Y\u00FCk kurgusu~c~T\u00FCm ayaklar, ayr\u0131 dolgu/T\u00FCm ayaklar, ortak dolgu/Kritik ayak;model~Model~c~Karma (statik + deprem)/Statik (\u00E7atlamam\u0131\u015F)/Deprem (\u00E7atlam\u0131\u015F);yay~Zemin yaylar\u0131~c~Do\u011Frusal (kh tablosu)/p-y: statik do\u011Frusal, deprem sekant/p-y: statik ve deprem sekant
+'@TOOL 72|MIDAS modelleri|Temel modeli|MIDAS_TEMEL_OLUSTUR||Civil NX'te a\u00E7\u0131k modele etkin sayfan\u0131n temel grubunun kaz\u0131kl\u0131 temel modelini kurar: temel plak, kaz\u0131klar ve yaylar\u0131, her aya\u011F\u0131n her kombinasyonu bir y\u00FCk durumu, ayak ba\u015F\u0131na zarflar. Etkin sayfa bir grup sayfas\u0131 de\u011Filse grup sorulur. A\u00E7\u0131k model silinir.|yuk~Y\u00FCk kurgusu~c~T\u00FCm ayaklar, ayr\u0131 dolgu/T\u00FCm ayaklar, ortak dolgu/Kritik ayak;model~Model~c~Karma (statik + deprem)/Statik (\u00E7atlamam\u0131\u015F)/Deprem (\u00E7atlam\u0131\u015F);yay~Zemin yaylar\u0131~c~Do\u011Frusal (kh tablosu)/p-y: statik do\u011Frusal, deprem sekant/p-y: statik ve deprem sekant;pm~Pm (Kaz\u0131k)~c~Sat\u0131r (ger\u00e7ek)/Ortalama
 
 Private Const MSG_TITLE As String = "MIDAS_TEMEL"
 ' live gate (plan section 5): True since the sign test L0 measured BASE_MAP (2026-11-30, scratch model L0_SIGN, history);
@@ -146,6 +150,7 @@ Private Const PY_NTZ As Long = 12
 Private Const PY_D0 As Long = 1289
 Private Const PY_NQZ As Long = 12
 Private Const PY_KTOL As Double = 0.000001      ' relative: the PY sheet's secant against the one computed here
+Private Const PY_PMAVG As Long = 6              ' block A: band column of Pm ortalama X (row A0+5) / Y (row A0+7), header Ort. (A0+2)
 
 ' ---- inputs ----
 Private grpNo As Long, grpRow As Long, grpName As String, dsName As String
@@ -164,6 +169,8 @@ Private yayGate As Long, nSet As Long, setKind(1 To 2) As Long, setGrp(1 To 2) A
 Private pyN As Long, pyNo() As Long, pyD() As Double, pyQ() As Double, pyKs() As Double, pyCol As Long, pyShName As String
 Private tzN As Long, tzTop() As Double, tzBot() As Double, tzQ() As Double, tzKs() As Double
 Private qzQ(1 To 2) As Double, qzK(1 To 2) As Double, pmX(1 To 4) As Double, pmY(1 To 4) As Double
+' Pm choice (owner 2026-12-01, G11): 1 Satir (gercek) = pmX / pmY per row, 2 Ortalama = pmAvgX / pmAvgY on every pile
+Private pmMd As Long, pmAvgX As Double, pmAvgY As Double
 Private sprId() As Long, sprV() As Double, sprSum(0 To 2, 1 To 3) As Double, nSprItem As Long, pyTipWarn As Boolean, tzTipWarn As Boolean
 
 ' ---- cases ----
@@ -205,25 +212,30 @@ Public Sub MIDAS_TEMEL_OLUSTUR()
     ' pile springs (py-springs-plan 4): window field yay, 1 = Dogrusal (default), 2 = p-y EQ secant, 3 = p-y both secant
     yayGate = UiIdx("yay", 1)
     If yayGate < 1 Or yayGate > 3 Then yayGate = 1
+    ' Pm (owner 2026-12-01, G11): window field pm, 1 = Satir (gercek) (default), 2 = Ortalama
+    pmMd = UiIdx("pm", 1)
+    If pmMd < 1 Or pmMd > 2 Then pmMd = 1
     RunBuild "", False, 0
 End Sub
 
 ' dry run, no HTTP: NNN_<table>.json and summary.txt into outDir (ERROR.txt when it stops); grp 0 = the active sheet's group
-Public Sub MIDAS_TEMEL_PAYLOAD(ByVal outDir As String, Optional ByVal modelKind As Long = 1, Optional ByVal grp As Long = 0, Optional ByVal loadSetup As Long = 1, Optional ByVal critPierName As String = "", Optional ByVal springGate As Long = 1)
+Public Sub MIDAS_TEMEL_PAYLOAD(ByVal outDir As String, Optional ByVal modelKind As Long = 1, Optional ByVal grp As Long = 0, Optional ByVal loadSetup As Long = 1, Optional ByVal critPierName As String = "", Optional ByVal springGate As Long = 1, Optional ByVal pmMode As Long = 1)
     mdlKind = IIf(modelKind = 2 Or modelKind = 3, modelKind, 1)
     ldSetup = IIf(loadSetup = 2 Or loadSetup = 3, loadSetup, 1): critPier = Trim$(critPierName)
     yayGate = IIf(springGate = 2 Or springGate = 3, springGate, 1)
+    pmMd = IIf(pmMode = 2, 2, 1)
     RunBuild outDir, True, grp
 End Sub
 
 ' scripted build, no dialogs (tests); grp required
-Public Sub MIDAS_TEMEL_BUILD(ByVal reportFile As String, ByVal apiKey As String, Optional ByVal saveModel As Boolean = True, Optional ByVal modelKind As Long = 1, Optional ByVal grp As Long = 0, Optional ByVal loadSetup As Long = 1, Optional ByVal critPierName As String = "", Optional ByVal springGate As Long = 1)
+Public Sub MIDAS_TEMEL_BUILD(ByVal reportFile As String, ByVal apiKey As String, Optional ByVal saveModel As Boolean = True, Optional ByVal modelKind As Long = 1, Optional ByVal grp As Long = 0, Optional ByVal loadSetup As Long = 1, Optional ByVal critPierName As String = "", Optional ByVal springGate As Long = 1, Optional ByVal pmMode As Long = 1)
     Dim rep As String
     On Error GoTo Fail
     askUser = False
     mdlKind = IIf(modelKind = 2 Or modelKind = 3, modelKind, 1)
     ldSetup = IIf(loadSetup = 2 Or loadSetup = 3, loadSetup, 1): critPier = Trim$(critPierName)
     yayGate = IIf(springGate = 2 Or springGate = 3, springGate, 1)
+    pmMd = IIf(pmMode = 2, 2, 1)
     If grp < 1 Then Err.Raise vbObjectError + 30, , "MIDAS_TEMEL_BUILD needs the group number as its last argument."
     PrepareModel grp
     If Not SIGN_MEASURED Then
@@ -1350,6 +1362,38 @@ Private Function YayTag() As String
     YayTag = Choose(IIf(yayGate >= 1 And yayGate <= 3, yayGate, 1), "", " PY2", " PY3")
 End Function
 
+' a p-y set (secant ST or EQ) is in this model, so Pm acts (gate 2 / 3; not gate 2 in the Statik model)
+Private Function PmUsed() As Boolean
+    If yayGate > 1 Then PmUsed = NeedKind(1) Or NeedKind(2)
+End Function
+
+Private Function PmName() As String
+    PmName = IIf(pmMd = 2, "Ortalama", "Satir (gercek)")
+End Function
+
+' PJCF comment: Satir adds nothing (payloads as 2026-11-30b), Ortalama adds ' PM-ORT' when a p-y set is in the model
+Private Function PmTag() As String
+    If pmMd = 2 And PmUsed() Then PmTag = " PM-ORT"
+End Function
+
+Private Function PmText() As String
+    Dim s As String, k As Long
+    If pmMd = 2 Then
+        If PmUsed() Then
+            s = "Pm " & PmName() & ": X " & JN(pmAvgX) & ", Y " & JN(pmAvgY) & " on every pile (PY block A, Ort.)"
+        Else
+            s = "Pm " & PmName() & " (not used: no p-y set in this model)"
+        End If
+    Else
+        s = "Pm " & PmName() & ": Pm X"
+        For k = 1 To 4: s = s & " " & JN(pmX(k)): Next k
+        s = s & ", Pm Y"
+        For k = 1 To 4: s = s & " " & JN(pmY(k)): Next k
+        s = s & " (rows 1, 2, 3, 4+ from the front = largest X / Y)"
+    End If
+    PmText = s
+End Function
+
 ' kh layers read only for the comparison in the summary: a missing or broken table is no stop here
 Private Function TryLayers(wb As Workbook) As Boolean
     Dim w As String
@@ -1384,13 +1428,24 @@ Private Sub ReadPY(wb As Workbook)
         End If
     Next c
     If pyCol = 0 Then Err.Raise vbObjectError + 71, , "The sheet " & pyShName & " has no band for group " & grpNo & " (no " & grpNo & " in row " & hdr.Row & ")."
-    ' block A: row factors, row 1 = front
-    For k = 1 To 4
-        pmX(k) = PyPos(ws.Cells(PY_A0 + 5, pyCol + k), "PY group " & grpNo & " Pm X row " & k)
-        pmY(k) = PyPos(ws.Cells(PY_A0 + 7, pyCol + k), "PY group " & grpNo & " Pm Y row " & k)
-        If pmX(k) > 1 + EPS Then Warn "PY group " & grpNo & ": Pm X row " & k & " = " & JN(pmX(k)) & " is above 1."
-        If pmY(k) > 1 + EPS Then Warn "PY group " & grpNo & ": Pm Y row " & k & " = " & JN(pmY(k)) & " is above 1."
-    Next k
+    ' block A: Pm Satir = row factors, row 1 = front; Pm Ortalama (owner 2026-12-01, G11) = the typed 'Ort.' cells,
+    ' read only when a p-y set is in the model (the row cells are not read then)
+    Erase pmX: Erase pmY: pmAvgX = 0: pmAvgY = 0
+    If pmMd = 2 Then
+        If PmUsed() Then
+            pmAvgX = PyPos(ws.Cells(PY_A0 + 5, pyCol + PY_PMAVG), "PY group " & grpNo & " Pm ortalama X (Pm = Ortalama)")
+            pmAvgY = PyPos(ws.Cells(PY_A0 + 7, pyCol + PY_PMAVG), "PY group " & grpNo & " Pm ortalama Y (Pm = Ortalama)")
+            If pmAvgX > 1 + EPS Then Warn "PY group " & grpNo & ": Pm ortalama X = " & JN(pmAvgX) & " (" & pyShName & "!" & ws.Cells(PY_A0 + 5, pyCol + PY_PMAVG).Address(False, False) & ") is above 1."
+            If pmAvgY > 1 + EPS Then Warn "PY group " & grpNo & ": Pm ortalama Y = " & JN(pmAvgY) & " (" & pyShName & "!" & ws.Cells(PY_A0 + 7, pyCol + PY_PMAVG).Address(False, False) & ") is above 1."
+        End If
+    Else
+        For k = 1 To 4
+            pmX(k) = PyPos(ws.Cells(PY_A0 + 5, pyCol + k), "PY group " & grpNo & " Pm X row " & k)
+            pmY(k) = PyPos(ws.Cells(PY_A0 + 7, pyCol + k), "PY group " & grpNo & " Pm Y row " & k)
+            If pmX(k) > 1 + EPS Then Warn "PY group " & grpNo & ": Pm X row " & k & " = " & JN(pmX(k)) & " is above 1."
+            If pmY(k) > 1 + EPS Then Warn "PY group " & grpNo & ": Pm Y row " & k & " = " & JN(pmY(k)) & " is above 1."
+        Next k
+    End If
     ' block B: p-y curves, used when the depth or a point is filled; depths increasing
     ReDim pyNo(1 To PY_NC): ReDim pyD(1 To PY_NC): ReDim pyQ(1 To PY_NC, 1 To 2): ReDim pyKs(1 To PY_NC, 1 To 2)
     pyN = 0: lastD = -1
@@ -1571,7 +1626,11 @@ Private Function SpringItems(ByVal ix As Long, ByVal id As Long, ByVal d As Doub
             sx = kh: sy = kh: sz = khz
         Else
             kL = PyK(d, setKind(t)) * segL
-            sx = kL * pmX(rx): sy = kL * pmY(ry)
+            If pmMd = 2 Then
+                sx = kL * pmAvgX: sy = kL * pmAvgY
+            Else
+                sx = kL * pmX(rx): sy = kL * pmY(ry)
+            End If
             If s = nSeg Then sz = qzK(setKind(t)) Else sz = TzK(d, setKind(t)) * segL
             sprSum(setKind(t), 1) = sprSum(setKind(t), 1) + sx: sprSum(setKind(t), 2) = sprSum(setKind(t), 2) + sy: sprSum(setKind(t), 3) = sprSum(setKind(t), 3) + sz
         End If
@@ -1612,11 +1671,7 @@ Private Function SpringSummary(ByVal full As Boolean) As String
     Next t
     s = s & vbCrLf
     If yayGate > 1 Then
-        s = s & "  PY sheet '" & pyShName & "' band at column " & pyCol & ": " & pyN & " p-y curve(s) at " & JN(pyD(1)) & "-" & JN(pyD(pyN)) & " m, " & tzN & " t-z layer(s)" & IIf(tzN > 0, " to " & JN(tzBot(IIf(tzN > 0, tzN, 1))) & " m", "") & ", Q-z; Pm X"
-        For k = 1 To 4: s = s & " " & JN(pmX(k)): Next k
-        s = s & ", Pm Y"
-        For k = 1 To 4: s = s & " " & JN(pmY(k)): Next k
-        s = s & " (rows 1, 2, 3, 4+ from the front = largest X / Y)" & vbCrLf
+        s = s & "  PY sheet '" & pyShName & "' band at column " & pyCol & ": " & pyN & " p-y curve(s) at " & JN(pyD(1)) & "-" & JN(pyD(pyN)) & " m, " & tzN & " t-z layer(s)" & IIf(tzN > 0, " to " & JN(tzBot(IIf(tzN > 0, tzN, 1))) & " m", "") & ", Q-z; " & PmText() & vbCrLf
         If khOk And sprSum(0, 1) > 0 And Not NeedKind(0) Then s = s & "  kh springs of T_ZEMIN_TABAKA for comparison: sum SDx " & JN(Round(sprSum(0, 1), 0)) & ", SDz " & JN(Round(sprSum(0, 3), 0)) & " kN/m" & vbCrLf
         If khOk And sprSum(0, 1) > 0 Then
             For k = 1 To 2
@@ -1695,7 +1750,7 @@ Private Sub BuildPayloads()
     Add "db/UNIT", "{""Assign"":{""1"":{""FORCE"":""KN"",""DIST"":""M"",""HEAT"":""J"",""TEMPER"":""C""}}}"
     Add "db/STYP", "{""Assign"":{""1"":{""STYP"":0,""MASS"":1,""GRAV"":" & JN(GRAV_STYP) & ",""TEMP"":0,""bALIGNBEAM"":false,""bALIGNSLAB"":false,""bMASSOFFSET"":false,""bSELFWEIGHT"":true,""SMASS"":1}}}"
     Add "db/PJCF", "{""Assign"":{""1"":{""PROJECT"":" & QS(Pj(projName)) & ",""USER"":" & QS(Pj(Application.UserName)) & ",""CLIENT"":" & QS(Pj(clientName)) & _
-        ",""TITLE"":" & QS(Pj(bridgeName & " " & grpName)) & ",""COMMENT"":" & QS(Pj(SCRIPT_ID & " " & SCRIPT_VERSION & " FOUNDATION" & IIf(mdlKind = 2, " STATIK", IIf(mdlKind = 3, " DEPREM", "")) & Choose(ldSetup, "", " SHARED", " CRITICAL " & critPier) & YayTag() & "; " & grpName & " " & TYPE_PILED)) & "}}}"
+        ",""TITLE"":" & QS(Pj(bridgeName & " " & grpName)) & ",""COMMENT"":" & QS(Pj(SCRIPT_ID & " " & SCRIPT_VERSION & " FOUNDATION" & IIf(mdlKind = 2, " STATIK", IIf(mdlKind = 3, " DEPREM", "")) & Choose(ldSetup, "", " SHARED", " CRITICAL " & critPier) & YayTag() & PmTag() & "; " & grpName & " " & TYPE_PILED)) & "}}}"
     Add "db/MATL", "{""Assign"":{" & MatJ(2, clsConc, denConc) & "," & MatJ(3, clsConc & " (W=0)", 0) & "}}"
     Add "db/SECT", "{""Assign"":{""1"":{""SECTTYPE"":""DBUSER"",""SECT_NAME"":""KAZIK"",""SECT_BEFORE"":{""OFFSET_PT"":""CC"",""OFFSET_CENTER"":0,""USER_OFFSET_REF"":0,""HORZ_OFFSET_OPT"":0,""USERDEF_OFFSET_YI"":0," & _
         """VERT_OFFSET_OPT"":0,""USERDEF_OFFSET_ZI"":0,""USE_SHEAR_DEFORM"":true,""USE_WARPING_EFFECT"":false,""SHAPE"":""SR"",""DATATYPE"":2,""SECT_I"":{""vSIZE"":[" & JN(pDia) & ",0,0,0,0,0,0,0,0,0]}}}}}"
@@ -2517,7 +2572,7 @@ Private Function OpenItems() As String
     End If
     OpenItems = "Owner rules (plan D1-D9, 2026-11-27 / 2026-11-30): " & su & _
         IIf(yayGate > 1, "pile springs (owner 2026-11-30, py-springs-plan) " & YayName() & ": static p-y curves of the PY sheet, secant at the typed y / z, nearest curve, " & _
-        "Pm per pile row from the front (largest X / Y), t-z on the shaft, Q-z alone at the tip; the EQ set is the secant at y_EQ, not the TKDY 7.3.3 initial stiffness (owner P5); ", "") & _
+        IIf(pmMd = 2, "one typed Pm ortalama per direction on every pile (Pm = Ortalama, owner 2026-12-01, G11), ", "Pm per pile row from the front (largest X / Y), ") & "t-z on the shaft, Q-z alone at the tip; the EQ set is the secant at y_EQ, not the TKDY 7.3.3 initial stiffness (owner P5); ", "") & _
         "no seismic inertia of footing and fill (Q1 a, hook SeisInertia); no water; footing not reduced, piles Iyy / Izz x T_RIJITLIK_KAZIK in the cracked set; " & _
         "column base forces act at the footing top. Measured 2026-11-30: sign map (L0), case names (L1), pier link with 142 slaves (group 1, no chained links). Open: the GSD name length." & vbCrLf
 End Function

@@ -32,7 +32,8 @@ Option Explicit
 '    4. summary; Yes = clean pass on the model open in Civil NX, MCT import of the
 '       composite deck section (no JSON form; IMPORTMXT replaces the model, so it runs
 '       first), all tables, read-back, doc/SAVE
-'  Dry run (no dialogs, no HTTP): MIDAS_KOPRU_PAYLOAD outDir [, seismicModel]
+'  Dry run (no dialogs, no HTTP): MIDAS_KOPRU_PAYLOAD outDir [, seismicModel [, rtiModel [, rtiNonlinear [, eqLvl
+'    [, temel [, yayTip [, tMesh [, pmMode]]]]]]]]; MIDAS_KOPRU_BUILD takes the same last four (foundation gate, see below)
 '  Levels: deck node Z 0 (section offset CT), bearing top -(H + tc), bearing bottom = bearing seat
 '  (cap top for a rectangle or when the bearings sit on the web of the inverted T, flange top when they
 '  sit on its ledges); cap nodes at the cap centroid (offset CC), pier top = cap bottom, pier base =
@@ -48,14 +49,18 @@ Option Explicit
 '  Empty table = straight. Level deck.
 '  Numbers stay below 10500 so the rail layer (RTI) can be added later.
 '  MAPI key: read by MIDAS_CORE (name G_MAPI_KEY, then INPUT!T3, then MIDAS_MAPI_KEY, then asked; memory only).
+'  Foundation gate (owner 2026-12-01, docs/global-input/bridge-py-gate-plan.md 13.2 / 14): window field Temel = Sabit
+'  (default: fixed pier bases, payloads as 2026-11-19b) / Kazik grubu (Statik and Sismik models; RTI is always Sabit):
+'  every KAZIKLI pier stands on footing plates, piles and LINEAR pile springs from the sheet TEMEL_YAY; see the
+'  FOUNDATION GATE section. Its nodes and elements follow the bridge, so the bridge numbers stay those of Sabit.
 ' ============================================================================
 
 Private Const SCRIPT_ID As String = "midas-bridge-build"
-Private Const SCRIPT_VERSION As String = "2026-11-19b"
-Private Const SCRIPT_CHANGELOG As String = "Node local axes (db/SKEW): cap and pier nodes in the cap frame (skew included), bearing nodes and RTI ground supports along their span chord; Confirm box: Yes builds, No stops (the payload-only choice is gone); Seismic model: earthquake level DD1 / DD2 / DD2a / DD3 picked in the window (DD1: torsion x 0.2 on caps and piers, deck shear areas x 0.5); Seismic model: LL_KUTLE on one track at most (80 kN/m, also on two-track decks); Piers with several columns (INPUT L:M = G_AYAK_KOLON: number, spacing along the cap; tied to a cap node within 10 cm); Seismic model: P-Delta (DC, DW_1, DW_2, LL_KUTLE at the TKDY factors, 5 iterations), removed by the clean pass; Its macro-window row is declared in this module ('@TOOL line), so a changed or new tool needs no PANEL release"
+Private Const SCRIPT_VERSION As String = "2026-12-01a"
+Private Const SCRIPT_CHANGELOG As String = "Foundation gate (owner 2026-12-01): window fields Temel (Sabit / Kazik grubu), Yay tipi (p-y initial / secant / linear kh), Temel ag boyu and Pm (Satir per row / Ortalama = typed group average on all piles); Kazik grubu puts every KAZIKLI pier of the Statik or Sismik model on footing plates, piles and LINEAR pile springs from the sheet TEMEL_YAY (pulled from 8'8), the fill as a new EV case in the combinations and the seismic P-Delta; Sabit and RTI unchanged; Node local axes (db/SKEW): cap and pier nodes in the cap frame (skew included), bearing nodes and RTI ground supports along their span chord; Confirm box: Yes builds, No stops; Seismic model: earthquake level DD1 / DD2 / DD2a / DD3 picked in the window (DD1: torsion x 0.2 on caps and piers, deck shear areas x 0.5); Seismic model: LL_KUTLE on one track at most (80 kN/m, also on two-track decks); Piers with several columns (G_AYAK_KOLON: number, spacing along the cap; tied to a cap node within 10 cm)"
 Private Const SCRIPT_NEEDS As String = "midas-core"   ' UPDATE adds this module when the workbook lacks it
 ' macro-window row(s) of this module (PANEL reads them): order|group|title|macro|sheet|text|fields[|modules]
-'@TOOL 60|MIDAS modelleri|K\u00F6pr\u00FC genel modeli|MIDAS_KOPRU_OLUSTUR||Civil NX'te a\u00E7\u0131k modele t\u00FCm k\u00F6pr\u00FC modelini kurar. A\u00E7\u0131k model silinir.|model~Model~c~Statik/Sismik/RTI;mesh~Eleman boyu (m)~n~1.5;link~Mesnet link boyu (m)~n~0.35;kfix~Sabit yatay rijitlik kh (kN/m)~n~100000;ll~Hareketli y\u00FCk (RTI)~c~Do\u011Frusal (MV)/Do\u011Frusal olmayan;dd~Deprem d\u00FCzeyi (Sismik)~c~DD2a/DD1/DD2/DD3
+'@TOOL 60|MIDAS modelleri|K\u00F6pr\u00FC genel modeli|MIDAS_KOPRU_OLUSTUR||Civil NX'te a\u00E7\u0131k modele t\u00FCm k\u00F6pr\u00FC modelini kurar. A\u00E7\u0131k model silinir.|model~Model~c~Statik/Sismik/RTI;mesh~Eleman boyu (m)~n~1.5;link~Mesnet link boyu (m)~n~0.35;kfix~Sabit yatay rijitlik kh (kN/m)~n~100000;ll~Hareketli y\u00FCk (RTI)~c~Do\u011Frusal (MV)/Do\u011Frusal olmayan;dd~Deprem d\u00FCzeyi (Sismik)~c~DD2a/DD1/DD2/DD3;temel~Temel (Statik/Sismik)~c~Sabit/Kaz\u0131k grubu;yay~Yay tipi (Kaz\u0131k)~c~p-y ba\u015Flang\u0131\u00E7/Sekant/Lineer kh;tmesh~Temel a\u011F boyu (m)~n~1;pm~Pm (Kaz\u0131k)~c~Sat\u0131r (ger\u00E7ek)/Ortalama
 
 Private Const MSG_TITLE As String = "MIDAS_KOPRU"
 Private Const DEF_MESH As Double = 1.5          ' deck element length (m)
@@ -108,6 +113,33 @@ Private Const MASS_CASE As String = "LL_KUTLE"  ' uniform train load x Tablo 14 
 Private Const MASS_TRACKS As Long = 1           ' LL_KUTLE carries at most this many tracks (owner 2026-11-16)
 Private Const BMLD_CHUNK As Long = 60
 Private Const Q_BAL As Long = 1, Q_KERB As Long = 2, Q_RAIL As Long = 3, Q_PANEL As Long = 4, Q_PROT As Long = 5, Q_TRK As Long = 6, Q_ENL As Long = 7
+' foundation gate (2026-12-01a): constants of the copied MIDAS_TEMEL 2026-11-30b rules keep their values
+Private Const SEC_PILE0 As Long = 100           ' pile section k = SEC_PILE0 + k (one per pile diameter and EQ factor)
+Private Const MAT_PILE As Long = 4              ' weightless pile material (DEN 0), pier concrete E
+Private Const FD_EPS As Double = 0.000001       ' MIDAS_TEMEL EPS
+Private Const FD_LTOL As Double = 0.0005        ' MIDAS_TEMEL LTOL: node on an outline
+Private Const FD_CHUNK As Long = 1200           ' records per PUT of the large gate-on tables (MIDAS_TEMEL 4 x CHUNK)
+Private Const FD_PRES_BYTES As Long = 400000    ' PRES request size (MIDAS_TEMEL PRES_BYTES)
+Private Const FD_BG As String = "BG_TEMEL"      ' boundary group of the footing links and the pile springs
+Private Const TY_SHEET As String = "TEMEL_YAY"  ' hidden pull sheet of the main workbook (contract 13.2)
+Private Const TYPE_PILED As String = "KAZIKLI"
+' TEMEL_YAY part 1 = the 8'8 PY sheet layout (tools/foundation_build/PY_SAYFA.bas; the MIDAS_TEMEL PY_ constants)
+Private Const PY_A0 As Long = 4
+Private Const PY_B0 As Long = 15
+Private Const PY_NC As Long = 40
+Private Const PY_CR As Long = 28
+Private Const PY_NPT As Long = 25
+Private Const PY_C0 As Long = 1137
+Private Const PY_NL As Long = 10
+Private Const PY_LR As Long = 15
+Private Const PY_NTZ As Long = 12
+Private Const PY_D0 As Long = 1289
+Private Const PY_NQZ As Long = 12
+Private Const PY_KTOL As Double = 0.000001      ' relative: the sheet's secant against the one computed here
+Private Const PY_BW As Long = 11                ' band width (columns)
+Private Const PY_ROWS As Long = 1310            ' rows of part 1
+' combination classes = columns of T_YUK_KATSAYI (TEMEL_YAY group table Z:AE)
+Private Const C_SER As Long = 1, C_STRMAX As Long = 2, C_STR4MAX As Long = 3, C_STRMIN As Long = 4, C_TKDY As Long = 5, C_HTKDY As Long = 6
 
 ' ---- inputs ----
 Private nG As Long, sG As Double, Hg As Double, Lc As Double, deckW As Double
@@ -160,6 +192,28 @@ Private spR() As Double, dkA() As Long, dkB() As Long, mnA() As Long, mnB() As L
 Private brgNode() As Long, brgSpan() As Long, nBrg As Long
 Private nFW As Long, fwA() As Long, fwB() As Long
 Private loadItems As Object, loadIds As Object, hasCF As Boolean, nCfSpans As Long, cfMax As Double, combNo As Long
+' foundation gate (2026-12-01a): window / scripted choice, set on every entry path; fndOn is decided in ReadFoundation
+Private fdReq As Long, fdYay As Long, fdMesh As Double, fdPm As Long, fndOn As Boolean, nFnd As Long, tyStamp As String, cleanExtra As String
+Private fdPile() As Boolean, fdLab() As String, fdTyp() As String, fdH() As Double, fdEn() As Double, fdBoy() As Double, fdD() As Double, fdGrp() As Long
+Private fdBase As Object, evFac(1 To 6) As Double
+' TEMEL_YAY foundation groups used by the KAZIKLI piers
+Private nTg As Long, tgNo() As Long, tgRow() As Long, tgName() As String, tgPiers() As String, tgNpx() As Long, tgNpy() As Long, tgSpx() As Double, tgSpy() As Double
+Private tgL() As Double, tgDz() As Double, tgKv() As Double, tgMesh() As Double, tgFp() As Double, tgHf() As Double, tgGf() As Double, tgEv() As Double, tgBand() As Long
+Private tgLayN() As Long, tgLayD() As Double, tgLayK() As Double, tgPyN() As Long, tgPyD() As Double, tgPyK() As Double
+Private tgTzN() As Long, tgTzBot() As Double, tgTzK() As Double, tgQzK() As Double, tgPmX() As Double, tgPmY() As Double
+Private tgPmAX() As Double, tgPmAY() As Double   ' Pm Ortalama X / Y of the group (PY band row 9 / 11, column +6; owner G11)
+Private tgPyW() As Boolean, tgTzW() As Boolean, tgSumKh() As Double, tgSumPy() As Double
+Private bandV As Variant, pyCol As Long, pyWs As Worksheet
+' the pier being founded (names of the copied MIDAS_TEMEL rules)
+Private secTyp As String, cEn As Double, cBoy As Double, cT As Double, hollow As Boolean, nCol As Long, sCol As Double, curG As Long
+Private fLx As Double, fLy As Double, tFt As Double, pDia As Double, zFt As Double, cPx As Double, cPy As Double
+Private nPx As Long, nPy As Long, sPx As Double, sPy As Double, lPile As Double, dzPile As Double, kvTip As Double, fPile As Double, hFill As Double, gFill As Double
+Private colYc() As Double, fxL() As Double, nFxL As Long, fyL() As Double, nFyL As Long, ftId() As Long, fnP As Long, fnSeg As Long, segL As Double
+' foundation model
+Private nCnt0 As Long, eCnt0 As Long, nPl As Long, nPresPl As Long, plN() As Long, plThk() As Long, plP() As Double
+Private nThk As Long, thkV() As Double, nPileSec As Long, pkD() As Double, pkF() As Double
+Private ftRigd As String, rgBuf() As String, nRg As Long, rgM As Object, rgS As Object
+Private nSpring As Long, spBuf() As String, sprId() As Long, sprX() As Double, sprY() As Double, sprZ() As Double
 
 Private payloads As Collection
 Private progStep As Long, progTotal As Long
@@ -169,19 +223,23 @@ Public Sub MIDAS_KOPRU_OLUSTUR()
     RunBuild "", False, False, False
 End Sub
 
-Public Sub MIDAS_KOPRU_PAYLOAD(ByVal outDir As String, Optional ByVal seismicModel As Boolean = False, Optional ByVal rtiModel As Boolean = False, Optional ByVal rtiNonlinear As Boolean = False, Optional ByVal eqLvl As String = "")
+Public Sub MIDAS_KOPRU_PAYLOAD(ByVal outDir As String, Optional ByVal seismicModel As Boolean = False, Optional ByVal rtiModel As Boolean = False, Optional ByVal rtiNonlinear As Boolean = False, Optional ByVal eqLvl As String = "", _
+        Optional ByVal temel As Long = 0, Optional ByVal yayTip As Long = 2, Optional ByVal tMesh As Double = 1, Optional ByVal pmMode As Long = 1)
     rtiNL = rtiNonlinear
     eqLevel = IIf(eqLvl = "", EQ_FUNC, eqLvl)
+    fdReq = temel: fdYay = yayTip: fdMesh = tMesh: fdPm = pmMode   ' pmMode 1 Satir (per row), 2 Ortalama (owner G11)
     RunBuild outDir, True, seismicModel, rtiModel
 End Sub
 
 ' scripted build, no dialogs (tests)
-Public Sub MIDAS_KOPRU_BUILD(ByVal reportFile As String, ByVal apiKey As String, Optional ByVal saveModel As Boolean = True, Optional ByVal seismicModel As Boolean = False, Optional ByVal rtiModel As Boolean = False, Optional ByVal rtiNonlinear As Boolean = False, Optional ByVal eqLvl As String = "")
+Public Sub MIDAS_KOPRU_BUILD(ByVal reportFile As String, ByVal apiKey As String, Optional ByVal saveModel As Boolean = True, Optional ByVal seismicModel As Boolean = False, Optional ByVal rtiModel As Boolean = False, Optional ByVal rtiNonlinear As Boolean = False, Optional ByVal eqLvl As String = "", _
+        Optional ByVal temel As Long = 0, Optional ByVal yayTip As Long = 2, Optional ByVal tMesh As Double = 1, Optional ByVal pmMode As Long = 1)
     Dim rep As String
     On Error GoTo Fail
     warnText = ""
     seisMode = seismicModel: rtiMode = rtiModel: rtiNL = rtiNonlinear
     eqLevel = IIf(eqLvl = "", EQ_FUNC, eqLvl)
+    fdReq = temel: fdYay = yayTip: fdMesh = tMesh: fdPm = pmMode   ' pmMode 1 Satir (per row), 2 Ortalama (owner G11)
     meshDx = DEF_MESH: linkLen = DEF_LINK_LEN: kFix = DEF_K_FIX
     PrepareModel
     McSetKey apiKey
@@ -220,6 +278,12 @@ Private Sub RunBuild(ByVal outDir As String, ByVal dry As Boolean, ByVal seismic
         v = UiIdx("dd", 1)
         If v < 1 Or v > UBound(Split(EQ_LEVELS, "/")) + 1 Then v = 1
         eqLevel = Split(EQ_LEVELS, "/")(v - 1)
+        ' foundation gate (owner 2026-12-01, G1 / G8 / G9): Temel 1 Sabit (default) / 2 Kazik grubu; Yay tipi 1-3; Temel ag boyu
+        fdReq = IIf(UiIdx("temel", 1) = 2, 1, 0)
+        fdYay = UiIdx("yay", 1)
+        fdMesh = UiNum("tmesh", 1)
+        ' Pm (owner 2026-12-01, G11): 1 Satir (gercek) = Pm per row from the front, 2 Ortalama = the group's typed average
+        fdPm = UiIdx("pm", 1)
     End If
     If Not dry Then
         If Not AskModelValues() Then Exit Sub
@@ -369,6 +433,7 @@ SpansDone:
         pSec(i) = SEC_PIER0 + q - 1
     Next i
     ReadPierColumns wb, tb
+    ReadFoundation wb, tb
     ReadLoadData wb
     For i = 1 To nDk
         If (tJoint(i) - tLc(i)) / 2 <= sark + 0.0005 Then warnText = warnText & "- " & tName(i) & ": joint spacing gives no deck-end slab." & vbCrLf
@@ -780,6 +845,7 @@ Private Sub BuildModel()
     Set pierAng = CreateObject("Scripting.Dictionary")
     Set nodeAng = CreateObject("Scripting.Dictionary")
     maxOff = 0
+    FndReset
     BuildPlan
     For i = 1 To nSp: zLs(i) = -(tHg(spType(i)) + tc) - linkLen: Next i
     ' cap level at a pier = the lower bearing bottom of its two spans
@@ -856,13 +922,16 @@ Private Sub BuildModel()
                 pierAng(CStr(eCnt)) = -phiA(i)
                 a = b
             Next k
-            Fix1 a
+            ' foundation gate: the base of a KAZIKLI pier's column goes onto its footing (BuildFoundations), else fixed
+            If FdPier(i) Then fdBase(CStr(i) & "|" & cc) = a Else Fix1 a
         Next cc
     Next i
     For Each q In capSlaves.Keys
         Rigid CLng(q), CStr(capSlaves(q))
     Next q
     If nCnt >= NUM_LIMIT Or eCnt >= NUM_LIMIT Then Err.Raise vbObjectError + 34, , "Node or element numbers reach " & NUM_LIMIT & " (reserved for the rail layer)."
+    ' foundation gate: numbered after the whole bridge (never in RTI, so the rail layer is not touched)
+    If fndOn Then BuildFoundations
     DeckProps
 End Sub
 
@@ -1244,9 +1313,10 @@ Private Sub BuildPayloads()
     Add "db/UNIT", "{""Assign"":{""1"":{""FORCE"":""KN"",""DIST"":""M"",""HEAT"":""J"",""TEMPER"":""C""}}}"
     Add "db/STYP", "{""Assign"":{""1"":{""STYP"":0,""MASS"":1,""GRAV"":" & JN(GRAV_STYP) & ",""TEMP"":0,""bALIGNBEAM"":false,""bALIGNSLAB"":false,""bMASSOFFSET"":false,""bSELFWEIGHT"":true,""SMASS"":1}}}"
     Add "db/PJCF", "{""Assign"":{""1"":{""PROJECT"":" & QS(Pj(projName)) & ",""USER"":" & QS(Pj(Application.UserName)) & ",""CLIENT"":" & QS(Pj(clientName)) & _
-        ",""TITLE"":" & QS(Pj(bridgeName)) & ",""COMMENT"":" & QS(Pj(nSp & " spans; " & SCRIPT_ID & " " & SCRIPT_VERSION & IIf(seisMode, " SEISMIC " & eqLevel, IIf(rtiMode, " RTI", "")))) & "}}}"
+        ",""TITLE"":" & QS(Pj(bridgeName)) & ",""COMMENT"":" & QS(Pj(nSp & " spans; " & SCRIPT_ID & " " & SCRIPT_VERSION & IIf(seisMode, " SEISMIC " & eqLevel, IIf(rtiMode, " RTI", "")) & FndTag())) & "}}}"
     Dim sMat As String
     If rtiMode Then sMat = "," & RailMat()
+    If fndOn Then sMat = sMat & "," & MatJson(MAT_PILE, clsO & " (W=0)", eO, 0)
     Add "db/MATL", "{""Assign"":{" & MatJson(1, clsG, eG, denG) & "," & MatJson(2, clsS, eS, denS) & "," & MatJson(3, clsO, eO, denS) & sMat & "}}"
     s = ""
     For i = 1 To nDk
@@ -1268,35 +1338,51 @@ Private Sub BuildPayloads()
         End If
         s = s & "," & DbSect(SEC_PIER0 + i - 1, "KOLON_" & i, SectHead2("CC", 0, 0), psTyp(i), sz)
     Next i
+    If fndOn Then s = s & FndPileSect()
     If rtiMode Then s = s & "," & RailSect()
     Add "db/SECT", "{""Assign"":{" & s & "}}"
+    If fndOn Then Add "db/THIK", FndThik()
     Add "db/CO_S", SectColorJson()
     s = ""
-    For i = 1 To nCnt
-        s = s & IIf(i = 1, "", ",") & QS(CStr(i)) & ":{""X"":" & JN(nX(i)) & ",""Y"":" & JN(nY(i)) & ",""Z"":" & JN(nZ(i)) & "}"
-    Next i
-    Add "db/NODE", "{""Assign"":{" & s & "}}"
+    If fndOn Then
+        FndNodePayloads
+    Else
+        For i = 1 To nCnt
+            s = s & IIf(i = 1, "", ",") & QS(CStr(i)) & ":{""X"":" & JN(nX(i)) & ",""Y"":" & JN(nY(i)) & ",""Z"":" & JN(nZ(i)) & "}"
+        Next i
+        Add "db/NODE", "{""Assign"":{" & s & "}}"
+    End If
     s = ""
-    For i = 1 To eCnt
-        s = s & IIf(i = 1, "", ",") & QS(CStr(i)) & ":{""TYPE"":""BEAM"",""MATL"":" & eMat(i) & ",""SECT"":" & eSec(i) & _
-            ",""NODE"":[" & eN1(i) & "," & eN2(i) & ",0,0,0,0,0,0],""ANGLE"":" & JN(IIf(pierAng.Exists(CStr(i)), pierAng(CStr(i)), 0)) & ",""STYPE"":0}"
-    Next i
-    Add "db/ELEM", "{""Assign"":{" & s & "}}"
+    If fndOn Then
+        FndElemPayloads
+    Else
+        For i = 1 To eCnt
+            s = s & IIf(i = 1, "", ",") & QS(CStr(i)) & ":{""TYPE"":""BEAM"",""MATL"":" & eMat(i) & ",""SECT"":" & eSec(i) & _
+                ",""NODE"":[" & eN1(i) & "," & eN2(i) & ",0,0,0,0,0,0],""ANGLE"":" & JN(IIf(pierAng.Exists(CStr(i)), pierAng(CStr(i)), 0)) & ",""STYPE"":0}"
+        Next i
+        Add "db/ELEM", "{""Assign"":{" & s & "}}"
+    End If
     Dim sAll As String
     If rtiMode Then
         AddRailGeometry
         sAll = "," & GrupAll()
     End If
+    If fndOn Then sAll = sAll & FndGrup()
     Add "db/GRUP", "{""Assign"":{""1"":{""NAME"":""SG_TABLIYE"",""P_TYPE"":0,""E_LIST"":[" & grpDeck & "]}," & _
         """2"":{""NAME"":""SG_BASLIK"",""P_TYPE"":0,""E_LIST"":[" & grpCap & "]},""3"":{""NAME"":""SG_KOLON"",""P_TYPE"":0,""E_LIST"":[" & grpPier & "]}" & sAll & "}}"
     If rtiMode Then
         Add "db/BNGR", "{""Assign"":{" & BngrRti() & "}}"
     Else
-        Add "db/BNGR", "{""Assign"":{""1"":{""NAME"":""BG_MESNET"",""AUTOTYPE"":0}}}"
+        Add "db/BNGR", "{""Assign"":{""1"":{""NAME"":""BG_MESNET"",""AUTOTYPE"":0}" & IIf(fndOn, ",""2"":{""NAME"":""" & FD_BG & """,""AUTOTYPE"":0}", "") & "}}"
     End If
-    If nodeAng.Count > 0 Then Add "db/SKEW", "{""Assign"":{" & SkewJson() & "}}"
+    If fndOn Then
+        FndSkewPayloads
+    ElseIf nodeAng.Count > 0 Then
+        Add "db/SKEW", "{""Assign"":{" & SkewJson() & "}}"
+    End If
     Add "db/CONS", "{""Assign"":{" & consJson & "}}"
-    Add "db/RIGD", "{""Assign"":{" & RigdAll() & "}}"
+    Add "db/RIGD", "{""Assign"":{" & RigdAll() & ftRigd & "}}"
+    If fndOn Then FndSprPayloads
     If rtiMode Then AddRailLinks
     Add "db/ELNK", "{""Assign"":{" & elnkJson & "}}"
     AddLoadPayloads
@@ -1316,6 +1402,7 @@ End Sub
 Private Function SendAll(Optional ByVal saveModel As Boolean = True) As String
     Dim rep As String, i As Long, p As Variant, resp As String, t0 As Single, cleanRep As String, mctPath As String, a As Double
     t0 = Timer
+    cleanExtra = ""
     If Not GetKey() Then SendAll = "FAIL: no MAPI key.": Exit Function
     McCloseHttp
     If Not Api("GET", "db/NODE", "", resp) Then SendAll = "FAIL: Civil NX does not answer (db/NODE): " & Left$(resp, 300): Exit Function
@@ -1327,6 +1414,7 @@ Private Function SendAll(Optional ByVal saveModel As Boolean = True) As String
         ProgReset 1 + payloads.Count + 4
         cleanRep = "Clean pass skipped: the open model is empty."
     Else
+        cleanExtra = CleanProbe()
         ProgReset 2 * (UBound(CleanTables()) + 1) + 1 + payloads.Count + 4
         cleanRep = CleanModel()
     End If
@@ -1353,7 +1441,7 @@ Private Function SendAll(Optional ByVal saveModel As Boolean = True) As String
     Prog "read-back nodes"
     If Api("GET", "db/NODE", "", resp) Then rep = rep & "  nodes " & CountOf(resp, """X"":") & " / " & nCnt + xNo & IIf(CountOf(resp, """X"":") = nCnt + xNo, "", "  FAIL") & vbCrLf
     Prog "read-back elements"
-    If Api("GET", "db/ELEM", "", resp) Then rep = rep & "  elements " & CountOf(resp, """TYPE"":") & " / " & eCnt + reCnt & IIf(CountOf(resp, """TYPE"":") = eCnt + reCnt, "", "  FAIL") & vbCrLf
+    If Api("GET", "db/ELEM", "", resp) Then rep = rep & "  elements " & CountOf(resp, """TYPE"":") & " / " & eCnt + reCnt + nPl & IIf(CountOf(resp, """TYPE"":") = eCnt + reCnt + nPl, "", "  FAIL") & vbCrLf
     Prog "read-back sections"
     If Api("GET", "db/STLD", "", resp) Then rep = rep & "  load cases " & CountOf(resp, """NAME"":") & " / " & CaseList().Count & IIf(CountOf(resp, """NAME"":") = CaseList().Count, "", "  FAIL") & vbCrLf
     If Api("GET", "db/LCOM-GEN", "", resp) Then rep = rep & "  combinations " & CountOf(resp, """iTYPE"":") & " / " & combNo & IIf(CountOf(resp, """iTYPE"":") = combNo, "", "  FAIL") & vbCrLf
@@ -1363,6 +1451,7 @@ Private Function SendAll(Optional ByVal saveModel As Boolean = True) As String
         rep = rep & "  deck section area read " & Format(a, "0.0000") & " m2 (girders " & Format(nG * polyArea, "0.0000") & ", transformed " & Format(deckArea, "0.0000") & ")" & IIf(a > 0, "", "  FAIL: no stiffness in the composite section") & vbCrLf
     End If
     If seisMode Then rep = rep & SecfCheck()
+    If fndOn Then rep = rep & FndReadBack()
     Prog "save"
     If InStr(rep, "FAIL") > 0 Then
         rep = rep & "NOT SAVED: the read-back failed." & vbCrLf
@@ -1414,7 +1503,7 @@ End Function
 ' Summary part for the P-Delta control (seismic model only; IIf evaluates both branches).
 Private Function PdelText() As String
     If Not seisMode Then Exit Function
-    PdelText = ", P-Delta (DC, DW x " & JN(facRows("TKDY")(0)) & ", " & MASS_CASE & " x " & JN(facRows("TKDY")(1)) & ", " & PDEL_ITER & " iterations)"
+    PdelText = ", P-Delta (DC, DW x " & JN(facRows("TKDY")(0)) & ", " & MASS_CASE & " x " & JN(facRows("TKDY")(1)) & IIf(EvOn(), ", EV x " & JN(evFac(C_TKDY)), "") & ", " & PDEL_ITER & " iterations)"
 End Function
 
 Private Function Summary() As String
@@ -1434,6 +1523,7 @@ Private Function Summary() As String
         IIf(seisMode, "EQ " & eqLevel & IIf(eqLevel = "DD1", " (torsion x " & JN(EQ_TORS_DD1) & " caps / piers, deck Asy Asz x " & JN(EQ_SHEAR_DD1) & ")", "") & ", Ritz " & RITZ_X & "/" & RITZ_Y & "/" & RITZ_Z & PdelText(), IIf(hasCF, "Centrifugal: " & nCfSpans & " spans on a curve, up to " & Format(cfMax, "0.0") & " kN/m", "Centrifugal: none") & "; static model: no eigenvalue, spectra or seismic stiffness")
     If warnText <> "" Then s = "WARNINGS:" & vbCrLf & warnText & vbCrLf & s
     If rtiMode Then s = s & vbCrLf & "RTI: " & nTrk & " rail line(s), " & rN(1) & " rail nodes per line, " & nWin & " train windows + " & IIf(rtiNL, nLL & " nonlinear live load stages + ", "") & "TU+, TU-, END; " & bgUsed.Count & " spring groups, " & lgUsed.Count & " load groups; embankment " & RTI_EMB & " m"
+    s = s & FndSummary()
     Summary = s
 End Function
 
@@ -1706,6 +1796,7 @@ Private Function CaseList() As Collection
         c.Add "DW_1|DC|Ballast, kerb, railing, panel, cross beams"
         c.Add "DW_2|DW|Protection concrete, rails"
         c.Add MASS_CASE & "|L|Uniform train load: seismic mass and TKDY combinations"
+        If EvOn() Then c.Add "EV|EV|Fill on the pile footings (Temel Kazik grubu)"
         Set CaseList = c
         Exit Function
     End If
@@ -1720,6 +1811,7 @@ Private Function CaseList() As Collection
     For i = 1 To nSp
         c.Add "IVME " & AxisName(i) & "|BRK|Train Acceleration - " & AxisName(i)
     Next i
+    If EvOn() Then c.Add "EV|EV|Fill on the pile footings (Temel Kazik grubu)"
     Set CaseList = c
 End Function
 
@@ -1772,6 +1864,7 @@ Private Sub AddLoadPayloads()
         s = s & IIf(s = "", "", ",") & QS(CStr(brgNode(i))) & ":{""ITEMS"":[{""ID"":1,""LCNAME"":""DW_1"",""GROUP_NAME"":"""",""FZ"":" & JN(-tQ(d, Q_ENL) * tNG(d)) & "}]}"
     Next i
     Add "db/CNLD", "{""Assign"":{" & s & "}}"
+    If EvOn() Then FndPresPayloads
     If seisMode Then
         AddSeismicPayloads
         Exit Sub
@@ -1826,13 +1919,19 @@ Private Sub AddSeismicPayloads()
     For i = 1 To nPS
         s = s & "," & SecfSeis(SEC_PIER0 + i - 1, EQ_STIFF, 1, torSub)
     Next i
+    ' foundation gate (owner G2): piles Iyy = Izz x T_RIJITLIK_KAZIK at every earthquake level, footing plates uncracked
+    If fndOn Then
+        For i = 1 To nPileSec
+            s = s & "," & SecfSeis(SEC_PILE0 + i, pkF(i), 1)
+        Next i
+    End If
     Add "db/SECF", "{""Assign"":{" & s & "}}"
     Add "db/LTOM", "{""Assign"":{""1"":{""DIR"":""XYZ"",""bNODAL"":true,""bBEAM"":true,""bFLOOR"":true,""bPRES"":true,""GRAV"":" & JN(GRAV_STYP) & _
         ",""vLC"":[{""LCNAME"":""DW_1"",""FACTOR"":1},{""LCNAME"":""DW_2"",""FACTOR"":1},{""LCNAME"":" & QS(MASS_CASE) & ",""FACTOR"":" & JN(facRows("TKDY")(1)) & "}]}}}"
     ' P-Delta: geometric stiffness from the gravity part of the TKDY combinations (owner 2026-11-13)
     Add "db/PDEL", "{""Assign"":{""1"":{""ITER"":" & PDEL_ITER & ",""TOL"":" & JN(PDEL_TOL) & ",""PDEL_CASES"":[" & _
         "{""LCNAME"":""DC"",""FACTOR"":" & JN(facRows("TKDY")(0)) & "},{""LCNAME"":""DW_1"",""FACTOR"":" & JN(facRows("TKDY")(0)) & "}," & _
-        "{""LCNAME"":""DW_2"",""FACTOR"":" & JN(facRows("TKDY")(0)) & "},{""LCNAME"":" & QS(MASS_CASE) & ",""FACTOR"":" & JN(facRows("TKDY")(1)) & "}]}}}"
+        "{""LCNAME"":""DW_2"",""FACTOR"":" & JN(facRows("TKDY")(0)) & "},{""LCNAME"":" & QS(MASS_CASE) & ",""FACTOR"":" & JN(facRows("TKDY")(1)) & "}" & EvPdel() & "]}}}"
     Add "db/EIGV", "{""Assign"":{""1"":{""TYPE"":""RITZ"",""bINCNL"":false,""iGNUM"":0,""vRITZ"":[{""KIND"":""GROUND"",""GROUND"":""ACCX"",""iNOG"":" & RITZ_X & "},{""KIND"":""GROUND"",""GROUND"":""ACCY"",""iNOG"":" & RITZ_Y & "},{""KIND"":""GROUND"",""GROUND"":""ACCZ"",""iNOG"":" & RITZ_Z & "}]}}}"
     s = ""
     For i = 1 To specNames.Count
@@ -1930,12 +2029,12 @@ Private Sub AddSeisCombs()
                "X-3|EQ-X-(-)|EQ-Y-(+)", "Y-3|EQ-Y-(+)|EQ-X-(-)", "X-4|EQ-X-(-)|EQ-Y-(-)", "Y-4|EQ-Y-(-)|EQ-X-(-)")
     For k = 0 To 7
         q = Split(pr(k), "|")
-        t = t & IIf(k = 0, "", ",") & Comb("TKDY-EQ-" & q(0), 0, EqItems(f(0), f(1), CStr(q(1)), CStr(q(2))))
+        t = t & IIf(k = 0, "", ",") & Comb("TKDY-EQ-" & q(0), 0, EqItems(f(0), f(1), CStr(q(1)), CStr(q(2))) & EvIt(C_TKDY))
         envD = envD & It("CB", "TKDY-EQ-" & q(0), 1)
     Next k
     For k = 0 To 7
         q = Split(pr(k), "|")
-        t = t & "," & Comb("H-TKDY-EQ-" & q(0), 0, EqItems(dcMin, -1, CStr(q(1)), CStr(q(2))))
+        t = t & "," & Comb("H-TKDY-EQ-" & q(0), 0, EqItems(dcMin, -1, CStr(q(1)), CStr(q(2))) & EvIt(C_HTKDY))
         envD = envD & It("CB", "H-TKDY-EQ-" & q(0), 1)
     Next k
     Add "db/LCOM-GEN", "{""Assign"":{" & t & "}}"
@@ -1961,14 +2060,14 @@ Private Sub AddCombs()
     Add "db/LCOM-GEN", "{""Assign"":{" & Comb("IVME/FREN", 0, It("CB", "FREN", 1) & It("CB", "IVME", 1)) & "}}"
     t = ""
     For k = 1 To 4
-        t = t & IIf(t = "", "", ",") & Comb("Servis " & k, 0, TableItems("Servis-" & k, 0, k))
+        t = t & IIf(t = "", "", ",") & Comb("Servis " & k, 0, TableItems("Servis-" & k, 0, k) & EvIt(C_SER))
         envS = envS & It("CB", "Servis " & k, 1)
     Next k
     mins = Array("STR-1-Min.", "STR-2-Min.", "STR-3-Min", "STR-4-Min.", "STR-5-Min")
     maxs = Array("STR-1-Maks.", "STR-2-Maks.", "STR-3-Maks.", "STR-4-Maks.", "STR-5-Maks")
     For k = 1 To 5
-        t = t & "," & Comb(CStr(mins(k - 1)), 0, TableItems("STR-" & k, 2, k))
-        t = t & "," & Comb(CStr(maxs(k - 1)), 0, TableItems("STR-" & k, 1, k))
+        t = t & "," & Comb(CStr(mins(k - 1)), 0, TableItems("STR-" & k, 2, k) & EvIt(C_STRMIN))
+        t = t & "," & Comb(CStr(maxs(k - 1)), 0, TableItems("STR-" & k, 1, k) & EvIt(IIf(k = 4, C_STR4MAX, C_STRMAX)))
         envR = envR & It("CB", CStr(mins(k - 1)), 1) & It("CB", CStr(maxs(k - 1)), 1)
     Next k
     Add "db/LCOM-GEN", "{""Assign"":{" & t & "}}"
@@ -2538,6 +2637,1159 @@ Private Function ActJson(cur As Object, prev As Object, ByVal keyA As String, By
 End Function
 
 ' ============================================================================
+'  FOUNDATION GATE (2026-12-01a; docs/global-input/bridge-py-gate-plan.md 13.2 = contract, 14 = owner answers G1-G10)
+'  Window fields Temel (1 Sabit = fixed bases as 2026-11-19b, 2 Kazik grubu), Yay tipi (1 p-y initial, 2 secant, 3 linear
+'  kh), Temel ag boyu (m), Pm (1 Satir, 2 Ortalama); scripted: the last arguments temel (0 / 1), yayTip (1-3), tMesh, pmMode
+'  (1 / 2). Statik and Sismik models only;
+'  RTI is always Sabit. Gate on: every KAZIKLI pier (G_AYAK_TABLOSU column 7) stands on its pile group:
+'    footing  thick plates (STYPE 3) of thickness column 8, En = column 9 along the cap, Boy = column 10 along the bridge,
+'             pier concrete (material 3), mid-plane h/2 below the column base (= footing top: the pier height ends there,
+'             owner 2026-11-09); mesh lines and link rule = MIDAS_TEMEL BuildGeometry / LinesFrom / PierLinkNodes;
+'    piles    grid of the foundation group (TEMEL_YAY group table), D = column 11, weightless material 4, SR section,
+'             Sismik: SECF Iyy = Izz x T_RIJITLIK_KAZIK (G2); node / element numbers after the whole bridge;
+'    links    column base (master) -> footing nodes under the column (wall ring of a hollow section); footing node above a
+'             pile (master) -> pile head, or the head joins the column's list when that node is under a column (R2);
+'    springs  LINEAR NSPR on every pile node in its node axes = the pier frame (db/SKEW phiA): SpringItems of MIDAS_TEMEL
+'             2026-11-30b node for node (Pm by row from the front = largest local x / y), Statik at y_ST / z_ST, Sismik at
+'             y_EQ / z_EQ (secant), initial slopes in both; boundary group BG_TEMEL; Pm Ortalama (owner G11, 2026-12-01):
+'             SDx = k x segL x Pm ort X, SDy = k x segL x Pm ort Y on every pile, no row (a response spectrum has no
+'             sign); the two values typed by the owner in the group's PY band, block A, column +6, rows 9 (X) / 11 (Y);
+'             linear kh never uses Pm;
+'    loads    footing self weight in DC (and in mass); EV = -(fill height x unit weight) on the plates outside the columns,
+'             in every Servis / STR / TKDY / H-TKDY combination at the T_YUK_KATSAYI EV factor of its class and in the
+'             Sismik P-Delta at the TKDY factor (G3, G10); EV is not converted to mass.
+'  Frame (G7): local x = Boy = phiA of the pier (the angle of its column elements and cap nodes, skew included), local y =
+'  En = the cap line (rxA, ryA). Abutments (A1 / A2) and YUZEYSEL piers stay Fix1 (Q10, Q11); only the piers P1..Pn-1
+'  are read, so abutment rows of TEMEL_YAY part 4 are never gated or checked (coordinator 2026-12-01).
+' ============================================================================
+Private Function FdPier(ByVal i As Long) As Boolean
+    If Not fndOn Then Exit Function
+    FdPier = fdPile(i)
+End Function
+
+' the EV case exists when the gate is on and a footing carries fill
+Private Function EvOn() As Boolean
+    If fndOn Then EvOn = (nPresPl > 0)
+End Function
+
+' EV member of a combination of class cls (T_YUK_KATSAYI EV factor); "" when the gate is off
+Private Function EvIt(ByVal cls As Long) As String
+    If Not EvOn() Then Exit Function
+    If Abs(evFac(cls)) < 0.000000000001 Then Exit Function
+    EvIt = ";ST|EV|" & JN(evFac(cls))
+End Function
+
+' EV in the seismic P-Delta at the TKDY EV factor (owner G3); "" when the gate is off
+Private Function EvPdel() As String
+    If Not EvOn() Then Exit Function
+    If Abs(evFac(C_TKDY)) < 0.000000000001 Then Exit Function
+    EvPdel = ",{""LCNAME"":""EV"",""FACTOR"":" & JN(evFac(C_TKDY)) & "}"
+End Function
+
+' PJCF text of the gate (owner G6, G11), "" when off; ASCII, at most 24 characters, so the whole comment stays within
+' 80 (100 spans, SEISMIC DD2a: 54 + 24 = 78); the Pm mode is named when the springs use Pm (not with linear kh)
+Private Function FndTag() As String
+    If Not fndOn Then Exit Function
+    FndTag = "; Kazik " & Choose(fdYay, "p-y bas", "sekant", "kh") & IIf(fdYay = 3, "", " Pm " & IIf(fdPm = 2, "ort", "satir"))
+End Function
+
+Private Function PmName() As String
+    If fdYay = 3 Then
+        PmName = "not used (linear kh)"
+    ElseIf fdPm = 2 Then
+        PmName = "Ortalama (the group's typed average Pm X / Y on every pile, no row)"
+    Else
+        PmName = "Satir (per row from the front = largest local x / y, rows over 4 at row 4)"
+    End If
+End Function
+
+Private Function YayName() As String
+    YayName = Choose(fdYay, "p-y initial (p1 / y1 of the first point with y > 0)", "secant at " & IIf(seisMode, "y_EQ / z_EQ", "y_ST / z_ST"), _
+        "linear kh (T_ZEMIN_TABAKA x D x segment, tip kv)")
+End Function
+
+Private Function ClassNm(ByVal c As Long) As String
+    ClassNm = Choose(c, "Servis", "STR Maks", "STR-4 Maks", "STR Min", "TKDY", "H-TKDY")
+End Function
+
+Private Function FacList() As String
+    Dim k As Long, s As String
+    For k = 1 To 6
+        s = s & IIf(k = 1, "", ", ") & ClassNm(k) & " " & JN(evFac(k))
+    Next k
+    FacList = s
+End Function
+
+Private Sub FWarn(ByVal t As String)
+    warnText = warnText & "- " & t & vbCrLf
+End Sub
+
+Private Function FdTxt(ByVal v As Variant) As String
+    If IsError(v) Then Exit Function
+    If IsNull(v) Then Exit Function
+    FdTxt = Trim$(CStr(v))
+End Function
+
+' MIDAS_TEMEL Fold: upper case, Turkish letters to ASCII
+Private Function FdFold(ByVal s As String) As String
+    s = UCase$(Trim$(s))
+    s = Replace(s, ChrW(220), "U"): s = Replace(s, ChrW(252), "U")
+    s = Replace(s, ChrW(304), "I"): s = Replace(s, ChrW(305), "I")
+    s = Replace(s, ChrW(350), "S"): s = Replace(s, ChrW(351), "S")
+    s = Replace(s, ChrW(286), "G"): s = Replace(s, ChrW(287), "G")
+    s = Replace(s, ChrW(199), "C"): s = Replace(s, ChrW(231), "C")
+    s = Replace(s, ChrW(214), "O"): s = Replace(s, ChrW(246), "O")
+    FdFold = s
+End Function
+
+' every build starts from an empty foundation model (module values persist between calls in one Excel session)
+Private Sub FndReset()
+    Set fdBase = CreateObject("Scripting.Dictionary")
+    nCnt0 = 0: eCnt0 = 0: nPl = 0: nPresPl = 0: nThk = 0: nPileSec = 0: nRg = 0: nSpring = 0: ftRigd = ""
+End Sub
+
+' ---- inputs (gate on only) ----
+' Temel Tip and footing / pile columns 7-11 of the main workbook's own pier table, then TEMEL_YAY
+Private Sub ReadFoundation(wb As Workbook, tb As Range)
+    Dim i As Long, rr As Long, w As String
+    fndOn = False: nFnd = 0: nTg = 0: tyStamp = ""
+    If fdReq <> 1 Or rtiMode Then Exit Sub
+    If fdYay < 1 Or fdYay > 3 Then Err.Raise vbObjectError + 80, , "Yay tipi must be 1 (p-y initial), 2 (secant) or 3 (linear kh); found " & fdYay & "."
+    If fdMesh < 0.1 Then Err.Raise vbObjectError + 80, , "Temel ag boyu = " & JN(fdMesh) & " m is too small (0.1 m at least)."
+    If fdPm < 1 Or fdPm > 2 Then Err.Raise vbObjectError + 80, , "Pm must be 1 (Satir) or 2 (Ortalama); found " & fdPm & "."
+    If nSp < 2 Then
+        warnText = warnText & "- Temel Kazik grubu: the bridge has no pier, so the model is the Sabit one." & vbCrLf
+        Exit Sub
+    End If
+    If tb.Columns.Count < 11 Then Err.Raise vbObjectError + 80, , "Temel Kazik grubu: G_AYAK_TABLOSU must be 11 columns wide (7 Temel Tip, 8 footing h, 9 footing En, 10 footing Boy, 11 pile D)."
+    ReDim fdPile(1 To nSp - 1): ReDim fdLab(1 To nSp - 1): ReDim fdTyp(1 To nSp - 1): ReDim fdH(1 To nSp - 1)
+    ReDim fdEn(1 To nSp - 1): ReDim fdBoy(1 To nSp - 1): ReDim fdD(1 To nSp - 1): ReDim fdGrp(1 To nSp - 1)
+    For i = 1 To nSp - 1
+        For rr = 1 To tb.Rows.Count
+            If StrComp(Trim$(CStr(tb.Cells(rr, 1).Value)), "P" & i, vbTextCompare) = 0 Then Exit For
+        Next rr
+        fdLab(i) = Trim$(CStr(tb.Cells(rr, 1).Value))
+        fdTyp(i) = FdFold(FdTxt(tb.Cells(rr, 7).Value))
+        fdD(i) = NumOr0(tb.Cells(rr, 11).Value)
+        If fdTyp(i) = TYPE_PILED Then
+            w = "P" & i & " (G_AYAK_TABLOSU column "
+            fdH(i) = Num(tb.Cells(rr, 8).Value, w & "8, footing h)")
+            fdEn(i) = Num(tb.Cells(rr, 9).Value, w & "9, footing En)")
+            fdBoy(i) = Num(tb.Cells(rr, 10).Value, w & "10, footing Boy)")
+            fdD(i) = Num(tb.Cells(rr, 11).Value, w & "11, pile D)")
+            If fdH(i) <= 0 Or fdEn(i) <= 0 Or fdBoy(i) <= 0 Or fdD(i) <= 0 Then Err.Raise vbObjectError + 80, , "P" & i & ": footing h, En, Boy and the pile diameter (G_AYAK_TABLOSU columns 8-11) must be > 0."
+            fdPile(i) = True: nFnd = nFnd + 1
+        End If
+    Next i
+    If nFnd = 0 Then
+        warnText = warnText & "- Temel Kazik grubu: no KAZIKLI pier (G_AYAK_TABLOSU column 7), so every pier base stays fixed and the model is the Sabit one." & vbCrLf
+        Exit Sub
+    End If
+    fndOn = True
+    ReadTemelYay wb
+End Sub
+
+Private Function TyRange(wb As Workbook, ByVal nm As String) As Range
+    On Error Resume Next
+    Set TyRange = wb.Names(nm).RefersToRange
+    On Error GoTo 0
+    If TyRange Is Nothing Then Err.Raise vbObjectError + 80, , "Temel Kazik grubu: the name " & nm & " (sheet " & TY_SHEET & ") is missing: run the pull tool TEMEL_YAY_CEK first."
+End Function
+
+Private Sub TgAlloc(ByVal m As Long)
+    ReDim tgNo(1 To m): ReDim tgRow(1 To m): ReDim tgName(1 To m): ReDim tgPiers(1 To m): ReDim tgNpx(1 To m): ReDim tgNpy(1 To m)
+    ReDim tgSpx(1 To m): ReDim tgSpy(1 To m): ReDim tgL(1 To m): ReDim tgDz(1 To m): ReDim tgKv(1 To m): ReDim tgMesh(1 To m)
+    ReDim tgFp(1 To m): ReDim tgHf(1 To m): ReDim tgGf(1 To m): ReDim tgEv(1 To m, 1 To 6): ReDim tgBand(1 To m)
+    ReDim tgLayN(1 To m): ReDim tgLayD(1 To m, 1 To 6): ReDim tgLayK(1 To m, 1 To 6)
+    ReDim tgPyN(1 To m): ReDim tgPyD(1 To m, 1 To PY_NC): ReDim tgPyK(1 To m, 1 To PY_NC)
+    ReDim tgTzN(1 To m): ReDim tgTzBot(1 To m, 1 To PY_NL): ReDim tgTzK(1 To m, 1 To PY_NL): ReDim tgQzK(1 To m)
+    ReDim tgPmX(1 To m, 1 To 4): ReDim tgPmY(1 To m, 1 To 4): ReDim tgPmAX(1 To m): ReDim tgPmAY(1 To m)
+    ReDim tgPyW(1 To m): ReDim tgTzW(1 To m): ReDim tgSumKh(1 To m): ReDim tgSumPy(1 To m)
+End Sub
+
+' TEMEL_YAY (contract 13.2): the stops of the read rules come before anything is sent
+Private Sub ReadTemelYay(wb As Workbook)
+    Dim ws As Worksheet, rP As Range, rS As Range, rG As Range, rA As Range, i As Long, k As Long, gi As Long, g As Long, v As Variant
+    Dim ayk As Object, grw As Object, gix As Object, noGrp As String, noRow As String, diff As String, emptyB As String
+    Dim pth As String, t0 As Double, tf As Double, pull As String
+    On Error Resume Next
+    Set ws = wb.Worksheets(TY_SHEET)
+    On Error GoTo 0
+    If ws Is Nothing Then Err.Raise vbObjectError + 80, , "Temel Kazik grubu needs the hidden sheet " & TY_SHEET & " (springs and pile groups of the 8'8 workbook): run the pull tool TEMEL_YAY_CEK first."
+    Set rP = TyRange(wb, "M_TY_PY"): Set rS = TyRange(wb, "M_TY_DAMGA"): Set rG = TyRange(wb, "M_TY_GRUP"): Set rA = TyRange(wb, "M_TY_AYAK")
+    ' part 2, stamp: the 8'8 file must not be newer than the pull
+    pth = FdTxt(rS.Cells(1, 2).Value)
+    v = rS.Cells(1, 3).Value
+    If VarType(v) = vbDate Then
+        t0 = CDbl(v)
+    ElseIf IsNumeric(v) And Not IsEmpty(v) And Not IsError(v) Then
+        t0 = CDbl(v)
+    Else
+        Err.Raise vbObjectError + 81, , TY_SHEET & ": the stamp (M_TY_DAMGA) holds no 8'8 file time: run TEMEL_YAY_CEK again."
+    End If
+    If Len(pth) > 0 Then
+        tf = 0
+        On Error Resume Next
+        If Len(Dir$(pth)) > 0 Then tf = CDbl(FileDateTime(pth))
+        On Error GoTo 0
+        If tf > t0 + 1# / 86400# Then Err.Raise vbObjectError + 81, , "8'8 saved after the pull: pull again (TEMEL_YAY_CEK). " & pth & " was saved " & Format(tf, "yyyy-mm-dd hh:nn:ss") & _
+            ", " & TY_SHEET & " holds its save of " & Format(t0, "yyyy-mm-dd hh:nn:ss") & "."
+    End If
+    v = rS.Cells(1, 4).Value
+    If VarType(v) = vbDate Then
+        pull = Format(v, "yyyy-mm-dd hh:nn")
+    Else
+        pull = FdTxt(v)
+    End If
+    tyStamp = TY_SHEET & " pulled " & pull & " from " & Mid$(pth, InStrRev(pth, "\") + 1) & " (8'8 save " & Format(t0, "yyyy-mm-dd hh:nn") & "; " & FdTxt(rS.Cells(1, 5).Value) & ")"
+    ' part 4, pier table of 8'8: Temel Tip and D must equal this workbook's (piers only; abutment rows are not read)
+    Set ayk = CreateObject("Scripting.Dictionary"): ayk.CompareMode = vbTextCompare
+    For k = 1 To rA.Rows.Count
+        If Len(FdTxt(rA.Cells(k, 1).Value)) > 0 Then ayk(FdTxt(rA.Cells(k, 1).Value)) = k
+    Next k
+    For i = 1 To nSp - 1
+        If ayk.Exists(fdLab(i)) Then
+            k = ayk(fdLab(i))
+            If FdFold(FdTxt(rA.Cells(k, 3).Value)) <> fdTyp(i) Or Abs(NumOr0(rA.Cells(k, 4).Value) - fdD(i)) > 0.0000005 Then _
+                diff = diff & IIf(diff = "", "", "; ") & fdLab(i) & " (8'8: " & FdTxt(rA.Cells(k, 3).Value) & ", D " & FdTxt(rA.Cells(k, 4).Value) & "; here: " & fdTyp(i) & ", D " & JN(fdD(i)) & ")"
+        End If
+    Next i
+    If diff <> "" Then Err.Raise vbObjectError + 82, , "8'8 pier table differs, run DEGER CAGIR in 8'8 and pull again: " & diff & "."
+    ' part 3, group table
+    Set grw = CreateObject("Scripting.Dictionary")
+    For k = 1 To rG.Rows.Count
+        g = CLng(NumOr0(rG.Cells(k, 1).Value))
+        If g > 0 Then grw(CStr(g)) = k
+    Next k
+    Set gix = CreateObject("Scripting.Dictionary")
+    TgAlloc nFnd
+    nTg = 0
+    For i = 1 To nSp - 1
+        If fdPile(i) Then
+            g = 0
+            If ayk.Exists(fdLab(i)) Then g = CLng(NumOr0(rA.Cells(ayk(fdLab(i)), 2).Value))
+            If g <= 0 Then
+                noGrp = noGrp & IIf(noGrp = "", "", ", ") & fdLab(i)
+            ElseIf Not grw.Exists(CStr(g)) Then
+                noRow = noRow & IIf(noRow = "", "", ", ") & fdLab(i) & " (group " & g & ")"
+            Else
+                If Not gix.Exists(CStr(g)) Then
+                    nTg = nTg + 1: gix(CStr(g)) = nTg: tgNo(nTg) = g: tgRow(nTg) = grw(CStr(g))
+                End If
+                gi = gix(CStr(g)): fdGrp(i) = gi
+                tgPiers(gi) = tgPiers(gi) & IIf(tgPiers(gi) = "", "", ",") & fdLab(i)
+            End If
+        End If
+    Next i
+    If noGrp <> "" Then Err.Raise vbObjectError + 82, , "KAZIKLI pier(s) without a foundation group in " & TY_SHEET & " (8'8 T_GRUP_NO): " & noGrp & ". Give them a group in 8'8 and pull again."
+    If noRow <> "" Then Err.Raise vbObjectError + 82, , "Foundation group(s) missing in the " & TY_SHEET & " group table (8'8 T_GRUP_TABLO): " & noRow & "."
+    For gi = 1 To nTg
+        ReadTyGroup gi, rG
+    Next gi
+    ' one EV case in the bridge model: one set of EV factors
+    For k = 1 To 6
+        evFac(k) = tgEv(1, k)
+        For gi = 2 To nTg
+            If Abs(tgEv(gi, k) - evFac(k)) > 0.000000001 Then Err.Raise vbObjectError + 83, , "The EV factor of " & ClassNm(k) & " differs between foundation groups " & tgNo(1) & " (" & JN(evFac(k)) & ") and " & _
+                tgNo(gi) & " (" & JN(tgEv(gi, k)) & "): the bridge model has one EV case, so T_YUK_KATSAYI must be one table."
+        Next gi
+    Next k
+    ' kh layers: needed by Lineer kh, else read for the comparison only
+    For gi = 1 To nTg
+        Call ReadLayersG(gi, rG, fdYay = 3)
+    Next gi
+    ' p-y bands (owner G5: a missing or empty band stops the build, naming the groups)
+    If fdYay <> 3 Then
+        For gi = 1 To nTg
+            If tgBand(gi) <= 0 Then
+                emptyB = emptyB & IIf(emptyB = "", "", ", ") & tgNo(gi)
+            Else
+                If NumOr0(ws.Cells(rP.Row, tgBand(gi)).Value) <> tgNo(gi) Then Err.Raise vbObjectError + 84, , TY_SHEET & ": the PY band column " & tgBand(gi) & " of group " & tgNo(gi) & _
+                    " (group table, last column) does not hold the group number in the band header row (M_TY_PY): pull again."
+                If Not ReadBand(gi, ws, tgBand(gi)) Then emptyB = emptyB & IIf(emptyB = "", "", ", ") & tgNo(gi)
+            End If
+        Next gi
+        If emptyB <> "" Then Err.Raise vbObjectError + 84, , "Yay tipi " & YayName() & " needs the p-y curves of every pile group, but the PY band is missing or empty for group(s) " & emptyB & _
+            ": fill the PY sheet of 8'8 and pull again, or pick Lineer kh."
+    End If
+End Sub
+
+' one row of the TEMEL_YAY group table (13.2 part 3), checked as MIDAS_TEMEL ReadInputs checks the 8'8 group row
+Private Sub ReadTyGroup(ByVal gi As Long, rG As Range)
+    Dim r As Long, w As String, a As Double, b As Double, k As Long
+    r = tgRow(gi): w = TY_SHEET & " group " & tgNo(gi) & " "
+    tgName(gi) = FdTxt(rG.Cells(r, 2).Value)
+    a = Num(rG.Cells(r, 3).Value, w & "nPx (T_KAZIK_ADET_X)"): b = Num(rG.Cells(r, 4).Value, w & "nPy (T_KAZIK_ADET_Y)")
+    If a < 1 Or b < 1 Or a <> Int(a) Or b <> Int(b) Then Err.Raise vbObjectError + 85, , w & "pile counts must be whole numbers >= 1 (" & JN(a) & " / " & JN(b) & ")."
+    tgNpx(gi) = CLng(a): tgNpy(gi) = CLng(b)
+    tgSpx(gi) = Num(rG.Cells(r, 5).Value, w & "sPx (T_KAZIK_ARALIK_X)"): tgSpy(gi) = Num(rG.Cells(r, 6).Value, w & "sPy (T_KAZIK_ARALIK_Y)")
+    If (tgNpx(gi) > 1 And tgSpx(gi) <= 0) Or (tgNpy(gi) > 1 And tgSpy(gi) <= 0) Then Err.Raise vbObjectError + 85, , w & "pile spacings must be > 0."
+    tgL(gi) = Num(rG.Cells(r, 7).Value, w & "pile length (T_KAZIK_BOY)"): tgDz(gi) = Num(rG.Cells(r, 8).Value, w & "element length (T_KAZIK_ELEMAN)")
+    tgKv(gi) = Num(rG.Cells(r, 9).Value, w & "tip kv (T_KAZIK_UC_KV)"): tgMesh(gi) = NumOr0(rG.Cells(r, 10).Value)
+    tgFp(gi) = Num(rG.Cells(r, 11).Value, w & "pile EQ factor (T_RIJITLIK_KAZIK)")
+    tgHf(gi) = Num(rG.Cells(r, 12).Value, w & "fill height (T_DOLGU_YUKSEKLIK)"): tgGf(gi) = Num(rG.Cells(r, 13).Value, w & "fill unit weight (T_BIRIM_AGIRLIK_DOLGU)")
+    If tgL(gi) <= 0 Or tgDz(gi) <= 0 Then Err.Raise vbObjectError + 85, , w & "pile length and element length must be > 0."
+    If tgKv(gi) < 0 Then Err.Raise vbObjectError + 85, , w & "tip kv must be >= 0."
+    If tgFp(gi) <= 0 Then Err.Raise vbObjectError + 85, , w & "pile EQ factor must be > 0."
+    If tgHf(gi) < 0 Then Err.Raise vbObjectError + 85, , w & "fill height must be >= 0."
+    If tgGf(gi) <= 0 And tgHf(gi) > 0 Then Err.Raise vbObjectError + 85, , w & "fill unit weight must be > 0."
+    For k = 1 To 6
+        tgEv(gi, k) = Num(rG.Cells(r, 25 + k).Value, w & "EV factor " & ClassNm(k) & " (T_YUK_KATSAYI)")
+    Next k
+    tgBand(gi) = CLng(NumOr0(rG.Cells(r, 38).Value))
+End Sub
+
+' T_ZEMIN_TABAKA pairs of the group row (MIDAS_TEMEL ReadLayers); strict = a bad table stops, else no layers
+Private Function ReadLayersG(ByVal gi As Long, rG As Range, ByVal strict As Boolean) As Boolean
+    Dim i As Long, d As Variant, k As Variant, n As Long, msg As String, w As String
+    w = TY_SHEET & " group " & tgNo(gi) & " soil layers (T_ZEMIN_TABAKA)"
+    For i = 1 To 6
+        d = rG.Cells(tgRow(gi), 12 + 2 * i).Value: k = rG.Cells(tgRow(gi), 13 + 2 * i).Value
+        If FdTxt(d) = "" And FdTxt(k) = "" Then
+            ' empty pair = no layer
+        ElseIf NumOr0(d) > 0 And NumOr0(k) > 0 Then
+            n = n + 1: tgLayD(gi, n) = CDbl(d): tgLayK(gi, n) = CDbl(k)
+            If n > 1 Then
+                If tgLayD(gi, n) <= tgLayD(gi, n - 1) Then msg = w & ": layer bottoms must increase (pair " & i & ")."
+            End If
+        Else
+            msg = w & " pair " & i & ": bottom depth and kh must both be numbers > 0 (or both empty); found '" & FdTxt(d) & "' / '" & FdTxt(k) & "'."
+        End If
+        If msg <> "" Then Exit For
+    Next i
+    If msg = "" And n = 0 Then msg = w & " hold no layer (bottom depth and kh > 0)."
+    tgLayN(gi) = n
+    If msg <> "" Then
+        tgLayN(gi) = 0
+        If strict Then Err.Raise vbObjectError + 86, , msg
+        Exit Function
+    End If
+    If strict Then
+        If tgLayD(gi, n) < tgL(gi) - FD_EPS Then FWarn "Soil layers of group " & tgNo(gi) & " end at " & JN(tgLayD(gi, n)) & " m, the piles at " & JN(tgL(gi)) & " m: the last kh (" & JN(tgLayK(gi, n)) & ") is used below."
+    End If
+    ReadLayersG = True
+End Function
+
+' ---- PY band of a group (MIDAS_TEMEL ReadPY on the TEMEL_YAY copy of the PY sheet); False = no p-y curve ----
+Private Function ReadBand(ByVal gi As Long, ws As Worksheet, ByVal col As Long) As Boolean
+    Dim k As Long, n As Long, r As Long, w As Long, ys() As Double, ps() As Double, np As Long, dep As Double, lastD As Double, q As Double, kk As Double
+    Dim top As Double, bot As Double, lastBot As Double, gap As Boolean, used As Boolean, what As String, wn As String, g As Long, cnt As Long
+    g = tgNo(gi): pyCol = col: Set pyWs = ws
+    bandV = ws.Range(ws.Cells(1, col), ws.Cells(PY_ROWS, col + PY_BW - 1)).Value
+    w = IIf(seisMode, 2, 1)
+    ' block B: p-y curves, used when the depth or a point is filled; depths increasing
+    lastD = -1
+    For n = 1 To PY_NC
+        r = PY_B0 + 1 + (n - 1) * PY_CR
+        what = "PY group " & g & " curve " & n
+        used = PyPoints(r + 3, PY_NPT, ys, ps, np, what)
+        If FdTxt(BV(r + 1, 1)) <> "" Then used = True
+        If used Then
+            dep = PyNum(r + 1, 1, what & " depth")
+            If dep < 0 Then Err.Raise vbObjectError + 72, , what & ": depth " & JN(dep) & " m is negative."
+            If dep <= lastD + FD_EPS Then Err.Raise vbObjectError + 72, , what & ": depth " & JN(dep) & " m does not increase (previous curve at " & JN(lastD) & " m)."
+            If np < 2 Then Err.Raise vbObjectError + 72, , what & " (depth " & JN(dep) & " m) has fewer than 2 points."
+            cnt = cnt + 1: tgPyD(gi, cnt) = dep: lastD = dep
+            If fdYay = 1 Then
+                kk = PyInit(ys, ps, np, what & " (depth " & JN(dep) & " m)")
+            Else
+                wn = what & " (depth " & JN(dep) & " m) " & IIf(w = 1, "y_ST", "y_EQ")
+                q = PyPos(r + 1, 1 + w, wn)
+                kk = PySecant(ys, ps, np, q, wn)
+                PyAgree r + 1, 5 + w, kk, what & " " & IIf(w = 1, "k_ST", "k_EQ")
+            End If
+            tgPyK(gi, cnt) = kk
+        End If
+    Next n
+    tgPyN(gi) = cnt
+    If cnt = 0 Then Exit Function
+    ' block A: Satir = row factors, row 1 = front; Ortalama (owner G11) = the typed averages in column +6 (row 9 X, row 11 Y)
+    If fdPm = 2 Then
+        tgPmAX(gi) = PyPos(PY_A0 + 5, 6, "PY group " & g & " Pm ortalama X (Pm = Ortalama; typed in the same cell of the 8'8 PY sheet)")
+        tgPmAY(gi) = PyPos(PY_A0 + 7, 6, "PY group " & g & " Pm ortalama Y (Pm = Ortalama; typed in the same cell of the 8'8 PY sheet)")
+        If tgPmAX(gi) > 1 + FD_EPS Then FWarn "PY group " & g & ": Pm ortalama X = " & JN(tgPmAX(gi)) & " is above 1."
+        If tgPmAY(gi) > 1 + FD_EPS Then FWarn "PY group " & g & ": Pm ortalama Y = " & JN(tgPmAY(gi)) & " is above 1."
+    Else
+        For k = 1 To 4
+            tgPmX(gi, k) = PyPos(PY_A0 + 5, k, "PY group " & g & " Pm X row " & k)
+            tgPmY(gi, k) = PyPos(PY_A0 + 7, k, "PY group " & g & " Pm Y row " & k)
+            If tgPmX(gi, k) > 1 + FD_EPS Then FWarn "PY group " & g & ": Pm X row " & k & " = " & JN(tgPmX(gi, k)) & " is above 1."
+            If tgPmY(gi, k) > 1 + FD_EPS Then FWarn "PY group " & g & ": Pm Y row " & k & " = " & JN(tgPmY(gi, k)) & " is above 1."
+        Next k
+    End If
+    ' block C: t-z layers from the pile head down, no gap, no overlap
+    cnt = 0: lastBot = 0: gap = False
+    For n = 1 To PY_NL
+        r = PY_C0 + 1 + (n - 1) * PY_LR
+        what = "PY group " & g & " t-z layer " & n
+        used = PyPoints(r + 3, PY_NTZ, ys, ps, np, what)
+        If FdTxt(BV(r + 1, 1)) <> "" Or FdTxt(BV(r + 1, 2)) <> "" Then used = True
+        If used Then
+            If gap Then Err.Raise vbObjectError + 73, , what & " follows an empty layer: the t-z layers are filled from layer 1 without a gap."
+            top = PyNum(r + 1, 1, what & " top"): bot = PyNum(r + 1, 2, what & " bottom")
+            If Abs(top - lastBot) > FD_EPS Then Err.Raise vbObjectError + 73, , what & ": top " & JN(top) & " m must equal " & IIf(n = 1, "0 (the pile head)", "the bottom of layer " & n - 1 & " (" & JN(lastBot) & " m)") & ": no gap, no overlap."
+            If bot <= top + FD_EPS Then Err.Raise vbObjectError + 73, , what & ": bottom " & JN(bot) & " m must be below the top " & JN(top) & " m."
+            If np < 2 Then Err.Raise vbObjectError + 73, , what & " has fewer than 2 points."
+            cnt = cnt + 1: tgTzBot(gi, cnt) = bot: lastBot = bot
+            If fdYay = 1 Then
+                kk = PyInit(ys, ps, np, what & " (" & JN(top) & "-" & JN(bot) & " m)")
+            Else
+                wn = what & " (" & JN(top) & "-" & JN(bot) & " m) " & IIf(w = 1, "z_ST", "z_EQ")
+                q = PyPos(r + 1, 2 + w, wn)
+                kk = PySecant(ys, ps, np, q, wn)
+                PyAgree r + 1, 6 + w, kk, what & " " & IIf(w = 1, "kz_ST", "kz_EQ")
+            End If
+            tgTzK(gi, cnt) = kk
+        Else
+            gap = True
+        End If
+    Next n
+    tgTzN(gi) = cnt
+    If cnt = 0 Then FWarn "PY group " & g & ": no t-z layer, so the pile shafts get no vertical springs (tip Q-z only)."
+    ' block D: Q-z at the tip
+    r = PY_D0 + 1
+    what = "PY group " & g & " Q-z"
+    used = PyPoints(r + 3, PY_NQZ, ys, ps, np, what)
+    If np < 2 Then Err.Raise vbObjectError + 74, , what & " has fewer than 2 points: Yay tipi " & YayName() & " needs the tip curve (block D)."
+    If fdYay = 1 Then
+        kk = PyInit(ys, ps, np, what)
+    Else
+        wn = what & " " & IIf(w = 1, "z_ST", "z_EQ")
+        q = PyPos(r + 1, w, wn)
+        kk = PySecant(ys, ps, np, q, wn)
+        PyAgree r + 1, 4 + w, kk, what & " " & IIf(w = 1, "K_ST", "K_EQ")
+    End If
+    tgQzK(gi) = kk
+    ReadBand = True
+End Function
+
+' value of the band cell (row r, band column pyCol + k)
+Private Function BV(ByVal r As Long, ByVal k As Long) As Variant
+    BV = bandV(r, k + 1)
+End Function
+
+Private Function PyAddr(ByVal r As Long, ByVal k As Long) As String
+    PyAddr = TY_SHEET & "!" & pyWs.Cells(r, pyCol + k).Address(False, False)
+End Function
+
+' points of a curve in the band's columns 1-2 from row r0: from the top, no gap, two numbers a row, first column increasing
+Private Function PyPoints(ByVal r0 As Long, ByVal nMax As Long, ys() As Double, ps() As Double, ByRef np As Long, ByVal what As String) As Boolean
+    Dim i As Long, a As Variant, b As Variant, ended As Boolean
+    ReDim ys(1 To nMax): ReDim ps(1 To nMax): np = 0
+    For i = 0 To nMax - 1
+        a = BV(r0 + i, 1): b = BV(r0 + i, 2)
+        If FdTxt(a) = "" And FdTxt(b) = "" And Not IsError(a) And Not IsError(b) Then
+            ended = True
+        Else
+            PyPoints = True
+            If ended Then Err.Raise vbObjectError + 75, , what & ": point row " & i + 1 & " follows an empty row (points from the top, without a gap)."
+            If IsError(a) Or IsError(b) Then Err.Raise vbObjectError + 75, , what & ": point row " & i + 1 & " holds an error value."
+            If FdTxt(a) = "" Or FdTxt(b) = "" Or Not IsNumeric(a) Or Not IsNumeric(b) Then Err.Raise vbObjectError + 75, , what & ": point row " & i + 1 & " needs two numbers (found '" & FdTxt(a) & "' / '" & FdTxt(b) & "')."
+            np = np + 1: ys(np) = CDbl(a): ps(np) = CDbl(b)
+            If np > 1 Then
+                If ys(np) <= ys(np - 1) Then Err.Raise vbObjectError + 75, , what & ": point " & np & " (" & JN(ys(np)) & ") does not increase (point " & np - 1 & ": " & JN(ys(np - 1)) & ")."
+            End If
+        End If
+    Next i
+End Function
+
+Private Function PyNum(ByVal r As Long, ByVal k As Long, ByVal what As String) As Double
+    Dim v As Variant
+    v = BV(r, k)
+    If IsError(v) Then Err.Raise vbObjectError + 76, , what & " (" & PyAddr(r, k) & ") holds an error value."
+    If FdTxt(v) = "" Or Not IsNumeric(v) Then Err.Raise vbObjectError + 76, , what & " (" & PyAddr(r, k) & ") must be a number (found '" & FdTxt(v) & "')."
+    PyNum = CDbl(v)
+End Function
+
+Private Function PyPos(ByVal r As Long, ByVal k As Long, ByVal what As String) As Double
+    PyPos = PyNum(r, k, what)
+    If PyPos <= 0 Then Err.Raise vbObjectError + 76, , what & " (" & PyAddr(r, k) & ") must be > 0 (found " & JN(PyPos) & ")."
+End Function
+
+' secant p(q) / q: straight line between points; at or past the last point the last value (warned past it); below the
+' first point: stop (MIDAS_TEMEL PySecant)
+Private Function PySecant(ys() As Double, ps() As Double, ByVal np As Long, ByVal q As Double, ByVal what As String) As Double
+    Dim i As Long, p As Double
+    If q < ys(1) - FD_EPS * Max2(1#, Abs(ys(1))) Then Err.Raise vbObjectError + 77, , what & " = " & JN(q) & " is below the first point (" & JN(ys(1)) & ")."
+    If q >= ys(np) Then
+        p = ps(np)
+        If q > ys(np) * (1 + FD_EPS) Then FWarn what & " = " & JN(q) & " is beyond the last point (" & JN(ys(np)) & "): the last value " & JN(ps(np)) & " is used."
+    Else
+        For i = 1 To np - 1
+            If q < ys(i + 1) Then
+                p = ps(i) + (ps(i + 1) - ps(i)) * (q - ys(i)) / (ys(i + 1) - ys(i))
+                Exit For
+            End If
+        Next i
+    End If
+    If p <= 0 Then Err.Raise vbObjectError + 77, , what & " = " & JN(q) & ": the curve gives " & JN(p) & ", no stiffness."
+    PySecant = p / q
+End Function
+
+' p-y initial (Yay tipi 1, contract 13.2): p1 / y1 of the first point with y > 0
+Private Function PyInit(ys() As Double, ps() As Double, ByVal np As Long, ByVal what As String) As Double
+    Dim i As Long
+    For i = 1 To np
+        If ys(i) > 0 Then
+            If ps(i) <= 0 Then Err.Raise vbObjectError + 77, , what & ": the first point with y > 0 (" & JN(ys(i)) & ", " & JN(ps(i)) & ") gives no stiffness."
+            PyInit = ps(i) / ys(i)
+            Exit Function
+        End If
+    Next i
+    Err.Raise vbObjectError + 77, , what & ": no point with y > 0, so no initial slope."
+End Function
+
+' formula check: the sheet's own secant must equal the one computed from the points (MIDAS_TEMEL PyAgree)
+Private Sub PyAgree(ByVal r As Long, ByVal k As Long, ByVal kk As Double, ByVal what As String)
+    Dim v As Variant
+    v = BV(r, k)
+    If IsError(v) Or FdTxt(v) = "" Or Not IsNumeric(v) Then Err.Raise vbObjectError + 78, , what & ": the PY sheet shows '" & FdTxt(v) & "' (" & PyAddr(r, k) & ") where the points give " & JN(kk) & ": check the sheet's formulas."
+    If Abs(CDbl(v) - kk) > PY_KTOL * Max2(1#, Abs(kk)) Then Err.Raise vbObjectError + 78, , what & ": the PY sheet shows " & JN(CDbl(v)) & " (" & PyAddr(r, k) & ") where the points give " & JN(kk) & ": check the sheet's formulas."
+End Sub
+
+' p-y value of the nearest curve to depth d (exactly halfway: the upper curve; MIDAS_TEMEL PyK)
+Private Function PyK(ByVal d As Double) As Double
+    Dim i As Long, best As Long, bd As Double, dd As Double
+    best = 1: bd = Abs(tgPyD(curG, 1) - d)
+    For i = 2 To tgPyN(curG)
+        dd = Abs(tgPyD(curG, i) - d)
+        If dd < bd - FD_EPS Then best = i: bd = dd
+    Next i
+    If d > tgPyD(curG, tgPyN(curG)) + segL + FD_EPS And Not tgPyW(curG) Then
+        FWarn "PY group " & tgNo(curG) & ": the piles reach " & JN(lPile) & " m, the last p-y curve is at " & JN(tgPyD(curG, tgPyN(curG))) & " m: its value is used below."
+        tgPyW(curG) = True
+    End If
+    PyK = tgPyK(curG, best)
+End Function
+
+' t-z value at depth d: the layer whose bottom is deeper than d; below the last layer its value (MIDAS_TEMEL TzK)
+Private Function TzK(ByVal d As Double) As Double
+    Dim i As Long
+    If tgTzN(curG) = 0 Then Exit Function
+    For i = 1 To tgTzN(curG)
+        If d < tgTzBot(curG, i) - FD_EPS Then TzK = tgTzK(curG, i): Exit Function
+    Next i
+    If Not tgTzW(curG) Then
+        FWarn "PY group " & tgNo(curG) & ": the t-z layers end at " & JN(tgTzBot(curG, tgTzN(curG))) & " m, the pile shafts reach " & JN(lPile - segL) & " m: the last layer's kz is used below."
+        tgTzW(curG) = True
+    End If
+    TzK = tgTzK(curG, tgTzN(curG))
+End Function
+
+' lateral subgrade modulus at depth d below the pile head: first layer whose bottom is deeper (MIDAS_TEMEL LayerK)
+Private Function LayerK(ByVal d As Double) As Double
+    Dim i As Long
+    For i = 1 To tgLayN(curG)
+        If d < tgLayD(curG, i) - FD_EPS Then LayerK = tgLayK(curG, i): Exit Function
+    Next i
+    LayerK = tgLayK(curG, tgLayN(curG))
+End Function
+
+' ---- geometry (gate on): after the whole bridge, one footing with its piles per KAZIKLI pier ----
+Private Sub BuildFoundations()
+    Dim i As Long, gi As Long, r As Double, kv As Variant
+    nCnt0 = nCnt: eCnt0 = eCnt
+    ReDim rgBuf(1 To 64): nRg = 0
+    Set rgM = CreateObject("Scripting.Dictionary"): Set rgS = CreateObject("Scripting.Dictionary")
+    ReDim spBuf(1 To 1024): ReDim sprId(1 To 1024): ReDim sprX(1 To 1024): ReDim sprY(1 To 1024): ReDim sprZ(1 To 1024)
+    ReDim plN(1 To 4, 1 To 1024): ReDim plThk(1 To 1024): ReDim plP(1 To 1024)
+    For gi = 1 To nTg
+        tgSumKh(gi) = 0: tgSumPy(gi) = 0: tgPyW(gi) = False: tgTzW(gi) = False
+    Next gi
+    For i = 1 To nSp - 1
+        If fdPile(i) Then BuildFoundation i
+    Next i
+    For Each kv In rgM.Keys
+        If rgS.Exists(kv) Then Err.Raise vbObjectError + 57, , "Foundation rigid links: node " & kv & " is a master and a slave (chained links are not allowed)."
+    Next kv
+    ftRigd = "," & SbJoin(rgBuf, nRg)
+    ' MIDAS_TEMEL SpringRatioCheck, per group
+    If fdYay <> 3 Then
+        For gi = 1 To nTg
+            If tgLayN(gi) > 0 And tgSumKh(gi) > 0 Then
+                r = tgSumPy(gi) / tgSumKh(gi)
+                If r > 10 Or r < 0.1 Then FWarn "Group " & tgNo(gi) & ": the lateral p-y springs (" & YayName() & ") total " & JN(Round(r, 3)) & " times the kh springs of T_ZEMIN_TABAKA: check that y / z are typed in m (not mm)."
+            End If
+        Next gi
+    End If
+End Sub
+
+' the pier being founded: its column section (as MIDAS_KOPRU builds it), its footing columns and its group
+Private Sub LoadPier(ByVal i As Long)
+    Dim q As Long
+    q = pSec(i) - SEC_PIER0 + 1
+    cEn = psEn(q): cBoy = psBoy(q): cT = psT(q)
+    nCol = pCols(i): sCol = 0
+    If nCol > 1 Then sCol = pSpc(i)
+    Select Case psTyp(q)
+        Case "B"
+            secTyp = "KUTU": hollow = True
+        Case "SB"
+            secTyp = "DIKDORTGEN": hollow = False
+        Case "SR"
+            secTyp = "DAIRESEL": cBoy = cEn
+            hollow = (cT > FD_EPS)
+            If hollow Then Err.Raise vbObjectError + 88, , "P" & i & " is DAIRESEL with a wall (Kalinlik " & JN(cT) & " m): its footing link to a hollow round column is not built yet (as MIDAS_TEMEL: solid round, KUTU and DIKDORTGEN only)."
+        Case Else
+            Err.Raise vbObjectError + 88, , "P" & i & " is OVAL: its pile footing is not built yet (as MIDAS_TEMEL: KUTU, DIKDORTGEN and solid DAIRESEL only)."
+    End Select
+    curG = fdGrp(i)
+    fLx = fdBoy(i): fLy = fdEn(i): tFt = fdH(i): pDia = fdD(i)
+    nPx = tgNpx(curG): nPy = tgNpy(curG): sPx = tgSpx(curG): sPy = tgSpy(curG)
+    lPile = tgL(curG): dzPile = tgDz(curG): kvTip = tgKv(curG): fPile = tgFp(curG): hFill = tgHf(curG): gFill = tgGf(curG)
+End Sub
+
+' node at (u along Boy, v along the cap) in the frame of pier i, at level z (G7; v alone = CapN)
+Private Function FtNode(ByVal i As Long, ByVal u As Double, ByVal v As Double, ByVal z As Double) As Long
+    FtNode = AddNode(pxA(i) + u * ryA(i) + v * rxA(i), pyA(i) - u * rxA(i) + v * ryA(i), z)
+End Function
+
+' one footing with its piles (MIDAS_TEMEL BuildGeometry, BuildFooting, PierLinkNodes, BuildPiles, PileLinks)
+Private Sub BuildFoundation(ByVal i As Long)
+    Dim c As Long, nB As Long, o As Variant, j As Long, k As Long, ix As Long, iy As Long, hxO As Double, hyO As Double, zB As Double, zM As Double
+    Dim bLin() As Double, bPri() As Long, n(1 To 4) As Long, kv As Variant, lst As String, lk() As Object, pm() As Long, pt() As Long, pc() As Long
+    Dim p As Long, s As Long, x As Double, y As Double, a As Long, b As Long, ex As Long, ey As Long, sec As Long, th As Long, w As String
+    LoadPier i
+    w = "P" & i & " (foundation group " & tgNo(curG) & ")"
+    zB = nZ(fdBase(CStr(i) & "|1"))
+    zFt = tFt / 2#
+    zM = zB - zFt
+    cPx = (fLx - (nPx - 1) * sPx) / 2#: cPy = (fLy - (nPy - 1) * sPy) / 2#
+    If cPx < pDia / 2# - FD_EPS Or cPy < pDia / 2# - FD_EPS Then Err.Raise vbObjectError + 87, , w & ": the piles (" & nPx & " x " & nPy & " at " & JN(sPx) & " / " & JN(sPy) & " m, D " & JN(pDia) & _
+        ") do not fit the footing " & JN(fLx) & " x " & JN(fLy) & " m (edge distance " & JN(Round(cPx, 3)) & " / " & JN(Round(cPy, 3)) & " m < D/2 = " & JN(pDia / 2#) & ")."
+    fnP = nPx * nPy
+    fnSeg = Int(lPile / dzPile + 0.5): If fnSeg < 1 Then fnSeg = 1
+    segL = lPile / fnSeg
+    ' columns: centre (0, yc), inside the footing, footprints apart
+    ReDim colYc(1 To nCol)
+    For c = 1 To nCol: colYc(c) = (c - (nCol + 1) / 2#) * sCol: Next c
+    hxO = cBoy / 2#: hyO = cEn / 2#
+    If hxO > fLx / 2# + FD_EPS Or Abs(colYc(1)) + hyO > fLy / 2# + FD_EPS Then Err.Raise vbObjectError + 87, , w & ": the column outline (" & JN(cEn) & " x " & JN(cBoy) & " m, " & nCol & " column(s)) does not fit the footing " & JN(fLx) & " x " & JN(fLy) & " m."
+    If nCol > 1 And sCol < 2# * hyO - FD_EPS Then Err.Raise vbObjectError + 87, , w & ": column footprints overlap: Kolon Araligi " & JN(sCol) & " m < column width " & JN(2# * hyO) & " m along the cap."
+    ' mesh lines along local x (bridge): outline first (LinesFrom takes the first two as the outline)
+    nB = 0: ReDim bLin(1 To 64): ReDim bPri(1 To 64)
+    PushL bLin, bPri, nB, -fLx / 2#, 2: PushL bLin, bPri, nB, fLx / 2#, 2
+    For j = 0 To nPx - 1
+        PushPile bLin, bPri, nB, -fLx / 2# + cPx + j * sPx
+    Next j
+    For Each o In ColOffsets(True)
+        PushL bLin, bPri, nB, CDbl(o), 2
+    Next o
+    LinesFrom bLin, bPri, nB, 1.1 * fdMesh, fxL, nFxL, w & " footing lines along the bridge"
+    ' mesh lines along local y (cap)
+    nB = 0: ReDim bLin(1 To 64): ReDim bPri(1 To 64)
+    PushL bLin, bPri, nB, -fLy / 2#, 2: PushL bLin, bPri, nB, fLy / 2#, 2
+    For k = 0 To nPy - 1
+        PushPile bLin, bPri, nB, -fLy / 2# + cPy + k * sPy
+    Next k
+    For c = 1 To nCol
+        For Each o In ColOffsets(False)
+            PushL bLin, bPri, nB, colYc(c) + CDbl(o), 2
+        Next o
+    Next c
+    LinesFrom bLin, bPri, nB, 1.1 * fdMesh, fyL, nFyL, w & " footing lines along the cap"
+    ' footing nodes at the mid-plane and thick plates
+    ReDim ftId(1 To nFxL, 1 To nFyL)
+    For ix = 1 To nFxL
+        For iy = 1 To nFyL
+            ftId(ix, iy) = FtNode(i, fxL(ix), fyL(iy), zM)
+        Next iy
+    Next ix
+    th = ThkNo(tFt)
+    For ix = 1 To nFxL - 1
+        For iy = 1 To nFyL - 1
+            n(1) = ftId(ix, iy): n(2) = ftId(ix + 1, iy): n(3) = ftId(ix + 1, iy + 1): n(4) = ftId(ix, iy + 1)
+            AddPlateF n, th, (fxL(ix) + fxL(ix + 1)) / 2#, (fyL(iy) + fyL(iy + 1)) / 2#, -hFill * gFill
+        Next iy
+    Next ix
+    ' linked sets (MIDAS_TEMEL PierLinkNodes): hollow = the wall ring, solid = every node inside the outline
+    ReDim lk(1 To nCol)
+    For c = 1 To nCol
+        Set lk(c) = CreateObject("Scripting.Dictionary")
+        For ix = 1 To nFxL
+            For iy = 1 To nFyL
+                If InOutline(fxL(ix), fyL(iy), c, False, FD_LTOL) Then
+                    If Not hollow Then
+                        lk(c)(ftId(ix, iy)) = 1
+                    ElseIf Not InOutline(fxL(ix), fyL(iy), c, True, -FD_LTOL) Then
+                        lk(c)(ftId(ix, iy)) = 1
+                    End If
+                End If
+            Next iy
+        Next ix
+        If lk(c).Count = 0 Then Err.Raise vbObjectError + 87, , w & " column " & c & ": no footing node under it (Temel ag boyu too coarse for the outline)."
+    Next c
+    For c = 2 To nCol
+        For Each kv In lk(c).Keys
+            For j = 1 To c - 1
+                If lk(j).Exists(kv) Then Err.Raise vbObjectError + 87, , w & ": column footprints overlap: footing node " & kv & " is under columns " & j & " and " & c & "."
+            Next j
+        Next kv
+    Next c
+    ' piles (MIDAS_TEMEL BuildPiles): pile p = nPy * i + j, i along local x, j along local y; head at the footing bottom
+    sec = PileSec(pDia, fPile)
+    ReDim pm(0 To fnP - 1): ReDim pt(0 To fnP - 1): ReDim pc(0 To fnP - 1)
+    For j = 0 To nPx - 1
+        For k = 0 To nPy - 1
+            p = nPy * j + k
+            x = -fLx / 2# + cPx + j * sPx: y = -fLy / 2# + cPy + k * sPy
+            ex = LineIdx(fxL, nFxL, x): ey = LineIdx(fyL, nFyL, y)
+            If ex = 0 Or ey = 0 Then Err.Raise vbObjectError + 87, , w & ": pile " & p + 1 & " is not on a footing node."
+            pm(p) = ftId(ex, ey)
+            For s = 0 To fnSeg
+                b = FtNode(i, x, y, zM - zFt - s * segL)
+                NodeAxis b, phiA(i)
+                If s = 0 Then
+                    pt(p) = b
+                Else
+                    AddElem MAT_PILE, sec, a, b
+                    pierAng(CStr(eCnt)) = -phiA(i)
+                End If
+                AddSpring b, s * segL, s, j, k
+                a = b
+            Next s
+        Next k
+    Next j
+    ' rigid links (MIDAS_TEMEL PileLinks + R2): a pile whose footing node is under column c joins that column's list
+    For p = 0 To fnP - 1
+        pc(p) = 0
+        For c = 1 To nCol
+            If lk(c).Exists(pm(p)) Then pc(p) = c: Exit For
+        Next c
+        If pc(p) = 0 Then
+            RgNote pm(p), pt(p)
+            RgRec pm(p), CStr(pt(p))
+        End If
+    Next p
+    For c = 1 To nCol
+        a = fdBase(CStr(i) & "|" & c)
+        lst = ""
+        For Each kv In SortedLongKeys(lk(c))
+            lst = lst & IIf(lst = "", "", ",") & kv
+            RgNote a, CLng(kv)
+        Next kv
+        For p = 0 To fnP - 1
+            If pc(p) = c Then lst = lst & "," & pt(p): RgNote a, pt(p)
+        Next p
+        RgRec a, lst
+    Next c
+End Sub
+
+' the spring item of one pile node (MIDAS_TEMEL SpringItems, one set); (i, j) = pile grid position, s = level
+Private Sub AddSpring(ByVal id As Long, ByVal d As Double, ByVal s As Long, ByVal i As Long, ByVal j As Long)
+    Dim sx As Double, sy As Double, sz As Double, kL As Double, rx As Long, ry As Long, kh As Double, khz As Double, m As Long
+    If tgLayN(curG) > 0 Then
+        kh = LayerK(d) * pDia * segL
+        khz = 0
+        If s = fnSeg Then khz = kvTip * PI * pDia * pDia / 4#
+        tgSumKh(curG) = tgSumKh(curG) + kh
+    End If
+    rx = nPx - i: If rx > 4 Then rx = 4
+    ry = nPy - j: If ry > 4 Then ry = 4
+    If fdYay = 3 Then
+        sx = kh: sy = kh: sz = khz
+    Else
+        kL = PyK(d) * segL
+        If fdPm = 2 Then
+            sx = kL * tgPmAX(curG): sy = kL * tgPmAY(curG)       ' Ortalama: every pile, no row (owner G11)
+        Else
+            sx = kL * tgPmX(curG, rx): sy = kL * tgPmY(curG, ry)
+        End If
+        If s = fnSeg Then sz = tgQzK(curG) Else sz = TzK(d) * segL
+        tgSumPy(curG) = tgSumPy(curG) + sx
+    End If
+    nSpring = nSpring + 1
+    If nSpring > UBound(sprId) Then
+        m = 2 * UBound(sprId)
+        ReDim Preserve sprId(1 To m): ReDim Preserve sprX(1 To m): ReDim Preserve sprY(1 To m): ReDim Preserve sprZ(1 To m): ReDim Preserve spBuf(1 To m)
+    End If
+    sprId(nSpring) = id: sprX(nSpring) = sx: sprY(nSpring) = sy: sprZ(nSpring) = sz
+    spBuf(nSpring) = QS(CStr(id)) & ":{""ITEMS"":[{""ID"":1,""TYPE"":""LINEAR"",""GROUP_NAME"":""" & FD_BG & """,""FormType"":0,""SDR"":[" & JN(sx) & "," & JN(sy) & "," & JN(sz) & ",0,0,0]," & _
+        """F_S"":[false,false,false,false,false,false],""DAMPING"":false,""Cr"":[0,0,0,0,0,0],""EFFAREA"":0,""DK"":[0,0,0]}]}"
+End Sub
+
+' plate n1..n4 (normal up, as MIDAS_TEMEL AddPlate) with its fill pressure when its centre (cu, cv) is outside the outer
+' outline of every column (MIDAS_TEMEL FillPlate)
+Private Sub AddPlateF(n() As Long, ByVal th As Long, ByVal cu As Double, ByVal cv As Double, ByVal pEv As Double)
+    Dim ax As Double, ay As Double, bx As Double, by As Double, t As Long, c As Long, m As Long, outside As Boolean
+    ax = nX(n(2)) - nX(n(1)): ay = nY(n(2)) - nY(n(1))
+    bx = nX(n(4)) - nX(n(1)): by = nY(n(4)) - nY(n(1))
+    If ax * by - ay * bx < 0 Then t = n(2): n(2) = n(4): n(4) = t
+    nPl = nPl + 1
+    If nPl > UBound(plThk) Then
+        m = 2 * UBound(plThk)
+        ReDim Preserve plN(1 To 4, 1 To m): ReDim Preserve plP(1 To m): ReDim Preserve plThk(1 To m)
+    End If
+    For t = 1 To 4: plN(t, nPl) = n(t): Next t
+    plThk(nPl) = th
+    outside = True
+    For c = 1 To nCol
+        If InOutline(cu, cv, c, False, 0) Then outside = False: Exit For
+    Next c
+    plP(nPl) = 0
+    If outside And Abs(pEv) > FD_EPS Then plP(nPl) = pEv: nPresPl = nPresPl + 1
+End Sub
+
+Private Sub RgNote(ByVal master As Long, ByVal slave As Long)
+    rgM(master) = 1
+    If rgS.Exists(slave) Then Err.Raise vbObjectError + 57, , "Foundation rigid links: node " & slave & " would be a slave twice."
+    rgS(slave) = master
+End Sub
+
+Private Sub RgRec(ByVal master As Long, ByVal lst As String)
+    SbPush rgBuf, nRg, QS(CStr(master)) & ":{""ITEMS"":[{""ID"":1,""GROUP_NAME"":""" & FD_BG & """,""DOF"":111111,""S_NODE"":[" & lst & "]}]}"
+End Sub
+
+Private Function LineIdx(arr() As Double, ByVal n As Long, ByVal v As Double) As Long
+    Dim k As Long
+    For k = 1 To n
+        If Abs(arr(k) - v) <= FD_LTOL Then LineIdx = k: Exit Function
+    Next k
+End Function
+
+Private Function ThkNo(ByVal t As Double) As Long
+    Dim k As Long
+    For k = 1 To nThk
+        If Abs(thkV(k) - t) < 0.0000001 Then ThkNo = k: Exit Function
+    Next k
+    nThk = nThk + 1
+    If nThk = 1 Then
+        ReDim thkV(1 To 8)
+    ElseIf nThk > UBound(thkV) Then
+        ReDim Preserve thkV(1 To 2 * UBound(thkV))
+    End If
+    thkV(nThk) = t
+    ThkNo = nThk
+End Function
+
+' pile section of diameter d and EQ factor f (Sismik SECF per section)
+Private Function PileSec(ByVal d As Double, ByVal f As Double) As Long
+    Dim k As Long
+    For k = 1 To nPileSec
+        If Abs(pkD(k) - d) < 0.0000001 And Abs(pkF(k) - f) < 0.0000001 Then PileSec = SEC_PILE0 + k: Exit Function
+    Next k
+    nPileSec = nPileSec + 1
+    If nPileSec = 1 Then
+        ReDim pkD(1 To 8): ReDim pkF(1 To 8)
+    ElseIf nPileSec > UBound(pkD) Then
+        ReDim Preserve pkD(1 To 2 * UBound(pkD)): ReDim Preserve pkF(1 To 2 * UBound(pkF))
+    End If
+    pkD(nPileSec) = d: pkF(nPileSec) = f
+    PileSec = SEC_PILE0 + nPileSec
+End Function
+
+' ---- copies of the MIDAS_TEMEL 2026-11-30b mesh rules (EPS = FD_EPS, mesh = the window's Temel ag boyu) ----
+' offsets of the column mesh lines from the column centre (outer and inner outline); alongX = lines across local x
+Private Function ColOffsets(ByVal alongX As Boolean) As Variant
+    Dim h As Double, o As Double, ri As Double, a() As Double, n As Long
+    ReDim a(1 To 8)
+    Select Case secTyp
+        Case "KUTU", "DIKDORTGEN"
+            h = IIf(alongX, cBoy, cEn) / 2#
+            PushV a, n, -h: PushV a, n, h
+            If hollow Then PushV a, n, -(h - cT): PushV a, n, h - cT
+        Case "DAIRESEL"
+            h = cEn / 2#
+            PushV a, n, -h: PushV a, n, h: PushV a, n, -h / Sqr(2#): PushV a, n, h / Sqr(2#)
+            If hollow Then
+                ri = h - cT
+                PushV a, n, -ri: PushV a, n, ri: PushV a, n, -ri / Sqr(2#): PushV a, n, ri / Sqr(2#)
+            End If
+        Case "OVAL"
+            h = IIf(alongX, cBoy, cEn) / 2#
+            o = h - Min2(cBoy, cEn) / 2#
+            PushV a, n, -h: PushV a, n, h
+            If o > FD_EPS Then PushV a, n, -o: PushV a, n, o
+    End Select
+    ReDim Preserve a(1 To n)
+    ColOffsets = a
+End Function
+
+' point (x, y) inside the outer (inner = False) or inner outline of column c, widened by tol (negative = narrowed)
+Private Function InOutline(ByVal x As Double, ByVal y As Double, ByVal c As Long, ByVal inner As Boolean, ByVal tol As Double) As Boolean
+    Dim dx As Double, dy As Double, hx As Double, hy As Double, r As Double, w As Double
+    dx = Abs(x): dy = Abs(y - colYc(c))
+    hx = cBoy / 2#: hy = cEn / 2#
+    w = IIf(inner, cT, 0)
+    Select Case secTyp
+        Case "KUTU", "DIKDORTGEN"
+            InOutline = (dx <= hx - w + tol) And (dy <= hy - w + tol)
+        Case "DAIRESEL"
+            InOutline = (Sqr(dx * dx + dy * dy) <= hy - w + tol)
+        Case "OVAL"
+            r = Min2(hx, hy) - w
+            If hx >= hy Then
+                dx = Max2(0, dx - (hx - hy))
+            Else
+                dy = Max2(0, dy - (hy - hx))
+            End If
+            InOutline = (Sqr(dx * dx + dy * dy) <= r + tol)
+    End Select
+End Function
+
+Private Sub PushV(arr() As Double, ByRef n As Long, ByVal v As Double)
+    n = n + 1
+    If n > UBound(arr) Then ReDim Preserve arr(1 To 2 * UBound(arr))
+    arr(n) = v
+End Sub
+
+' pile axis (priority 1) and the two lines of the square inscribed in the pile circle (priority 0)
+Private Sub PushPile(arr() As Double, pri() As Long, ByRef n As Long, ByVal a As Double)
+    Dim d As Double, k As Long
+    d = pDia / (2# * Sqr(2#))
+    For k = -1 To 1
+        PushL arr, pri, n, a + k * d, IIf(k = 0, 1, 0)
+    Next k
+End Sub
+
+Private Sub PushL(arr() As Double, pri() As Long, ByRef n As Long, ByVal v As Double, ByVal p As Long)
+    n = n + 1
+    If n > UBound(arr) Then
+        ReDim Preserve arr(1 To 2 * UBound(arr)): ReDim Preserve pri(1 To 2 * UBound(pri))
+    End If
+    arr(n) = v: pri(n) = p
+End Sub
+
+' sorted unique lines inside [first, last of the outline], each gap in round(gap / stp) parts. Priority 2 = outline and
+' columns, 1 = pile axis, 0 = pile-square line. A pile-square line closer than 0.2 x mesh to another line is snapped onto
+' it (no sliver plates); two such close lines of priority >= 1 are both kept and reported.
+Private Sub LinesFrom(bLin() As Double, bPri() As Long, ByVal nB As Long, ByVal stp As Double, out() As Double, ByRef nOut As Long, ByVal what As String)
+    Dim i As Long, j As Long, t As Double, tp As Long, k As Long, lo As Double, hi As Double, w() As Double, wp() As Long, nW As Long
+    Dim tol As Double, nSnap As Long, nClose As Long, mv As Double, mvMax As Double
+    lo = bLin(1): hi = bLin(2)
+    tol = 0.2 * fdMesh
+    For i = 2 To nB
+        t = bLin(i): tp = bPri(i): j = i - 1
+        Do While j >= 1
+            If bLin(j) <= t Then Exit Do
+            bLin(j + 1) = bLin(j): bPri(j + 1) = bPri(j): j = j - 1
+        Loop
+        bLin(j + 1) = t: bPri(j + 1) = tp
+    Next i
+    ReDim w(1 To nB): ReDim wp(1 To nB): nW = 0
+    For i = 1 To nB
+        If bLin(i) >= Min2(lo, hi) - FD_EPS And bLin(i) <= Max2(lo, hi) + FD_EPS Then
+            If nW = 0 Then
+                nW = 1: w(1) = bLin(i): wp(1) = bPri(i)
+            ElseIf bLin(i) - w(nW) <= 0.0001 Then
+                If bPri(i) > wp(nW) Then wp(nW) = bPri(i)
+            ElseIf bLin(i) - w(nW) < tol And (bPri(i) = 0 Or wp(nW) = 0) Then
+                mv = bLin(i) - w(nW): If mv > mvMax Then mvMax = mv
+                nSnap = nSnap + 1
+                If bPri(i) > wp(nW) Then w(nW) = bLin(i): wp(nW) = bPri(i)
+            Else
+                If bLin(i) - w(nW) < tol Then nClose = nClose + 1
+                nW = nW + 1: w(nW) = bLin(i): wp(nW) = bPri(i)
+            End If
+        End If
+    Next i
+    If nSnap > 0 Then FWarn what & ": " & nSnap & " pile-square mesh line(s) closer than " & JN(tol) & " m to another line snapped onto it (largest move " & JN(Round(mvMax, 3)) & " m)."
+    If nClose > 0 Then FWarn what & ": " & nClose & " pair(s) of outline / pile lines closer than " & JN(tol) & " m; the narrow plates between them are kept."
+    nOut = 0: ReDim out(1 To 512)
+    PushV out, nOut, w(1)
+    For i = 2 To nW
+        k = Int((w(i) - w(i - 1)) / stp + 0.5): If k < 1 Then k = 1
+        For j = 1 To k
+            PushV out, nOut, w(i - 1) + (w(i) - w(i - 1)) * j / k
+        Next j
+    Next i
+End Sub
+
+Private Function Min2(ByVal a As Double, ByVal b As Double) As Double
+    Min2 = IIf(a < b, a, b)
+End Function
+
+Private Function Max2(ByVal a As Double, ByVal b As Double) As Double
+    Max2 = IIf(a > b, a, b)
+End Function
+
+Private Sub SbPush(buf() As String, ByRef n As Long, ByVal s As String)
+    n = n + 1
+    If n > UBound(buf) Then ReDim Preserve buf(1 To 2 * UBound(buf))
+    buf(n) = s
+End Sub
+
+Private Function SbJoin(buf() As String, ByVal n As Long) As String
+    Dim a() As String, i As Long
+    If n = 0 Then Exit Function
+    If n = UBound(buf) Then SbJoin = Join(buf, ","): Exit Function
+    ReDim a(1 To n)
+    For i = 1 To n: a(i) = buf(i): Next i
+    SbJoin = Join(a, ",")
+End Function
+
+' ---- payloads (gate on): the large tables in chunks of FD_CHUNK records, the bridge records as the Sabit model writes them ----
+Private Sub FndNodePayloads()
+    Dim buf() As String, nb As Long, i As Long
+    ReDim buf(1 To FD_CHUNK)
+    For i = 1 To nCnt
+        SbPush buf, nb, QS(CStr(i)) & ":{""X"":" & JN(nX(i)) & ",""Y"":" & JN(nY(i)) & ",""Z"":" & JN(nZ(i)) & "}"
+        If nb = FD_CHUNK Then Add "db/NODE", "{""Assign"":{" & SbJoin(buf, nb) & "}}": nb = 0
+    Next i
+    If nb > 0 Then Add "db/NODE", "{""Assign"":{" & SbJoin(buf, nb) & "}}"
+End Sub
+
+' beams 1..eCnt (bridge, then piles), then the footing plates eCnt + 1 .. eCnt + nPl (material 3, thickness k, thick plate)
+Private Sub FndElemPayloads()
+    Dim buf() As String, nb As Long, i As Long, k As Long
+    ReDim buf(1 To FD_CHUNK)
+    For i = 1 To eCnt
+        SbPush buf, nb, QS(CStr(i)) & ":{""TYPE"":""BEAM"",""MATL"":" & eMat(i) & ",""SECT"":" & eSec(i) & _
+            ",""NODE"":[" & eN1(i) & "," & eN2(i) & ",0,0,0,0,0,0],""ANGLE"":" & JN(IIf(pierAng.Exists(CStr(i)), pierAng(CStr(i)), 0)) & ",""STYPE"":0}"
+        If nb = FD_CHUNK Then Add "db/ELEM", "{""Assign"":{" & SbJoin(buf, nb) & "}}": nb = 0
+    Next i
+    For k = 1 To nPl
+        SbPush buf, nb, QS(CStr(eCnt + k)) & ":{""TYPE"":""PLATE"",""MATL"":3,""SECT"":" & plThk(k) & ",""NODE"":[" & plN(1, k) & "," & plN(2, k) & "," & plN(3, k) & "," & plN(4, k) & ",0,0,0,0],""ANGLE"":0,""STYPE"":3}"
+        If nb = FD_CHUNK Then Add "db/ELEM", "{""Assign"":{" & SbJoin(buf, nb) & "}}": nb = 0
+    Next k
+    If nb > 0 Then Add "db/ELEM", "{""Assign"":{" & SbJoin(buf, nb) & "}}"
+End Sub
+
+Private Sub FndSkewPayloads()
+    Dim buf() As String, nb As Long, k As Variant
+    If nodeAng.Count = 0 Then Exit Sub
+    ReDim buf(1 To FD_CHUNK)
+    For Each k In SortedLongKeys(nodeAng)
+        SbPush buf, nb, QS(CStr(k)) & ":{""iMETHOD"":1,""ANGLE_X"":0,""ANGLE_Y"":0,""ANGLE_Z"":" & JN(nodeAng(CLng(k))) & "}"
+        If nb = FD_CHUNK Then Add "db/SKEW", "{""Assign"":{" & SbJoin(buf, nb) & "}}": nb = 0
+    Next k
+    If nb > 0 Then Add "db/SKEW", "{""Assign"":{" & SbJoin(buf, nb) & "}}"
+End Sub
+
+Private Sub FndSprPayloads()
+    Dim buf() As String, nb As Long, k As Long
+    ReDim buf(1 To FD_CHUNK)
+    For k = 1 To nSpring
+        SbPush buf, nb, spBuf(k)
+        If nb = FD_CHUNK Then Add "db/NSPR", "{""Assign"":{" & SbJoin(buf, nb) & "}}": nb = 0
+    Next k
+    If nb > 0 Then Add "db/NSPR", "{""Assign"":{" & SbJoin(buf, nb) & "}}"
+End Sub
+
+' EV: -(fill height x unit weight) in local z (down) on the fill plates, requests cut by size (MIDAS_TEMEL R3)
+Private Sub FndPresPayloads()
+    Dim buf() As String, nb As Long, k As Long, rec As String, curLen As Double
+    ReDim buf(1 To 64)
+    For k = 1 To nPl
+        If plP(k) <> 0 Then
+            rec = QS(CStr(eCnt + k)) & ":{""ITEMS"":[{""ID"":1,""LCNAME"":""EV"",""GROUP_NAME"":"""",""CMD"":""PRES"",""ELEM_TYPE"":""PLATE"",""FACE_EDGE_TYPE"":""FACE"",""DIRECTION"":""LZ"",""FORCES"":[" & JN(plP(k)) & ",0,0,0,0]}]}"
+            If nb > 0 And curLen + Len(rec) > FD_PRES_BYTES Then
+                Add "db/PRES", "{""Assign"":{" & SbJoin(buf, nb) & "}}"
+                ReDim buf(1 To 64): nb = 0: curLen = 0
+            End If
+            SbPush buf, nb, rec
+            curLen = curLen + Len(rec) + 1
+        End If
+    Next k
+    If nb > 0 Then Add "db/PRES", "{""Assign"":{" & SbJoin(buf, nb) & "}}"
+End Sub
+
+Private Function FndPileSect() As String
+    Dim k As Long, s As String
+    For k = 1 To nPileSec
+        s = s & "," & DbSect(SEC_PILE0 + k, "KAZIK_" & k, SectHead2("CC", 0, 0), "SR", JN(pkD(k)) & ",0,0,0,0,0,0,0,0,0")
+    Next k
+    FndPileSect = s
+End Function
+
+Private Function FndThik() As String
+    Dim k As Long, s As String
+    For k = 1 To nThk
+        s = s & IIf(k = 1, "", ",") & QS(CStr(k)) & ":{""NAME"":" & QS("TEMEL_" & k) & ",""TYPE"":""VALUE"",""bINOUT"":false,""T_IN"":" & JN(thkV(k)) & ",""T_OUT"":0,""OFFSET"":0,""O_VALUE"":0}"
+    Next k
+    FndThik = "{""Assign"":{" & s & "}}"
+End Function
+
+Private Function FndGrup() As String
+    FndGrup = ",""4"":{""NAME"":""SG_KAZIK"",""P_TYPE"":0,""E_LIST"":[" & Seq(eCnt0 + 1, eCnt) & "]},""5"":{""NAME"":""SG_TEMEL"",""P_TYPE"":0,""E_LIST"":[" & Seq(eCnt + 1, eCnt + nPl) & "]}"
+End Function
+
+' tables a foundation build adds that the fixed list does not clear, when the open model holds them
+Private Function CleanProbe() As String
+    Dim t As Variant, resp As String, s As String
+    For Each t In Array("PRES", "THIK")
+        If Api("GET", "db/" & t, "", resp) Then
+            If TableHasRecords(resp, CStr(t)) Then s = s & "|" & t & "|"
+        End If
+    Next t
+    CleanProbe = s
+End Function
+
+' ---- read-back (gate on) ----
+' every pile spring against the payload; the answer is parsed once (about 10,000 records on a whole bridge)
+Private Function FndSpringCheck() As String
+    Dim resp As String, p As Long, q As Long, a As Long, b As Long, nxt As Long, key As String, got As Object, i As Long, k As Long
+    Dim nums As Variant, v As Double, w As Double, nCmp As Long, nBad As Long, nMiss As Long, bad As String, r As String
+    If Not Api("GET", "db/NSPR", "", resp) Then FndSpringCheck = "  pile springs: FAIL (db/NSPR not readable)" & vbCrLf: Exit Function
+    resp = Replace(Replace(Replace(resp, " ", ""), vbCr, ""), vbLf, "")
+    Set got = CreateObject("Scripting.Dictionary")
+    p = InStr(1, resp, ":{""ITEMS"":[", vbBinaryCompare)
+    Do While p > 1
+        q = InStrRev(resp, """", p - 2)
+        key = Mid$(resp, q + 1, p - q - 2)
+        nxt = InStr(p + 11, resp, ":{""ITEMS"":[", vbBinaryCompare)
+        a = InStr(p, resp, """SDR"":[", vbBinaryCompare)
+        If a > 0 And (nxt = 0 Or a < nxt) Then
+            b = InStr(a, resp, "]", vbBinaryCompare)
+            got(key) = Mid$(resp, a + 7, b - a - 7)
+        End If
+        p = nxt
+    Loop
+    r = "  pile springs " & got.Count & " / " & nSpring & IIf(got.Count = nSpring, "", "  FAIL") & vbCrLf
+    For i = 1 To nSpring
+        If got.Exists(CStr(sprId(i))) Then
+            nums = Split(got(CStr(sprId(i))), ",")
+            For k = 1 To 3
+                v = Val(nums(k - 1)): w = Choose(k, sprX(i), sprY(i), sprZ(i))
+                nCmp = nCmp + 1
+                If Abs(v - w) > 0.000001 * Max2(1#, Abs(w)) Then
+                    nBad = nBad + 1
+                    If Len(bad) < 200 Then bad = bad & " " & sprId(i) & "/" & k
+                End If
+            Next k
+        Else
+            nMiss = nMiss + 1
+        End If
+    Next i
+    FndSpringCheck = r & "  spring values " & nCmp & " compared, " & nBad & " differ" & IIf(nMiss > 0, ", " & nMiss & " pile node(s) missing in the read-back", "") & IIf(nBad + nMiss > 0, "  FAIL" & bad, "") & vbCrLf
+End Function
+
+Private Function FndReadBack() As String
+    Dim resp As String, n As Long, r As String
+    Prog "read-back foundation"
+    r = FndSpringCheck()
+    If Api("GET", "db/PRES", "", resp) Then
+        n = CountOf(Replace(resp, " ", ""), """ITEMS"":")
+        r = r & "  footing fill pressures " & n & " / " & nPresPl & IIf(n = nPresPl, "", "  FAIL") & vbCrLf
+    Else
+        r = r & "  footing fill pressures: FAIL (db/PRES not readable)" & vbCrLf
+    End If
+    If Api("GET", "db/THIK", "", resp) Then
+        n = CountOf(Replace(resp, " ", ""), """T_IN"":")
+        r = r & "  footing thickness records " & n & " / " & nThk & IIf(n = nThk, "", "  FAIL") & vbCrLf
+    Else
+        r = r & "  footing thickness records: FAIL (db/THIK not readable)" & vbCrLf
+    End If
+    FndReadBack = r
+End Function
+
+Private Function FndSummary() As String
+    Dim gi As Long, s As String
+    If Not fndOn Then Exit Function
+    s = vbCrLf & "FOUNDATION (Temel Kazik grubu): " & nFnd & " KAZIKLI pier(s) on pile groups, the other piers and the abutments fixed; Yay tipi " & YayName() & "; Pm " & PmName() & "; footing mesh " & JN(fdMesh) & " m" & vbCrLf
+    For gi = 1 To nTg
+        s = s & "  group " & tgNo(gi) & IIf(tgName(gi) = "", "", " " & tgName(gi)) & " (" & tgPiers(gi) & "): " & tgNpx(gi) & " x " & tgNpy(gi) & " piles at " & JN(tgSpx(gi)) & " / " & JN(tgSpy(gi)) & " m, " & _
+            JN(tgL(gi)) & " m in " & JN(tgDz(gi)) & " m elements, EQ factor " & JN(tgFp(gi)) & ", fill " & JN(tgHf(gi)) & " m x " & JN(tgGf(gi)) & " kN/m3, " & _
+            IIf(fdYay = 3, tgLayN(gi) & " kh layer(s)", tgPyN(gi) & " p-y curve(s), " & tgTzN(gi) & " t-z layer(s), Q-z" & _
+            IIf(fdPm = 2, ", Pm ortalama X " & JN(tgPmAX(gi)) & " / Y " & JN(tgPmAY(gi)), "")) & vbCrLf
+    Next gi
+    s = s & "  added " & nCnt - nCnt0 & " nodes (footings + piles) and " & eCnt - eCnt0 + nPl & " elements (" & eCnt - eCnt0 & " pile beams, " & nPl & " footing plates); model total " & nCnt & " nodes, " & eCnt + nPl & " elements" & vbCrLf & _
+        "  " & nSpring & " pile node springs (LINEAR, " & FD_BG & ", node axes of the pier frame), " & nPileSec & " pile section(s), " & nThk & " footing thickness(es); EV fill on " & nPresPl & " plate(s)" & _
+        IIf(EvOn(), ", EV factors " & FacList(), "") & vbCrLf & "  " & tyStamp
+    FndSummary = s
+End Function
+
+' ============================================================================
 '  ENGINE (copied from MIDAS_USTYAPI)
 ' ============================================================================
 Private Function OpenWb(ByVal p As String, ByRef opened As Boolean) As Workbook
@@ -2679,10 +3931,20 @@ Private Sub Add(ByVal ep As String, ByVal body As String)
     payloads.Add Array(ep, body)
 End Sub
 
+' PRES and THIK (foundation gate) join only when the open model holds them (CleanProbe), in the delete order: loads
+' before their cases, thickness after the plates
 Private Function CleanTables() As Variant
-    CleanTables = Array("LCOM-CONC", "LCOM-GEN", "BCCT", "DYNF", "SPLC", "SPFC", "ETMP", "CNLD", "STCT", "TDPL", "TDCS", "TDNA", "TDGR", "TDNT", "CSCS", "STAG", _
+    Dim a As Variant, s As String
+    a = Array("LCOM-CONC", "LCOM-GEN", "BCCT", "DYNF", "SPLC", "SPFC", "ETMP", "CNLD", "STCT", "TDPL", "TDCS", "TDNA", "TDGR", "TDNT", "CSCS", "STAG", _
         "DYFG", "MVLDeu", "MVHL", "LLAN", "MVCD", "THGC", "EIGV", "ACTL", "LTOM", "PDEL", "BMLD", "BODF", "STMP", "LDGR", "STLD", "ESSF", "SECF", "MLFC", _
         "NSPR", "ELNK", "RIGD", "CONS", "SKEW", "BNGR", "GRUP", "ELEM", "NODE", "SECT", "TMAT", "TDME", "TDMT", "MATL")
+    If cleanExtra <> "" Then
+        s = "|" & Join(a, "|") & "|"
+        If InStr(cleanExtra, "|PRES|") > 0 Then s = Replace(s, "|BMLD|", "|PRES|BMLD|")
+        If InStr(cleanExtra, "|THIK|") > 0 Then s = Replace(s, "|SECT|", "|SECT|THIK|")
+        a = Split(Mid$(s, 2, Len(s) - 2), "|")
+    End If
+    CleanTables = a
 End Function
 
 ' The project comment of a model built by this macro says which type it is (ends SEISMIC or not).
@@ -2708,7 +3970,7 @@ End Function
 ' stiffness factors of the seismic model: one record per section, no boundary group
 Private Function SecfCheck() As String
     Dim resp As String, n As Long, nWant As Long, sReport As String
-    nWant = 2 * nDk + 1 + nPS
+    nWant = 2 * nDk + 1 + nPS + IIf(fndOn, nPileSec, 0)
     If Not Api("GET", "db/SECF", "", resp) Then SecfCheck = "  stiffness factors: FAIL (db/SECF not readable)" & vbCrLf: Exit Function
     n = CountOf(resp, """IYY_SF"":")
     sReport = "  stiffness factors " & n & " / " & nWant
