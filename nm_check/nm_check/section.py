@@ -127,6 +127,9 @@ def build(prop: dict, emf: bytes, pm_design: list | None = None, integrator: str
     dbar = math.sqrt(4 * As / nb / math.pi)
     by = sum(b[0] for b in bars) / nb; bz = sum(b[1] for b in bars) / nb
     checks.append(("Donatı alanı As (m²)", prop["As"], prop["As"], 0.0, f"{nb} çubuk × Ø{dbar:.1f} mm (eşit çubuk varsayımı)"))
+    rho_gsd, rho_lib = prop["As"] / prop["Area"] * 100, prop["As"] / area * 100
+    checks.append(("Donatı oranı ρ = As / Ag (%)", rho_gsd, rho_lib, (rho_lib / rho_gsd - 1) * 100,
+                   "As her iki sütunda GSD'den; Ag = brüt alan (GSD / resimden), fark yalnız alan farkı"))
     checks.append(("Donatı merkezi kayması y / z (mm)", 0.0, max(abs(by), abs(bz)), None, f"{by:.1f} / {bz:.1f} (resim yuvarlaması)"))
     widths = sorted({round(e[2] * s) for e in bars_e})
     if len(widths) > 1 and widths[-1] - widths[0] > 6:
