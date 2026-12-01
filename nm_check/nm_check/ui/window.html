@@ -1,0 +1,348 @@
+<!doctype html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>N-M kontrolü</title>
+<style>
+:root{--ink:#1f2328;--muted:#57606a;--line:#d0d7de;--soft:#eaeef2;--panel:#f6f8fa;--blue:#2563c9;--orange:#d4650f;--purple:#7a3fb8;--sel:#dbe9ff;--selink:#0b3d91;--warn:#9a4a00;--bad:#b42318}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%}
+body{background:#fff;font-family:"Segoe UI",system-ui,sans-serif;color:var(--ink);font-size:13px;display:flex;flex-direction:column}
+button{font:inherit;font-size:12px;padding:5px 10px;border:1px solid var(--line);border-radius:4px;background:#fff;color:var(--ink);cursor:pointer}
+button.pri{background:var(--blue);border-color:var(--blue);color:#fff}
+button:disabled{opacity:.5;cursor:default}
+select{font:inherit;font-size:12px;padding:4px 6px;border:1px solid var(--line);border-radius:4px;background:#fff;max-width:260px}
+label.f{font-size:12px;display:flex;flex-direction:column;gap:3px;color:var(--muted)}
+.seg{display:flex;border:1px solid var(--line);border-radius:4px;overflow:hidden}
+.seg button{border:0;border-radius:0;padding:5px 11px}
+.seg button.on{background:var(--blue);color:#fff}
+.bar{padding:10px 12px;display:flex;gap:10px;align-items:flex-end;flex-wrap:wrap;border-bottom:1px solid var(--line);background:var(--panel)}
+main{flex:1;min-height:0;overflow:auto;padding:12px;display:flex;flex-direction:column;gap:12px}
+.box{border:1px solid var(--line);border-radius:6px;overflow:hidden;background:#fff}
+.tiles{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}
+@media (max-width:1100px){.tiles{grid-template-columns:repeat(2,minmax(0,1fr))}}
+.tile{border:1px solid var(--line);border-radius:6px;padding:8px 10px;display:flex;flex-direction:column;gap:2px}
+.tile .k{font-size:11px;color:var(--muted)}.tile .v{font-size:15px;font-weight:600;font-variant-numeric:tabular-nums}.tile .n{font-size:11px;color:var(--muted)}
+.row{display:flex;gap:12px;align-items:flex-start;flex-wrap:wrap}
+table{border-collapse:collapse;width:100%;font-size:12px}
+th{font-weight:600;color:var(--muted);background:var(--panel);padding:6px 8px;text-align:right;position:sticky;top:0;z-index:1}
+td{padding:4px 8px;border-top:1px solid var(--soft);text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+th.l,td.l{text-align:left}
+.muted{color:var(--muted)}.flag{color:var(--warn);font-weight:600}
+tr.pick td{background:#efe6fa}
+.lt tr[data-n]{cursor:pointer}.lt tr[data-n]:hover td{background:#f3f6fa}
+.layers{display:flex;flex-direction:column;gap:6px;padding:8px 10px;border-bottom:1px solid var(--soft)}
+.layers .r{display:flex;gap:12px;align-items:center;flex-wrap:wrap}
+.layers label{display:flex;align-items:center;gap:5px;font-size:12px;cursor:pointer;white-space:nowrap}
+.layers .h{font-size:11px;font-weight:600;color:var(--muted)}
+.notes{display:flex;flex-direction:column;gap:4px}
+.note{font-size:12px;padding:6px 10px;border-radius:4px;background:#fff8e6;border:1px solid #f2d08a;color:#5c3b00}
+.note.err{background:#fdecea;border-color:#f5b5ad;color:var(--bad)}
+.status{height:24px;display:flex;align-items:center;gap:16px;padding:0 12px;background:var(--panel);border-top:1px solid var(--line);font-size:11px;color:var(--muted);white-space:nowrap;overflow:hidden}
+.tip{position:fixed;pointer-events:none;min-width:200px;padding:8px 10px;background:#fff;border:1px solid var(--line);border-radius:6px;box-shadow:0 4px 12px rgba(31,35,40,.15);font-size:12px;line-height:1.5;display:none;z-index:9}
+.tip div{display:flex;justify-content:space-between;gap:12px}
+.overlay{position:fixed;inset:0;background:rgba(255,255,255,.75);display:none;align-items:center;justify-content:center;z-index:8;font-size:14px}
+.overlay.on{display:flex}
+.empty{padding:40px;text-align:center;color:var(--muted)}
+.dirs{display:none;padding:8px 12px;border-bottom:1px solid var(--line);font-size:12px;gap:6px;flex-direction:column}
+.dirs.on{display:flex}
+.dirs .d{display:flex;gap:8px;align-items:center}
+</style>
+</head>
+<body>
+<!--NM_STATIC-->
+<div class="bar">
+<label class="f">Dosya<select id="selBook"></select></label>
+<button id="bAdd" title="Excel dosyası ekle">+ Excel ekle</button>
+<button id="bReload" title="Dosyayı yeniden oku (Excel'de kaydettikten sonra)">Yeniden oku</button>
+<button id="bRemove">Listeden çıkar</button>
+<label class="f">Grup<select id="selGroup"></select></label>
+<label class="f">Ayak / eleman<select id="selPier"></select></label>
+<div class="seg" id="segAng"><button data-a="0" class="on">0°</button><button data-a="90">90°</button><button data-a="own" title="Seçili yükün moment doğrultusu">yük doğrultusu</button></div>
+<span style="flex:1"></span>
+<button id="bDirs">GSD klasörleri</button>
+<button id="bCsv">CSV kaydet</button>
+<button id="bRun" class="pri">Hesapla</button>
+</div>
+<div class="dirs" id="dirs"></div>
+<main id="main"><div class="empty">Dosya ve grup seçin.</div></main>
+<div class="status" id="status"></div>
+<div class="tip" id="tip"></div>
+<div class="overlay" id="ov"><div id="ovText">Hesaplanıyor…</div></div>
+<script>
+(function(){
+const ST = window.NM_STATIC || null;
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const f0 = v => v == null ? '—' : Math.round(v).toLocaleString('tr-TR');
+const f3 = v => v == null ? '—' : (Math.round(v * 1000) / 1000).toFixed(3).replace('.', ',');
+const pc = (x, d = 2) => x == null ? '—' : (x >= 0 ? '+' : '−') + Math.abs(x).toFixed(d).replace('.', ',') + ' %';
+const num = (v, d) => v == null ? '—' : Number(v).toLocaleString('tr-TR', {maximumFractionDigits: d, minimumFractionDigits: d});
+
+// ---------------------------------------------------------------- bridge
+let API = null;
+function staticApi(){
+  return {
+    state: async () => ST.state,
+    analyse: async (b, s) => ST.results[b + '|' + s] || {ok:false, notes:['bu sayfada bu grup hesaplanmamış']},
+    load_view: async (b, s, n) => ST.views[b + '|' + s + '|' + n] || null,
+    add_workbook: async () => { alert('Durağan sayfa: dosya eklenemez'); return ST.state; },
+    reload: async () => ST.state, remove_workbook: async () => ST.state,
+    add_gsd_dir: async () => ST.state, remove_gsd_dir: async () => ST.state,
+    save_csv: async () => '' };
+}
+
+// ---------------------------------------------------------------- state
+const S = {state:null, book:null, sheet:null, pier:'', ang:'0', res:null, pick:null, view:null,
+  lay:{gsdn:true, libn:true, gsdd:true, libd:true, loads:false}, show:25, sort:'g'};
+
+function curBook(){ return S.state && S.state.books.find(b => b.path === S.book); }
+function curGroup(){ const b = curBook(); return b && b.groups.find(g => g.sheet === S.sheet); }
+
+function fillSelects(){
+  const sb = $('selBook'), sg = $('selGroup'), sp = $('selPier');
+  const books = S.state ? S.state.books : [];
+  if (!books.find(b => b.path === S.book)) S.book = books.length ? books[0].path : null;
+  sb.innerHTML = books.map(b => `<option value="${esc(b.path)}" ${b.path === S.book ? 'selected' : ''}>${esc(b.name)}</option>`).join('') || '<option>— dosya yok —</option>';
+  const b = curBook(), gs = b ? b.groups : [];
+  if (!gs.find(g => g.sheet === S.sheet)) S.sheet = (gs.find(g => g.has_gsd) || gs[0] || {}).sheet || null;
+  sg.innerHTML = gs.map(g => `<option value="${esc(g.sheet)}" ${g.sheet === S.sheet ? 'selected' : ''}>${g.no != null ? esc(g.no) + ' · ' : ''}${esc(g.name)}${g.has_gsd ? '' : ' (GSD yok)'}${g.done ? ' ✓' : ''}</option>`).join('') || '<option>— grup yok —</option>';
+  const g = curGroup(), ps = g ? g.piers : [];
+  if (!ps.includes(S.pier)) S.pier = '';
+  sp.innerHTML = '<option value="">Tümü</option>' + ps.map(p => `<option ${p === S.pier ? 'selected' : ''}>${esc(p)}</option>`).join('');
+  $('bRun').disabled = !(g && g.has_gsd);
+  $('bCsv').disabled = !(S.res && S.res.ok);
+  document.querySelectorAll('#segAng button').forEach(x => { x.classList.toggle('on', x.dataset.a === S.ang); if (x.dataset.a === 'own') x.disabled = !S.pick; });
+  const dirs = S.state ? S.state.gsd_dirs : [];
+  $('dirs').innerHTML = `<div class="muted">GSD'nin Excel dışa aktarımlarının klasörleri (φ tablosu ve GSD noktaları için). Bu bilgisayarda saklanır.</div>` +
+    dirs.map(d => `<div class="d"><code>${esc(d)}</code><button data-rmdir="${esc(d)}">Kaldır</button></div>`).join('') +
+    `<div class="d"><button id="bAddDir">+ Klasör ekle</button></div>`;
+  $('status').innerHTML = `<span>N-M kontrolü ${esc(S.state ? S.state.version : '')} · structuralcodes 0.7.3</span><span>Whitney bloğu (β1 AASHTO 5.6.2.2, εcu 0,003), iki doğrulu çelik, φ AASHTO 5.5.4.2</span><span>Excel'e yazılmaz · dosyanın son kaydı okunur</span>${ST ? '<span>Durağan sayfa</span>' : ''}`;
+}
+
+// ---------------------------------------------------------------- charts
+function niceStep(span, n){ const raw = span / n, p = 10 ** Math.floor(Math.log10(raw)), m = raw / p; return (m < 1.5 ? 1 : m < 3.5 ? 2 : m < 7.5 ? 5 : 10) * p; }
+
+function frame(W, H, xmin, xmax, ymin, ymax, xlab, ylab, eq){
+  const L = 74, R = 16, T = 34, B = 44, pw = W - L - R, ph = H - T - B;
+  let x0, x1, y0, y1, xs, ys;
+  if (eq){ const s = Math.max((xmax - xmin) / pw, (ymax - ymin) / ph), cx = (xmin + xmax) / 2, cy = (ymin + ymax) / 2;
+    x0 = cx - s * pw / 2; x1 = cx + s * pw / 2; y0 = cy - s * ph / 2; y1 = cy + s * ph / 2; xs = niceStep(x1 - x0, Math.max(3, Math.round(pw / 90))); ys = niceStep(y1 - y0, 6); }
+  else { xs = niceStep(xmax - xmin, 6); ys = niceStep(ymax - ymin, 6); x0 = Math.floor(xmin / xs) * xs; x1 = Math.ceil(xmax / xs) * xs; y0 = Math.floor(ymin / ys) * ys; y1 = Math.ceil(ymax / ys) * ys; }
+  const X = v => L + (v - x0) / (x1 - x0) * pw, Y = v => T + (y1 - v) / (y1 - y0) * ph;
+  let g = '';
+  for (let v = Math.ceil(x0 / xs) * xs; v <= x1 + 1e-9; v += xs) g += `<line x1="${X(v)}" x2="${X(v)}" y1="${T}" y2="${T + ph}" stroke="${Math.abs(v) < 1e-9 ? '#afb8c1' : '#eaeef2'}"/><text x="${X(v)}" y="${T + ph + 16}" font-size="11" fill="#57606a" text-anchor="middle">${f0(v)}</text>`;
+  for (let v = Math.ceil(y0 / ys) * ys; v <= y1 + 1e-9; v += ys) g += `<line x1="${L}" x2="${L + pw}" y1="${Y(v)}" y2="${Y(v)}" stroke="${Math.abs(v) < 1e-9 ? '#afb8c1' : '#eaeef2'}"/><text x="${L - 8}" y="${Y(v) + 4}" font-size="11" fill="#57606a" text-anchor="end">${f0(v)}</text>`;
+  g += `<text x="4" y="16" font-size="12" fill="#57606a">${esc(ylab)}</text><text x="${L + pw / 2}" y="${H - 6}" font-size="12" fill="#57606a" text-anchor="middle">${esc(xlab)}</text>`;
+  return {X, Y, g, L, R, T, pw, ph};
+}
+const poly = (F, pts, attrs) => pts && pts.length ? `<polyline points="${pts.map(p => F.X(p[1]).toFixed(1) + ',' + F.Y(p[0]).toFixed(1)).join(' ')}" fill="none" ${attrs}/>` : '';
+const polyXY = (F, pts, attrs) => pts && pts.length ? `<polyline points="${pts.map(p => F.X(p[0]).toFixed(1) + ',' + F.Y(p[1]).toFixed(1)).join(' ')}" fill="none" ${attrs}/>` : '';
+function legend(F, W, items){
+  let x = 0, s = '';
+  for (const [t, c, l] of items){
+    s += t === 'dot' ? `<circle cx="${x + 5}" cy="0" r="4.5" fill="${c}"/>` : t === 'ring' ? `<circle cx="${x + 5}" cy="0" r="4" fill="#fff" stroke="${c}" stroke-width="2"/>`
+      : `<line x1="${x}" x2="${x + 16}" y1="0" y2="0" stroke="${c}" stroke-width="2" ${t === 'dash' ? 'stroke-dasharray="5 3"' : ''}/>`;
+    const dx = (t === 'dot' || t === 'ring') ? 14 : 22; s += `<text x="${x + dx}" y="4" font-size="12" fill="#1f2328">${esc(l)}</text>`; x += dx + 10 + l.length * 6.6;
+  }
+  return `<g transform="translate(${W - 16 - x},14)">${s}</g>`;
+}
+
+function pmChart(W, H){
+  const r = S.res, own = S.ang === 'own' && S.view, a = own ? null : r.pm[S.ang];
+  const loads = visibleLoads(), showAll = S.lay.loads && !own;
+  let P = [], M = [];
+  const add = (pts, pi, mi) => (pts || []).forEach(p => { if (p[pi] != null && p[mi] != null){ P.push(p[pi]); M.push(p[mi]); } });
+  if (own){ add(S.view.pm_lib, 0, 1); add(S.view.pm_gsd, 0, 1); P.push(S.view.Pu); M.push(S.view.M); }
+  else {
+    add(a.lib_nominal, 0, 1); add(a.lib_design, 0, 1);
+    a.points.forEach(p => { P.push(p.Pu); M.push(p.Mu_gsd); if (p.Pn != null){ P.push(p.Pn); M.push(p.Mn_gsd); } });
+    if (showAll || S.pick) loads.forEach(L => { P.push(L.Pu); M.push(Math.hypot(L.My, L.Mz)); });
+  }
+  if (!P.length) return '<div class="empty">Bu açıda veri yok.</div>';
+  const F = frame(W, H, 0, Math.max(...M) * 1.04, Math.min(...P), Math.max(...P), own ? `M (kNm), yük doğrultusu ${num(S.view.alpha, 1)}°` : `M (kNm), açı ${S.ang}°` + ((showAll || S.pick) ? ' · yükler M = √(My²+Mz²)' : ''), 'P (kN), basınç +');
+  let s = F.g, leg = [];
+  if (own){
+    s += poly(F, S.view.pm_lib, 'stroke="#2563c9" stroke-width="2" stroke-dasharray="6 4"'); leg.push(['dash', '#2563c9', 'kütüphane × φ']);
+    if (S.view.pm_gsd){ s += poly(F, S.view.pm_gsd, 'stroke="#d4650f" stroke-width="2"'); leg.push(['line', '#d4650f', 'GSD noktaları']); }
+  } else {
+    if (S.lay.libd){ s += poly(F, a.lib_design, 'stroke="#2563c9" stroke-width="2" stroke-dasharray="6 4"'); leg.push(['dash', '#2563c9', 'kütüphane × φ']); }
+    if (S.lay.libn){ s += poly(F, a.lib_nominal, 'stroke="#2563c9" stroke-width="2"'); leg.push(['line', '#2563c9', 'kütüphane']); }
+    if (S.lay.gsdd){ a.points.forEach((p, i) => { s += `<circle cx="${F.X(p.Mu_gsd)}" cy="${F.Y(p.Pu)}" r="4" fill="#fff" stroke="#d4650f" stroke-width="2"/><circle class="hp" data-i="${i}" data-k="d" cx="${F.X(p.Mu_gsd)}" cy="${F.Y(p.Pu)}" r="9" fill="transparent"/>`; }); leg.push(['ring', '#d4650f', 'GSD gerçek']); }
+    if (S.lay.gsdn && a.points.some(p => p.Pn != null)){ a.points.forEach((p, i) => { if (p.Pn == null) return; s += `<circle cx="${F.X(p.Mn_gsd)}" cy="${F.Y(p.Pn)}" r="4.5" fill="#d4650f" stroke="#fff" stroke-width="2"/><circle class="hp" data-i="${i}" data-k="n" cx="${F.X(p.Mn_gsd)}" cy="${F.Y(p.Pn)}" r="9" fill="transparent"/>`; }); leg.push(['dot', '#d4650f', 'GSD ÷ φ']); }
+    if (showAll && !S.pick){ loads.forEach(L => { const x = F.X(Math.hypot(L.My, L.Mz)), y = F.Y(L.Pu); s += `<circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="3" fill="#7a3fb8" fill-opacity=".5"/><circle class="hl" data-n="${esc(L.name)}" cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="6" fill="transparent" style="cursor:pointer"/>`; }); leg.push(['dot', '#7a3fb8', 'yükler']); }
+  }
+  if (S.pick){
+    const L = S.pick, m = Math.hypot(L.My, L.Mz), x = F.X(m), y = F.Y(L.Pu);
+    s += `<line x1="${F.L}" x2="${x}" y1="${y}" y2="${y}" stroke="#7a3fb8" stroke-dasharray="2 3"/><circle cx="${x}" cy="${y}" r="7" fill="#7a3fb8" stroke="#1f2328" stroke-width="2"/>`;
+    leg.push(['dot', '#7a3fb8', 'seçili yük']);
+  }
+  return `<svg width="${W}" height="${H}" role="img" aria-label="P-M eğrisi" style="display:block">${s}${legend(F, W, leg)}</svg>`;
+}
+
+function mmChart(W, H){
+  const v = S.view; if (!v || !v.mm_lib || !v.mm_lib.length) return '';
+  const xs = [], ys = []; [v.mm_lib, v.mm_gsd || []].forEach(c => c.forEach(p => { xs.push(p[0]); ys.push(p[1]); })); xs.push(v.My); ys.push(v.Mz);
+  const F = frame(W, H, Math.min(...xs) * 1.05, Math.max(...xs) * 1.05, Math.min(...ys) * 1.05, Math.max(...ys) * 1.05, 'My (kNm)', `Mz (kNm) · P = ${f0(v.Pu)} kN`, true);
+  let s = F.g + polyXY(F, v.mm_lib, 'stroke="#2563c9" stroke-width="2" stroke-dasharray="6 4"');
+  const leg = [['dash', '#2563c9', 'kütüphane × φ']];
+  if (v.mm_gsd && v.mm_gsd.length){ s += polyXY(F, v.mm_gsd, 'stroke="#d4650f" stroke-width="2"'); leg.push(['line', '#d4650f', 'GSD noktaları']); }
+  s += `<line x1="${F.X(0)}" y1="${F.Y(0)}" x2="${F.X(v.My)}" y2="${F.Y(v.Mz)}" stroke="#7a3fb8" stroke-dasharray="2 3"/><circle cx="${F.X(v.My)}" cy="${F.Y(v.Mz)}" r="6" fill="#7a3fb8" stroke="#1f2328" stroke-width="2"/>`;
+  leg.push(['dot', '#7a3fb8', 'yük']);
+  return `<svg width="${W}" height="${H}" role="img" aria-label="My-Mz eğrisi" style="display:block">${s}${legend(F, W, leg)}</svg>`;
+}
+
+function sectionSvg(sec, size){
+  const pts = sec.outline; let x0 = 1e18, x1 = -1e18, y0 = 1e18, y1 = -1e18;
+  pts.forEach(p => { x0 = Math.min(x0, p[0]); x1 = Math.max(x1, p[0]); y0 = Math.min(y0, p[1]); y1 = Math.max(y1, p[1]); });
+  const pad = 10, s = (size - 2 * pad) / Math.max(x1 - x0, y1 - y0), W = (x1 - x0) * s + 2 * pad, H = (y1 - y0) * s + 2 * pad;
+  const X = v => pad + (v - x0) * s, Y = v => pad + (y1 - v) * s;
+  const path = p => 'M' + p.map(q => X(q[0]).toFixed(1) + ',' + Y(q[1]).toFixed(1)).join('L') + 'Z';
+  const d = path(sec.outline) + (sec.holes || []).map(path).join('');
+  const rb = Math.max(1.4, sec.dbar / 2 * s);
+  return `<svg width="${W.toFixed(0)}" height="${H.toFixed(0)}" role="img" aria-label="Kesit ve donatı" style="display:block"><path d="${d}" fill="#e9ecef" stroke="#8c959f" stroke-width="1.5" fill-rule="evenodd"/>${sec.bars.map(b => `<circle cx="${X(b[0]).toFixed(1)}" cy="${Y(b[1]).toFixed(1)}" r="${rb.toFixed(1)}" fill="#1f2328"/>`).join('')}</svg>`;
+}
+
+// ---------------------------------------------------------------- page
+function visibleLoads(){ const L = (S.res && S.res.loads) || []; return S.pier ? L.filter(x => x.pier === S.pier) : L; }
+
+function tiles(){
+  const r = S.res, sm = r.summary || {}, m = r.materials;
+  const t = [
+    ['Kesit alanı (resimden / GSD)', pc(sm.area_diff, 3), `${m.bars} çubuk × Ø${num(m.dbar, 1)} mm · ${esc(r.section_type || '')}`],
+    ['P-M en büyük fark (açı 0°, M ≥ %5 Mmaks)', pc(sm.pm_max_diff), sm.pm_max_at != null ? `P = ${f0(sm.pm_max_at)} kN · tasarım eğrileri` : ''],
+    ['En büyük oran: GSD / kütüphane', sm.r_gsd_max != null ? `${f3(sm.r_gsd_max)} / ${f3(sm.r_lib_max)}` : '—', sm.r_gsd_max_name ? esc(sm.r_gsd_max_name) + (sm.r_diff_max != null ? ` · en büyük fark (≥0,3) ${pc(sm.r_diff_max)}` : '') : ''],
+    ['φ ve malzeme', r.export ? 'AASHTO + GSD φ' : 'AASHTO φ', `fck ${num(m.fck, 1)} · fy ${num(m.fy, 0)} MPa (${esc(m.fy_source)}) · Es ${esc(m.Es_source)}`]];
+  return `<div class="tiles">${t.map(x => `<div class="tile"><span class="k">${x[0]}</span><span class="v">${x[1]}</span><span class="n">${x[2]}</span></div>`).join('')}</div>`;
+}
+
+function layersBar(){
+  const a = S.res.pm[S.ang] || {points:[]}, hasN = a.points && a.points.some(p => p.Pn != null), own = S.ang === 'own';
+  const c = (k, l, sw, dis) => `<label${dis ? ' style="opacity:.45"' : ''}><input type="checkbox" data-lay="${k}" ${S.lay[k] && !dis ? 'checked' : ''} ${dis ? 'disabled' : ''}>${sw}${l}</label>`;
+  const loads = visibleLoads(), sorted = loads.filter(L => L.r_gsd != null).sort((x, y) => y.r_gsd - x.r_gsd);
+  return `<div class="layers"><div class="r"><span class="h">NOMİNAL</span>
+  ${c('gsdn', 'GSD ÷ φ', '<span style="width:9px;height:9px;border-radius:50%;background:#d4650f;display:inline-block"></span>', own || !hasN)}
+  ${c('libn', 'kütüphane', '<span style="width:16px;height:2px;background:#2563c9;display:inline-block"></span>', own)}
+  <span class="h" style="margin-left:8px">TASARIM (φ'li)</span>
+  ${c('gsdd', 'GSD gerçek eğrisi', '<span style="width:9px;height:9px;border:2px solid #d4650f;border-radius:50%;display:inline-block"></span>', own)}
+  ${c('libd', 'kütüphane × φ', '<span style="width:16px;border-top:2px dashed #2563c9;display:inline-block"></span>', own)}
+  ${!hasN && !own ? '<span class="muted" style="font-size:11px">GSD ÷ φ için dışa aktarım dosyası gerekli (GSD klasörleri)</span>' : ''}</div>
+  <div class="r"><span class="h">YÜKLER</span>${c('loads', 'hepsi (' + loads.length + ')', '<span style="width:7px;height:7px;border-radius:50%;background:#7a3fb8;opacity:.6;display:inline-block"></span>', own)}
+  <label>Tek yük <select id="selOne" style="max-width:320px"><option value="">— yok —</option>${sorted.map((L, k) => `<option value="${esc(L.name)}" ${S.pick && S.pick.name === L.name ? 'selected' : ''}>#${k + 1} ${esc(L.name)} · ${f3(L.r_gsd)}</option>`).join('')}</select></label>
+  ${S.pick ? `<span style="font-size:12px">Pu ${f0(S.pick.Pu)} kN · My ${f0(S.pick.My)} · Mz ${f0(S.pick.Mz)} kNm · oran GSD ${f3(S.pick.r_gsd)} / kütüphane ${f3(S.pick.r_lib)}${S.pick.r_gsd_pts != null ? ' / GSD noktaları ' + f3(S.pick.r_gsd_pts) : ''}</span>` : ''}</div></div>`;
+}
+
+function pointsTable(){
+  const a = S.res.pm[S.ang === 'own' ? '0' : S.ang]; if (!a || !a.points.length) return '<div class="empty">GSD noktası yok (90° için dışa aktarım dosyası gerekli).</div>';
+  const mx = Math.max(...a.points.map(p => p.Mu_gsd)), hasN = a.points.some(p => p.Pn != null);
+  return `<div class="box" style="max-height:300px;overflow:auto"><table><tr><th>Pu (kN)</th><th>Mu GSD</th><th>Mu kütüphane</th><th>Fark</th>${hasN ? '<th>φ GSD</th><th>φ AASHTO</th><th>Fark (nominal)</th>' : ''}</tr>
+  ${a.points.map(p => { const inR = p.Mu_gsd >= .05 * mx, big = inR && p.diff != null && Math.abs(p.diff) >= 1;
+    return `<tr><td>${f0(p.Pu)}</td><td>${f0(p.Mu_gsd)}</td><td>${f0(p.Mu_lib)}</td><td class="${big ? 'flag' : inR ? '' : 'muted'}">${pc(p.diff)}</td>${hasN ? `<td>${f3(p.phi_gsd)}</td><td>${f3(p.phi_lib)}</td><td class="${inR ? '' : 'muted'}">${pc(p.diff_n)}</td>` : ''}</tr>`; }).join('')}</table></div>
+  <div class="muted" style="font-size:11px;margin-top:4px">Gri: M &lt; %5 Mmaks (saf çekme ucu; küçük momentlerde yüzde büyük görünür).</div>`;
+}
+
+function loadsTable(){
+  let L = visibleLoads().slice(); if (!L.length) return '';
+  const hasPts = L.some(x => x.r_gsd_pts != null);
+  const key = {g: x => -(x.r_gsd ?? -1), l: x => -(x.r_lib ?? -1), d: x => (x.diff == null ? 1e9 : x.diff), n: x => x.name}[S.sort];
+  L.sort((a, b) => { const ka = key(a), kb = key(b); return ka < kb ? -1 : ka > kb ? 1 : 0; });
+  const total = L.length; if (S.show) L = L.slice(0, S.show);
+  return `<div class="box"><div style="padding:10px 12px;display:flex;gap:14px;align-items:center;flex-wrap:wrap;border-bottom:1px solid var(--soft)">
+  <b>Tasarım yüklerinin oranları</b><span class="muted" style="font-size:12px">${total} yük${S.pier ? ' (' + esc(S.pier) + ')' : ''} · satıra tıklayın: yük grafikte gösterilir</span><span style="flex:1"></span>
+  <label style="font-size:12px">Göster <select id="selShow"><option value="25" ${S.show === 25 ? 'selected' : ''}>En büyük 25</option><option value="100" ${S.show === 100 ? 'selected' : ''}>100</option><option value="0" ${!S.show ? 'selected' : ''}>Tümü (${total})</option></select></label>
+  <label style="font-size:12px">Sırala <select id="selSort"><option value="g" ${S.sort === 'g' ? 'selected' : ''}>GSD oranı ↓</option><option value="l" ${S.sort === 'l' ? 'selected' : ''}>Kütüphane oranı ↓</option><option value="d" ${S.sort === 'd' ? 'selected' : ''}>Fark ↑ (en düşük önce)</option><option value="n" ${S.sort === 'n' ? 'selected' : ''}>Ad</option></select></label></div>
+  <div style="max-height:420px;overflow:auto"><table class="lt"><tr><th class="l">#</th><th class="l">Yük kombinasyonu</th><th class="l">Ayak/eleman</th><th class="l">Tür</th><th>Pu (kN)</th><th>My (kNm)</th><th>Mz (kNm)</th><th>GSD oranı</th><th>Kütüphane oranı</th>${hasPts ? '<th title="GSD\'nin kendi düzenli noktalarından">GSD noktaları</th>' : ''}<th>Fark</th></tr>
+  ${L.map((x, i) => `<tr data-n="${esc(x.name)}" class="${S.pick && S.pick.name === x.name ? 'pick' : ''}"><td class="l muted">${i + 1}</td><td class="l">${esc(x.name)}</td><td class="l">${esc(x.pier || '')}</td><td class="l muted">${esc(x.kind)}</td><td>${f0(x.Pu)}</td><td>${f0(x.My)}</td><td>${f0(x.Mz)}</td><td><b>${f3(x.r_gsd)}</b></td><td>${f3(x.r_lib)}</td>${hasPts ? `<td>${f3(x.r_gsd_pts)}</td>` : ''}<td>${pc(x.diff, 1)}</td></tr>`).join('')}</table></div>
+  <div class="muted" style="font-size:11px;padding:6px 12px">Oran = başlangıçtan yük noktasına ışın / kapasite yüzeyi (GSD'nin yöntemi). İki eksenli kutu kesit yüklerinde GSD, her yük için kendi eğrisini kullandığından kütüphaneden %7'ye kadar yüksek (güvenli yönde) oran verebilir; "GSD noktaları" sütunu bu payı ayırır.</div></div>`;
+}
+
+function render(){
+  fillSelects();
+  const r = S.res, g = curGroup(), main = $('main');
+  if (!g){ main.innerHTML = `<div class="empty">${S.state && S.state.books.length ? 'Bu dosyada GSD veri sayfası yok.' : 'Dosya ekleyin: “+ Excel ekle”.'}</div>`; return; }
+  if (!g.has_gsd){ main.innerHTML = `<div class="empty">${esc(g.name)}: GSD okuması yok (veri sayfasının damgası boş). Önce GSD sonuçlarını okuyun.</div>`; return; }
+  if (!r){ main.innerHTML = `<div class="empty">${esc(g.name)} · “Hesapla” (ilk seferde kutu kesitte 1-2 dk; sonra önbellekten).</div>`; return; }
+  const notes = (r.notes || []).map(n => `<div class="note${r.ok ? '' : ' err'}">${esc(n)}</div>`).join('');
+  if (!r.ok){ main.innerHTML = `<div class="notes">${notes}</div>`; return; }
+  const W = Math.max(520, Math.min(680, main.clientWidth - 640));
+  main.innerHTML = `${notes ? `<div class="notes">${notes}</div>` : ''}
+  <div style="display:flex;gap:10px;align-items:baseline;flex-wrap:wrap"><b style="font-size:16px">${esc(r.group_no != null ? r.group_no + ' · ' : '')}${esc(r.group_name)}</b><span class="muted" style="font-size:11px">${esc(r.book)} · ${esc(r.sheet)} · GSD: ${esc(r.stamp)}${r.export ? ' · dışa aktarım: ' + esc(r.export) : ' · dışa aktarım bulunamadı'}</span></div>
+  ${tiles()}
+  <div class="row"><div class="box" style="width:${W + 2}px;flex:none">${layersBar()}${pmChart(W, 440)}${S.view && S.pick ? `<div style="border-top:1px solid var(--soft)">${mmChart(W, 320)}</div>` : ''}</div>
+  <div style="flex:1;min-width:560px;display:flex;flex-direction:column;gap:10px"><div class="box" style="display:flex;gap:14px;padding:12px;align-items:flex-start;flex-wrap:wrap">${sectionSvg(r.section, 150)}
+  <div style="flex:1;min-width:360px"><b>Kesit kontrolü</b><table style="margin-top:6px"><tr><th class="l">Özellik</th><th>GSD</th><th>Resimden</th><th>Fark</th></tr>${r.section.checks.map(c => `<tr><td class="l" title="${esc(c.note)}">${esc(c.k)}</td><td>${num(c.gsd, 4)}</td><td>${num(c.lib, 4)}</td><td title="${esc(c.note)}">${c.diff == null ? '<span class="muted">resim</span>' : pc(c.diff, 3)}</td></tr>`).join('')}</table></div></div>
+  ${pointsTable()}</div></div>
+  ${loadsTable()}`;
+}
+
+// ---------------------------------------------------------------- actions
+async function busy(text, fn){ $('ovText').textContent = text; $('ov').classList.add('on'); try { return await fn(); } finally { $('ov').classList.remove('on'); } }
+async function refresh(st){ S.state = st || await API.state(); render(); }
+async function runGroup(){
+  const g = curGroup(); if (!g || !g.has_gsd) return;
+  S.res = await busy(`${g.name} hesaplanıyor… (kutu kesitte ilk seferde 1-2 dk)`, () => API.analyse(S.book, S.sheet));
+  S.pick = null; S.view = null; if (S.ang === 'own') S.ang = '0';
+  S.state = await API.state(); render();
+}
+async function pick(name){
+  if (!S.res || !S.res.loads) return;
+  if (!name || (S.pick && S.pick.name === name)){ S.pick = null; S.view = null; if (S.ang === 'own') S.ang = '0'; render(); return; }
+  S.pick = S.res.loads.find(x => x.name === name) || null;
+  S.view = S.pick ? await API.load_view(S.book, S.sheet, name) : null;
+  if (S.view) S.ang = 'own';
+  render();
+}
+
+document.addEventListener('change', async e => {
+  const t = e.target;
+  if (t.id === 'selBook'){ S.book = t.value; S.sheet = null; S.res = null; S.pick = null; S.view = null; render(); }
+  else if (t.id === 'selGroup'){ S.sheet = t.value; S.res = null; S.pick = null; S.view = null; render(); const g = curGroup(); if (g && g.done) runGroup(); }
+  else if (t.id === 'selPier'){ S.pier = t.value; if (S.pick && S.pier && S.pick.pier !== S.pier){ S.pick = null; S.view = null; if (S.ang === 'own') S.ang = '0'; } render(); }
+  else if (t.dataset.lay){ S.lay[t.dataset.lay] = t.checked; render(); }
+  else if (t.id === 'selOne'){ pick(t.value); }
+  else if (t.id === 'selShow'){ S.show = +t.value; render(); }
+  else if (t.id === 'selSort'){ S.sort = t.value; render(); }
+});
+document.addEventListener('click', async e => {
+  const t = e.target.closest('button,tr[data-n],circle.hl'); if (!t) return;
+  if (t.dataset.a){ if (t.dataset.a === 'own' && !S.view) return; S.ang = t.dataset.a; render(); return; }
+  if (t.matches('tr[data-n]') || t.matches('circle.hl')){ pick(t.dataset.n); return; }
+  if (t.dataset.rmdir){ refresh(await API.remove_gsd_dir(t.dataset.rmdir)); return; }
+  switch (t.id){
+    case 'bRun': runGroup(); break;
+    case 'bAdd': refresh(await busy('Dosya okunuyor…', () => API.add_workbook())); break;
+    case 'bReload': if (S.book){ S.res = null; S.pick = null; S.view = null; refresh(await busy('Dosya yeniden okunuyor…', () => API.reload(S.book))); } break;
+    case 'bRemove': if (S.book){ S.res = null; S.pick = null; S.view = null; refresh(await API.remove_workbook(S.book)); } break;
+    case 'bDirs': $('dirs').classList.toggle('on'); break;
+    case 'bAddDir': refresh(await API.add_gsd_dir()); break;
+    case 'bCsv': { const p = await API.save_csv(S.book, S.sheet); if (p) alert('Kaydedildi: ' + p); break; }
+  }
+});
+document.addEventListener('mousemove', e => {
+  const tip = $('tip'), h = e.target.closest && e.target.closest('circle.hp,circle.hl');
+  if (!h || !S.res){ tip.style.display = 'none'; return; }
+  let html = '';
+  if (h.classList.contains('hl')){ const L = S.res.loads.find(x => x.name === h.dataset.n); if (!L) return;
+    html = `<b>${esc(L.name)}</b><div><span>Pu</span><span>${f0(L.Pu)} kN</span></div><div><span>My / Mz</span><span>${f0(L.My)} / ${f0(L.Mz)}</span></div><div><span>Oran GSD / kütüphane</span><span>${f3(L.r_gsd)} / ${f3(L.r_lib)}</span></div><div class="muted"><span>tıklayın: yalnız bu yük</span></div>`; }
+  else { const p = S.res.pm[S.ang].points[+h.dataset.i];
+    html = `<b>GSD noktası</b><div><span>Pu / Mu (φ'li)</span><span>${f0(p.Pu)} / ${f0(p.Mu_gsd)}</span></div><div><span>kütüphane Mu</span><span>${f0(p.Mu_lib)} (${pc(p.diff)})</span></div>` +
+      (p.Pn != null ? `<div><span>Pn / Mn GSD</span><span>${f0(p.Pn)} / ${f0(p.Mn_gsd)}</span></div><div><span>kütüphane Mn</span><span>${f0(p.Mn_lib)} (${pc(p.diff_n)})</span></div><div><span>φ GSD / AASHTO</span><span>${f3(p.phi_gsd)} / ${f3(p.phi_lib)}</span></div>` : ''); }
+  tip.innerHTML = html; tip.style.display = 'block'; tip.style.left = Math.min(e.clientX + 14, innerWidth - 260) + 'px'; tip.style.top = Math.max(e.clientY - 20, 4) + 'px';
+});
+window.addEventListener('resize', () => { if (S.res) render(); });
+
+async function start(){
+  API = ST ? staticApi() : window.pywebview.api;
+  await refresh();
+  window.__nmState = {books: S.state.books.length, groups: S.state.books.reduce((n, b) => n + b.groups.length, 0), version: S.state.version, main: document.getElementById('main').textContent.slice(0, 80)};
+  const q = new URLSearchParams(location.hash.slice(1));      // static checks: #book=..&sheet=..&pick=..
+  if (ST && q.get('sheet')){ S.book = q.get('book') || S.book; S.sheet = q.get('sheet'); S.res = await API.analyse(S.book, S.sheet); if (q.get('loads')) S.lay.loads = true; if (q.get('pier')) S.pier = q.get('pier'); render(); if (q.get('pick')) await pick(q.get('pick')); }
+  else if (ST){ const g = curGroup(); if (g && g.has_gsd){ S.res = await API.analyse(S.book, S.sheet); render(); } }
+}
+window.nmReady = async () => { const st = await API.state(); return {books: st.books.length, groups: st.books.reduce((n, b) => n + b.groups.length, 0)}; };
+if (ST) start(); else window.addEventListener('pywebviewready', start);
+})();
+</script>
+</body>
+</html>

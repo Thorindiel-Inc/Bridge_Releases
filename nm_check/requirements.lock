@@ -1,0 +1,15 @@
+bottle==0.13.5
+cffi==2.1.1
+clr_loader==0.3.1
+et_xmlfile==2.0.0
+meshpy==2026.1.1
+numpy==2.5.5
+openpyxl==3.1.5
+proxy_tools==0.1.0
+pycparser==3.12
+pythonnet==3.2.1
+pywebview==6.2.1
+scipy==1.18.1
+shapely==2.2.0
+structuralcodes==0.7.3
+typing_extensions==4.16.0

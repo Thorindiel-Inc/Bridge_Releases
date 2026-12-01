@@ -1,2 +1,3 @@
 *.bas -text
 manifest.txt text eol=lf
+nm_check/** -text
