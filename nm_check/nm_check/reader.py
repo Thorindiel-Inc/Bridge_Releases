@@ -57,6 +57,8 @@ class GroupData:
     loads: list = field(default_factory=list)       # [(name, Pu, My, Mz, Vy, Vz, T)]
     emf: bytes | None = None                        # section picture
     notes: list = field(default_factory=list)
+    force_stamps: list = field(default_factory=list)   # [(label, text)] MIDAS force reads (M_TESIR_STATIK / _DEPREM / per pier)
+    report: dict = field(default_factory=dict)          # printed report table (report_table.read_report fills it)
 
     @property
     def has_gsd(self) -> bool:
@@ -73,6 +75,7 @@ class ExportData:
     ratios: dict = field(default_factory=dict)
     loads: list = field(default_factory=list)       # [(name, Pu, My, Mz, Vy, Vz, T)]
     emf: bytes | None = None
+    mtime: float | None = None                      # file time of the export (os.path.getmtime)
 
 
 # ---------------------------------------------------------------------------- helpers
@@ -192,6 +195,11 @@ def read_workbook(path: str, groups: list[int] | None = None) -> list[GroupData]
         data_sheets = [s for s, names in local.items()
                        if "M_GSD_OZELLIK" in names and not s.upper().startswith("SABLON")]
         wb = openpyxl.load_workbook(copy, read_only=True, data_only=True)
+        try:
+            from .report_table import read_reports
+            reports = read_reports(z, sheet_paths, data_sheets)
+        except Exception as e:      # the check is optional: the rest still works
+            reports = {"__error__": f"{type(e).__name__}: {e}"}
 
         # group table (8'7 OA_GRUP_TABLO, 8'8 T_GRUP_TABLO): number, name, section type
         gtab = {}
@@ -220,6 +228,10 @@ def read_workbook(path: str, groups: list[int] | None = None) -> list[GroupData]
                 "tesir": rng("M_TESIR_BLOK", "CW26:DE3839"),
                 "damga": rng("M_GSD_DAMGA", "DG5"),
             }
+            stamp_areas = [(lab, rng(nm, "DG2")) for nm, lab in (("M_TESIR_STATIK", "statik"), ("M_TESIR_DEPREM", "deprem"),
+                                                                  ("M_TESIR_AYAK_DAMGA", "ayak")) if names.get(nm)]
+            for _lab, a in stamp_areas:
+                areas["st_" + _lab] = a
             # M_TESIR_NO is a constant (=3) on the data sheets; a cell reference is also accepted
             no_ref = (names.get("M_TESIR_NO") or "").lstrip("=").strip()
             no_const = _num(float(no_ref)) if re.fullmatch(r"-?\d+(\.\d+)?", no_ref) else None
@@ -290,6 +302,20 @@ def read_workbook(path: str, groups: list[int] | None = None) -> list[GroupData]
                     continue
                 g.loads.append((nm.strip(), *[x if x is not None else 0.0 for x in v]))
 
+            for lab, (sc0, sr0, sc1, sr1) in stamp_areas:
+                if lab == "ayak":      # pier | static stamp | seismic stamp
+                    for r in range(sr0, sr1 + 1):
+                        pier = cell(r, sc0)
+                        for k, kind in ((1, "statik"), (2, "deprem")):
+                            t = cell(r, sc0 + k) if sc0 + k <= sc1 else None
+                            if isinstance(t, str) and re.search(r"\d{4}-\d{2}-\d{2} \d{2}:\d{2}", t):
+                                g.force_stamps.append((f"{kind} {pier}", t.strip()))
+                else:
+                    t = cell(sr0, sc0)
+                    if isinstance(t, str) and t.strip():
+                        g.force_stamps.append((lab, t.strip()))
+
+            g.report = reports.get(s) or ({"error": reports["__error__"]} if "__error__" in reports else {})
             g.emf = _section_picture(z, sheet_paths[s])
             if not g.stamp.strip():
                 g.notes.append("GSD okuması yok (damga boş)")
@@ -329,7 +355,7 @@ def read_export(path: str) -> ExportData:
     tmpdir, copy = _copy(path)
     try:
         wb = openpyxl.load_workbook(copy, read_only=True, data_only=True)
-        e = ExportData(path=path)
+        e = ExportData(path=path, mtime=os.path.getmtime(path))
         ws = wb["Property"]
         rows = {}
         for r_i, row in enumerate(ws.iter_rows(min_row=1, max_row=12000, max_col=24, values_only=True), 1):

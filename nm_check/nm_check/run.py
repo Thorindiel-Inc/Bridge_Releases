@@ -15,6 +15,7 @@ from . import __version__
 from .calc import compare_pm, gsd_point_ratios, key_points, ratios, section_key
 from .reader import ExportData, GroupData, find_export, read_export, read_workbook
 from .section import SectionError, build
+from . import report_table, stale
 
 AXIAL_LIMIT = 0.2      # Pu / (Ag fck) limit shown in the window (owner 2026-12-01)
 
@@ -38,6 +39,8 @@ def analyse(g: GroupData, exp: ExportData | None = None, do_ratios: bool = True,
     if not g.has_gsd:
         res["notes"].append("GSD sonucu yok: kontrol yapılmadı")
         return res
+    res["stale"] = stale.check(g, exp)
+    res["report"] = report_table.check(g.report, g.ratios) if not g.report.get("error") else         {"state": "none", "note": "rapor tablosu okunamadı: " + g.report["error"]}
     prop = dict(g.prop)
     if exp:     # the export gives what the data sheet leaves out (fy, Es) - used only when its section agrees
         same = exp.prop.get("Area") and abs(exp.prop["Area"] / prop["Area"] - 1) < 1e-6 and \
@@ -111,6 +114,13 @@ def analyse(g: GroupData, exp: ExportData | None = None, do_ratios: bool = True,
                        "r_pts_diff_max": max(((r["r_gsd_pts"] / r["r_gsd"] - 1) * 100 for r in lg
                                               if r["r_gsd_pts"] and r["r_gsd"] >= 0.3 and r["kind"] != "eksenel"),
                                              key=abs, default=None)})
+    ck = {c[0]: c for c in bs.checks}
+    sm["rho"] = ck.get("Donatı oranı ρ = As / Ag (%)", (0, None))[1]
+    sm["space_min"] = ck.get("Çubuk aralığı en küçük (mm, merkezden)", (0, 0, None))[2]
+    sm["space_max"] = ck.get("Çubuk aralığı en büyük (mm, merkezden)", (0, 0, None))[2]
+    kd = [c[3] for c in kp if c[3] is not None]
+    if kd:
+        sm["kp_max_diff"] = max(kd, key=abs)
     if res.get("loads"):
         top_n = max(res["loads"], key=lambda r: r["n_ratio"])
         sm.update({"n_ratio_max": top_n["n_ratio"], "n_ratio_max_name": top_n["name"], "n_limit": AXIAL_LIMIT,

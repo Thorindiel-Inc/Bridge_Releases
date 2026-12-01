@@ -232,6 +232,9 @@ def write_csv(res: dict, path: str):
     with open(path, "w", newline="", encoding="utf-8-sig") as fh:
         w = csv.writer(fh, delimiter=";")
         w.writerow([f"N-M kontrolü {res.get('tool', '')}", res["book"], res["sheet"], res.get("stamp", "")])
+        st, rp = res.get("stale") or {}, res.get("report") or {}
+        w.writerow(["GSD güncel mi", st.get("state", ""), " | ".join(st.get("lines") or [])])
+        w.writerow(["Rapor tablosu", rp.get("state", ""), rp.get("note", ""), f"eşit {rp.get('equal', '')} / {rp.get('calculated', '')}"])
         w.writerow([]); w.writerow(["Kesit", "GSD", "Kütüphane", "Fark %", "Not"])
         for c in res["section"]["checks"] + res.get("key_points", []):
             w.writerow([c["k"], f(c["gsd"]), f(c["lib"]), f(c["diff"]), c["note"]])
