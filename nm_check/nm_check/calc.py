@@ -178,9 +178,10 @@ def gsd_point_ratios(detail: dict, loads: list) -> dict:
     return out
 
 
-def design_domain(bs: BuiltSection, key: str, num_theta: int = 73, num: int = 150) -> np.ndarray:
-    """phi-reduced N-My-Mz points [(P kN comp +, My, Mz)], cached per section key."""
-    h = hashlib.sha256((key + f"|{num_theta}|{num}|v1").encode()).hexdigest()[:24]
+def domain_points(bs: BuiltSection, key: str, num_theta: int = 73, num: int = 150) -> np.ndarray:
+    """Nominal N-My-Mz points with the AASHTO phi of each strain plane: [(P kN comp +, My, Mz, phi)], cached per
+    section key (the surface takes 15-120 s the first time)."""
+    h = hashlib.sha256((key + f"|{num_theta}|{num}|v2").encode()).hexdigest()[:24]
     f = os.path.join(_cache_dir(), h + ".npy")
     if os.path.exists(f):
         return np.load(f)
@@ -191,9 +192,57 @@ def design_domain(bs: BuiltSection, key: str, num_theta: int = 73, num: int = 15
     et = (st[:, [0]] - st[:, [2]] * B[:, 0] + st[:, [1]] * B[:, 1]).max(axis=1)
     ecl = bs.fy / bs.Es
     phi = np.clip(0.75 + 0.15 * (et - ecl) / (ETL - ecl), 0.75, 0.9)
-    D = np.c_[phi * -F[:, 0] / 1e3, phi * F[:, 1] / 1e6, phi * F[:, 2] / 1e6]
+    D = np.c_[-F[:, 0] / 1e3, F[:, 1] / 1e6, F[:, 2] / 1e6, phi]
     np.save(f, D)
     return D
+
+
+def design_domain(bs: BuiltSection, key: str, num_theta: int = 73, num: int = 150) -> np.ndarray:
+    """phi-reduced N-My-Mz points [(P kN comp +, My, Mz)]."""
+    D = domain_points(bs, key, num_theta, num)
+    return D[:, :3] * D[:, [3]]
+
+
+def nominal_domain(bs: BuiltSection, key: str, num_theta: int = 73, num: int = 150) -> np.ndarray:
+    return domain_points(bs, key, num_theta, num)[:, :3]
+
+
+def gsd_points_surface_nominal(detail: dict):
+    """GSD's regular points divided by GSD's own phi of each point (export 'P-M detail')."""
+    pts = [(r[0] / r[4], r[1] / r[4], r[2] / r[4]) for a, rows in detail.items()
+           if a is not None and abs(a / 15 - round(a / 15)) < 1e-6 for r in rows if None not in r[:3] and r[4]]
+    return Surface(pts) if len(pts) >= 20 else None
+
+
+def _seg_dist(c, A, B):
+    """distance from point c to the segments A[i]-B[i] (arrays n x 3)"""
+    d = B - A
+    L2 = np.einsum("ij,ij->i", d, d)
+    t = np.clip(np.einsum("ij,ij->i", c - A, d) / np.where(L2 > 0, L2, 1), 0, 1)
+    P = A + d * t[:, None]
+    return np.sqrt(np.einsum("ij,ij->i", c - P, c - P))
+
+
+def gsd_load_curve(blocks: list, load, r_gsd: float, tol: float = 0.01):
+    """GSD's own curve of one load: the 'P-M detail' block on which the load's GSD capacity point (load / ratio) lies.
+    blocks: [(angle, [(Pu, My, Mz, eps, phi)])]. Returns (angle, rows, relative distance) or None. GSD writes one such
+    curve per load after its regular 15 deg curves (2026-12-01: 182 of 220 loads of a box group found within 1e-3)."""
+    if not blocks or not r_gsd or r_gsd <= 0:
+        return None
+    v = np.array(load[:3], float)
+    if not np.any(np.abs(v) > 1e-9):
+        return None
+    c = v / r_gsd
+    scale = max(float(np.linalg.norm(c)), 1e-9)
+    best = None
+    for ang, rows in blocks:
+        Q = np.array([r[:3] for r in rows if None not in r[:3]], float)
+        if len(Q) < 2:
+            continue
+        d = float(_seg_dist(c, Q[:-1], Q[1:]).min()) / scale
+        if best is None or d < best[2]:
+            best = (ang, rows, d)
+    return best if best and best[2] <= tol else None
 
 
 def section_key(prop: dict, emf: bytes, bs: BuiltSection) -> str:

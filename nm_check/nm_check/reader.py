@@ -68,7 +68,8 @@ class ExportData:
     path: str
     prop: dict = field(default_factory=dict)
     concrete_law: str = ""
-    detail: dict = field(default_factory=dict)      # neutral-axis angle -> [(Pu, My, Mz, eps_st, phi)]
+    detail: dict = field(default_factory=dict)      # neutral-axis angle -> [(Pu, My, Mz, eps_st, phi)] (regular curves)
+    blocks: list = field(default_factory=list)      # every 'P-M detail' block in order: [(angle, rows)] (incl. per-load)
     ratios: dict = field(default_factory=dict)
     loads: list = field(default_factory=list)       # [(name, Pu, My, Mz, Vy, Vz, T)]
     emf: bytes | None = None
@@ -366,9 +367,12 @@ def read_export(path: str) -> ExportData:
                 if any(isinstance(x, str) and x.startswith("Neutral axis rotation angle") for x in row if x):
                     a = next(_num(x) for x in row if _num(x) is not None)
                     # GSD writes its regular curves (0-360 deg in 15 deg steps) first, then one curve per load at
-                    # irregular angles; only the first block of an angle is kept (the regular one).
+                    # irregular angles; e.detail keeps the first block of an angle (the regular one), e.blocks every
+                    # block in order (the per-load curves for the picked-load view).
+                    e.blocks.append((a, []))
                     if a in e.detail:
-                        ang = None
+                        ang = "dup"
+                        cols = None
                         continue
                     ang = a
                     e.detail[ang] = []
@@ -381,7 +385,10 @@ def read_export(path: str) -> ExportData:
                     continue
                 if cols and _num(row[cols["No"]]) is not None:
                     get = lambda k: _num(row[cols[k]]) if k in cols else None
-                    e.detail[ang].append((get("Pu"), get("My"), get("Mz"), get("εst"), get("redu. factor")))
+                    rec = (get("Pu"), get("My"), get("Mz"), get("εst"), get("redu. factor"))
+                    e.blocks[-1][1].append(rec)
+                    if ang != "dup":
+                        e.detail[ang].append(rec)
         # ratios
         if "P-My-Mz Curve" in wb.sheetnames:
             hr_seen = False

@@ -18,7 +18,8 @@ import threading
 import traceback
 
 from . import __version__
-from .calc import Surface, design_domain, gsd_points_surface
+from .calc import (Surface, design_domain, gsd_load_curve, gsd_points_surface, gsd_points_surface_nominal,
+                   nominal_domain)
 from .reader import find_export, read_export, read_workbook
 from .run import analyse
 
@@ -122,12 +123,14 @@ class Api:
             if d not in self._settings["gsd_dirs"]:
                 self._settings["gsd_dirs"].append(d)
                 self._save()
+                self._results.clear(); self._ctx.clear()     # results are made again with the export found
         return self.state()
 
     def remove_gsd_dir(self, d):
         if d in self._settings["gsd_dirs"]:
             self._settings["gsd_dirs"].remove(d)
             self._save()
+            self._results.clear(); self._ctx.clear()
         return self.state()
 
     def reload(self, path):
@@ -155,7 +158,11 @@ class Api:
                     r["pier"] = pier_of(r["name"])
                 if ctx:
                     ctx["lib"] = Surface(design_domain(ctx["bs"], ctx["key"]))
-                    ctx["gsd"] = gsd_points_surface(ctx["exp"].detail) if ctx.get("exp") else None
+                    ctx["lib_nom"] = Surface(nominal_domain(ctx["bs"], ctx["key"]))
+                    ex = ctx.get("exp")
+                    ctx["gsd"] = gsd_points_surface(ex.detail) if ex else None
+                    ctx["gsd_nom"] = gsd_points_surface_nominal(ex.detail) if ex else None
+                    ctx["blocks"] = ex.blocks if ex else []
                     res["has_gsd_points"] = ctx["gsd"] is not None
                 res = _clean(res)
                 self._results[(book, sheet)] = res
@@ -176,13 +183,32 @@ class Api:
 
     @staticmethod
     def _view(ctx, L):
+        """Every layer of the 0 / 90 deg view, along the load's own moment direction (P-M) and at its P (My-Mz):
+        library design (pm_lib) and nominal (pm_lib_nom) cut from the library surfaces; GSD real / GSD / phi from
+        GSD's own curve of this load when the export has it (gsd_load: points with phi), else cut from the surface
+        of GSD's regular points (pm_gsd / pm_gsd_nom). Capacity points: load / ratio for GSD and the library."""
         alpha = math.atan2(L["Mz"], L["My"])
-        out = {"name": L["name"], "alpha": math.degrees(alpha), "Pu": L["Pu"], "My": L["My"], "Mz": L["Mz"],
-               "M": math.hypot(L["My"], L["Mz"]),
-               "pm_lib": ctx["lib"].pm_curve(alpha), "mm_lib": ctx["lib"].contour(L["Pu"])}
+        M = math.hypot(L["My"], L["Mz"])
+        out = {"name": L["name"], "alpha": math.degrees(alpha), "Pu": L["Pu"], "My": L["My"], "Mz": L["Mz"], "M": M,
+               "r_gsd": L.get("r_gsd"), "r_lib": L.get("r_lib"),
+               "pm_lib": ctx["lib"].pm_curve(alpha), "mm_lib": ctx["lib"].contour(L["Pu"]),
+               "pm_lib_nom": ctx["lib_nom"].pm_curve(alpha), "mm_lib_nom": ctx["lib_nom"].contour(L["Pu"])}
         if ctx.get("gsd"):
             out["pm_gsd"] = ctx["gsd"].pm_curve(alpha)
             out["mm_gsd"] = ctx["gsd"].contour(L["Pu"])
+        if ctx.get("gsd_nom"):
+            out["pm_gsd_nom"] = ctx["gsd_nom"].pm_curve(alpha)
+            out["mm_gsd_nom"] = ctx["gsd_nom"].contour(L["Pu"])
+        hit = gsd_load_curve(ctx.get("blocks") or [], (L["Pu"], L["My"], L["Mz"]), L.get("r_gsd"))
+        if hit:
+            ang, rows, dist = hit
+            pts = [{"Pu": r[0], "M": math.hypot(r[1], r[2]), "My": r[1], "Mz": r[2], "phi": r[4],
+                    "Pn": (r[0] / r[4]) if r[4] else None, "Mn": (math.hypot(r[1], r[2]) / r[4]) if r[4] else None}
+                   for r in rows if None not in r[:3]]
+            out["gsd_load"] = {"angle": ang, "dist": dist, "points": pts}
+        for k, r in (("cap_gsd", L.get("r_gsd")), ("cap_lib", L.get("r_lib"))):
+            if r and r > 0:
+                out[k] = {"Pu": L["Pu"] / r, "M": M / r, "My": L["My"] / r, "Mz": L["Mz"] / r}
         return out
 
     def save_csv(self, book, sheet):
