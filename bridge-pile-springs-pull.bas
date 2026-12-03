@@ -1,0 +1,606 @@
+Attribute VB_Name = "TEMEL_YAY_CEK"
+Option Explicit
+' ============================================================================
+'  TEMEL_YAY_CEK - pulls the pile-spring inputs of the foundation workbook (8'8_GEN_..._T_...) into the hidden sheet
+'  TEMEL_YAY of the main workbook, for the pile-group gate of MIDAS_KOPRU (docs/global-input/bridge-py-gate-plan.md,
+'  stage S2; the layout is the TEMEL_YAY contract of section 13.2, which this module follows to the letter).
+' ----------------------------------------------------------------------------
+'  Source: the 8'8 file, asked in a file dialog (default = the 8'8_GEN_*.xlsm next to this workbook), opened read-only
+'  and hidden in this Excel without updating links (events and calculation off, so the saved values are read), closed
+'  without saving (as DEGER_CAGIRMA OpenSource). A copy already open in this Excel is used as it is and left open; the
+'  stamp then holds the time of its last save, and a warning says that its unsaved edits are included.
+'  Target: sheet TEMEL_YAY of this workbook, made when missing, hidden (xlSheetHidden, not very hidden: the owner may
+'  look), cleared and written again on every pull, values only (texts as texts, no formula). Workbook names, replaced on
+'  every pull:
+'    M_TY_PY    = TEMEL_YAY row 2 (the group-number header row of the PY bands, as M_PY_GRUP in 8'8)
+'    M_TY_DAMGA = the stamp row (A 'TEMEL_YAY', B 8'8 full path, C its saved time, D the pull time, E this tool + version)
+'    M_TY_GRUP  = the group rows written (A:AL), one per T_GRUP_TABLO row with a group number, at most 20
+'    M_TY_AYAK  = the pier rows written (A:D), one per labelled row of the 8'8 pier table G_AYAK_TABLOSU
+'  Part 1 (rows 1-1310): the values of the 8'8 PY sheet (found by its workbook name M_PY_GRUP) at the same addresses,
+'    copied as an array (.Value), never through the clipboard. No PY sheet: part 1 empty, every band column 0, warned.
+'  Part 3 columns: A group, B group name (T_GRUP_TABLO column 2), C:D T_KAZIK_ADET_X / _Y, E:F T_KAZIK_ARALIK_X / _Y,
+'    G T_KAZIK_BOY, H T_KAZIK_ELEMAN, I T_KAZIK_UC_KV, J T_AG_BOYU, K T_RIJITLIK_KAZIK, L T_DOLGU_YUKSEKLIK,
+'    M T_BIRIM_AGIRLIK_DOLGU, N:Y the 6 T_ZEMIN_TABAKA pairs (bottom depth, kh), Z:AE the EV row and AF:AK the DC row of
+'    T_YUK_KATSAYI (Servis, STR Maks, STR-4 Maks, STR Min, TKDY, H-TKDY), AL the PY band column of the group (0 = none).
+'    Each value is the cell of its name on the group's sheet row, as MIDAS_TEMEL GrpVal / GrpCell read it; values are
+'    copied as they are (an empty cell stays empty), the checks of the values belong to MIDAS_KOPRU.
+'  Part 4 columns: A pier label (column 1, trimmed text), B T_GRUP_NO on that row (empty if none), C Temel Tip
+'    (column 7, text), D pile diameter (column 11).
+'  The pull stops (and writes nothing) when a name is missing, a group-row name is not on the sheet of T_GRUP_TABLO or
+'  does not cover a group's row, T_YUK_KATSAYI is not 2 x 6, the 8'8 file has no group or no pier, or the pier rows
+'  would reach the reserved phase-2 block (row 1400).
+'  Entries: TEMEL_YAY_CEK_AC (macro window), TEMEL_YAY_CEK_RUN srcPath [, silent] (scripted; silent = no dialog,
+'  returns 'OK' + the summary or 'FAIL: ' + the reason).
+'  Not in the manifest yet (tools/bridge_py/ until the owner releases it).
+' ============================================================================
+
+Private Const SCRIPT_ID As String = "bridge-pile-springs-pull"
+Private Const SCRIPT_VERSION As String = "2026-12-01a"
+Private Const SCRIPT_CHANGELOG As String = "New: pulls the PY bands, the group-row T_ inputs and the pier table of the closed 8'8 foundation workbook into the hidden sheet TEMEL_YAY (names M_TY_PY, M_TY_DAMGA, M_TY_GRUP, M_TY_AYAK) for the pile-group gate of MIDAS_KOPRU"
+' macro-window row(s) of this module (PANEL reads them): order|group|title|macro|sheet|text|fields[|modules]
+'@TOOL 59|MIDAS modelleri|Temel yaylar\u0131 (8'8'den \u00E7ek)|TEMEL_YAY_CEK_AC||8'8 temel dosyas\u0131ndan (salt okunur a\u00E7\u0131l\u0131r, kaydedilmeden kapat\u0131l\u0131r) PY bantlar\u0131n\u0131, grup girdilerini (T_ adlar\u0131) ve ayak tablosunu gizli TEMEL_YAY sayfas\u0131na \u00E7eker; K\u00F6pr\u00FC genel modelinin kaz\u0131k grubu se\u00E7ene\u011Fi bunlar\u0131 okur. Dosya sorulur, varsay\u0131lan bu dosyan\u0131n yan\u0131ndaki 8'8.|
+
+Private Const MSG_TITLE As String = "TEMEL_YAY_CEK"
+Private Const SH_TY As String = "TEMEL_YAY"
+Private Const SRC_PATTERN As String = "8'8_GEN_*.xlsm"
+Private Const FD_PICKER As Long = 3            ' msoFileDialogFilePicker
+' ---- TEMEL_YAY layout: the rows of the contract (bridge-py-gate-plan.md 13.2); the sheet's own layout, not inputs ----
+Private Const ROW_PY_LAST As Long = 1310       ' part 1 = rows 1 .. this
+Private Const ROW_PY_HDR As Long = 2           ' group-number header row of the bands (PY_SAYFA R_HDR) = M_TY_PY
+Private Const ROW_STAMP As Long = 1320         ' part 2 = M_TY_DAMGA (columns 1-5)
+Private Const NCOL_STAMP As Long = 5
+Private Const ROW_G_HDR As Long = 1322         ' part 3 header
+Private Const ROW_G0 As Long = 1323            ' part 3 first data row
+Private Const MAX_GROUPS As Long = 20
+Private Const NCOL_G As Long = 38              ' part 3 columns A .. AL
+Private Const ROW_A_HDR As Long = 1346         ' part 4 header
+Private Const ROW_A0 As Long = 1347            ' part 4 first data row
+Private Const NCOL_A As Long = 4               ' part 4 columns A .. D
+Private Const ROW_PHASE2 As Long = 1400        ' reserved phase-2 block (section 12), not written
+' ---- part 3 column numbers ----
+Private Const GC_NAME As Long = 2
+Private Const GC_ROW0 As Long = 3              ' C .. L = the names of GRP_NAMES in this order
+Private Const GC_GAMMA As Long = 13            ' M
+Private Const GC_LAY0 As Long = 14             ' N .. Y
+Private Const N_PAIRS As Long = 6
+Private Const GC_EV0 As Long = 26              ' Z .. AE
+Private Const GC_DC0 As Long = 32              ' AF .. AK
+Private Const GC_BAND As Long = 38             ' AL
+Private Const N_CLASS As Long = 6
+' ---- 8'8 names ----
+Private Const N_PY As String = "M_PY_GRUP"
+Private Const N_GTAB As String = "T_GRUP_TABLO"
+Private Const N_GROUP As String = "T_GRUP_NO"
+Private Const N_PIERS As String = "G_AYAK_TABLOSU"
+Private Const N_LAYERS As String = "T_ZEMIN_TABAKA"
+Private Const N_FAC As String = "T_YUK_KATSAYI"
+Private Const N_GAMMA As String = "T_BIRIM_AGIRLIK_DOLGU"
+Private Const GRP_NAMES As String = "T_KAZIK_ADET_X,T_KAZIK_ADET_Y,T_KAZIK_ARALIK_X,T_KAZIK_ARALIK_Y,T_KAZIK_BOY,T_KAZIK_ELEMAN,T_KAZIK_UC_KV,T_AG_BOYU,T_RIJITLIK_KAZIK,T_DOLGU_YUKSEKLIK"
+Private Const COL_LABEL As Long = 1
+Private Const COL_TYPE As Long = 7
+Private Const COL_PD As Long = 11
+' ---- names written here ----
+Private Const M_TY_PY As String = "M_TY_PY"
+Private Const M_TY_DAMGA As String = "M_TY_DAMGA"
+Private Const M_TY_GRUP As String = "M_TY_GRUP"
+Private Const M_TY_AYAK As String = "M_TY_AYAK"
+' ---- PY band layout (copies of tools/foundation_build/PY_SAYFA.bas), for the summary only ----
+Private Const PY_B0 As Long = 15
+Private Const PY_CR As Long = 28
+Private Const PY_NC As Long = 40
+Private Const PY_NPT As Long = 25
+Private Const PY_C0 As Long = 1137
+Private Const PY_LR As Long = 15
+Private Const PY_NL As Long = 10
+Private Const PY_NTZ As Long = 12
+Private Const PY_D0 As Long = 1289
+Private Const PY_NQZ As Long = 12
+
+Private warnTxt As String
+
+' ============================================================================
+'  entries
+' ============================================================================
+' macro window (PANEL row above) or Alt+F8: asks the 8'8 file, pulls, reports in the window log / a message box
+Public Sub TEMEL_YAY_CEK_AC()
+    Dim p As String, rep As String, ok As Boolean
+    p = PickSource()
+    If p = "" Then Exit Sub
+    rep = Pull(p, False, ok)
+    If ok Then
+        UiMsg rep, IIf(warnTxt <> "", vbExclamation, vbInformation), MSG_TITLE
+    Else
+        UiMsg "Stopped: " & rep, vbCritical, MSG_TITLE
+    End If
+End Sub
+
+' scripted (tests): srcPath = the 8'8 file (a copy); silent = no dialog of any kind. Returns "OK" + vbLf + the summary,
+' or "FAIL: " + the reason (it says whether TEMEL_YAY was left unchanged or was being written)
+Public Function TEMEL_YAY_CEK_RUN(ByVal srcPath As String, Optional ByVal silent As Boolean = True) As String
+    Dim rep As String, ok As Boolean
+    If Len(Trim$(srcPath)) = 0 And Not silent Then srcPath = PickSource()
+    rep = Pull(srcPath, silent, ok)
+    If ok Then
+        TEMEL_YAY_CEK_RUN = "OK" & vbLf & rep
+    Else
+        TEMEL_YAY_CEK_RUN = "FAIL: " & rep
+    End If
+    If Not silent Then
+        If ok Then
+            UiMsg rep, IIf(warnTxt <> "", vbExclamation, vbInformation), MSG_TITLE
+        Else
+            UiMsg "Stopped: " & rep, vbCritical, MSG_TITLE
+        End If
+    End If
+End Function
+
+' ============================================================================
+'  the pull: read everything from the source first, close it, then write the sheet and the names
+' ============================================================================
+Private Function Pull(ByVal srcPath As String, ByVal silent As Boolean, ByRef ok As Boolean) As String
+    Dim wbS As Workbook, opened As Boolean, busy As Boolean, srcName As String, srcFull As String
+    Dim calcMode As XlCalculation, scrUpd As Boolean, evts As Boolean, alerts As Boolean
+    Dim prevWb As Workbook, prevSh As Object
+    Dim savedT As Date, pullT As Date
+    Dim pyV As Variant, pyCols As Long, pyShName As String
+    Dim gOut() As Variant, nG As Long, bandTxt As String
+    Dim aOut() As Variant, nA As Long, nAgrp As Long
+    Dim ws As Worksheet, made As Boolean, st() As Variant, hdr As Variant, rep As String, writing As Boolean
+
+    On Error GoTo Fail
+    ok = False: warnTxt = ""
+    srcPath = Trim$(srcPath)
+    If srcPath = "" Then Err.Raise vbObjectError + 1, , "No 8'8 file given."
+    If StrComp(srcPath, ThisWorkbook.FullName, vbTextCompare) = 0 Then Err.Raise vbObjectError + 2, , "That is this workbook itself; choose the 8'8 foundation workbook."
+
+    On Error Resume Next
+    Set prevWb = ActiveWorkbook
+    Set prevSh = ActiveSheet
+    On Error GoTo Fail
+    calcMode = Application.Calculation
+    scrUpd = Application.ScreenUpdating
+    evts = Application.EnableEvents
+    alerts = Application.DisplayAlerts
+    busy = True
+    Application.ScreenUpdating = False
+    Application.EnableEvents = False        ' no Workbook_Open of the source
+    Application.DisplayAlerts = False
+    Application.Calculation = xlCalculationManual   ' the source keeps its saved values
+
+    If Not silent Then UiProgress 5, U("8'8 a\u00E7\u0131l\u0131yor")
+    Set wbS = OpenSource(srcPath, opened)
+    srcName = wbS.Name: srcFull = wbS.FullName
+    savedT = SavedTime(srcFull)
+
+    If Not silent Then UiProgress 30, "8'8 okunuyor"
+    ReadPY wbS, pyV, pyCols, pyShName
+    ReadGroups wbS, pyV, pyCols, gOut, nG, bandTxt
+    ReadPiers wbS, aOut, nA, nAgrp
+
+    If opened Then opened = False: wbS.Close SaveChanges:=False
+    Set wbS = Nothing
+
+    ' ---- write ----
+    If Not silent Then UiProgress 60, U("TEMEL_YAY yaz\u0131l\u0131yor")
+    pullT = Now
+    writing = True
+    Set ws = TargetSheet(made)
+    ws.Cells.Clear
+    ' part 1
+    If pyCols > 0 Then
+        ws.Range(ws.Cells(1, 1), ws.Cells(ROW_PY_LAST, pyCols)).Value = Textified(pyV)
+    End If
+    ' part 2
+    ReDim st(1 To 1, 1 To NCOL_STAMP)
+    st(1, 1) = SH_TY: st(1, 2) = srcFull: st(1, 3) = savedT: st(1, 4) = pullT: st(1, 5) = MSG_TITLE & " " & SCRIPT_VERSION
+    ws.Range(ws.Cells(ROW_STAMP, 1), ws.Cells(ROW_STAMP, NCOL_STAMP)).Value = Textified(st)
+    ws.Range(ws.Cells(ROW_STAMP, 3), ws.Cells(ROW_STAMP, 4)).NumberFormat = "yyyy-mm-dd hh:mm:ss"
+    ' part 3
+    hdr = HeaderRow(U("Grup|Grup ad\u0131|nPx|nPy|sPx (m)|sPy (m)|Kaz\u0131k boyu (m)|Eleman boyu (m)|U\u00E7 kv|Temel a\u011F boyu (m)|Kaz\u0131k EQ katsay\u0131s\u0131|" & _
+        "Dolgu y\u00FCksekli\u011Fi (m)|Dolgu birim a\u011F\u0131rl\u0131\u011F\u0131 (kN/m3)|" & _
+        "Tabaka 1 alt (m)|Tabaka 1 kh|Tabaka 2 alt (m)|Tabaka 2 kh|Tabaka 3 alt (m)|Tabaka 3 kh|Tabaka 4 alt (m)|Tabaka 4 kh|Tabaka 5 alt (m)|Tabaka 5 kh|Tabaka 6 alt (m)|Tabaka 6 kh|" & _
+        "EV Servis|EV STR Maks|EV STR-4 Maks|EV STR Min|EV TKDY|EV H-TKDY|DC Servis|DC STR Maks|DC STR-4 Maks|DC STR Min|DC TKDY|DC H-TKDY|PY bant s\u00FCtunu"), NCOL_G)
+    ws.Range(ws.Cells(ROW_G_HDR, 1), ws.Cells(ROW_G_HDR, NCOL_G)).Value = hdr
+    ws.Range(ws.Cells(ROW_G_HDR, 1), ws.Cells(ROW_G_HDR, NCOL_G)).Font.Bold = True
+    ws.Range(ws.Cells(ROW_G0, 1), ws.Cells(ROW_G0 + nG - 1, NCOL_G)).Value = Textified(gOut)
+    ' part 4
+    hdr = HeaderRow(U("Ayak|Temel grubu|Temel tipi|Kaz\u0131k \u00E7ap\u0131 D (m)"), NCOL_A)
+    ws.Range(ws.Cells(ROW_A_HDR, 1), ws.Cells(ROW_A_HDR, NCOL_A)).Value = hdr
+    ws.Range(ws.Cells(ROW_A_HDR, 1), ws.Cells(ROW_A_HDR, NCOL_A)).Font.Bold = True
+    ws.Range(ws.Cells(ROW_A0, 1), ws.Cells(ROW_A0 + nA - 1, NCOL_A)).Value = Textified(aOut)
+    ' names (workbook level, replaced)
+    SetName M_TY_PY, ws.Rows(ROW_PY_HDR)
+    SetName M_TY_DAMGA, ws.Range(ws.Cells(ROW_STAMP, 1), ws.Cells(ROW_STAMP, NCOL_STAMP))
+    SetName M_TY_GRUP, ws.Range(ws.Cells(ROW_G0, 1), ws.Cells(ROW_G0 + nG - 1, NCOL_G))
+    SetName M_TY_AYAK, ws.Range(ws.Cells(ROW_A0, 1), ws.Cells(ROW_A0 + nA - 1, NCOL_A))
+    If ws.Visible <> xlSheetHidden Then ws.Visible = xlSheetHidden
+    If Not silent Then UiProgress 100, "Tamam"
+
+    rep = "TEMEL_YAY " & IIf(made, "made and written", "written again") & " from " & srcName & vbLf & _
+        "  stamp: saved " & Format$(savedT, "yyyy-mm-dd hh:nn:ss") & ", pulled " & Format$(pullT, "yyyy-mm-dd hh:nn:ss") & ", " & MSG_TITLE & " " & SCRIPT_VERSION & vbLf & _
+        "  groups written: " & nG & " (rows " & ROW_G0 & "-" & ROW_G0 + nG - 1 & ")" & vbLf & _
+        "  PY bands" & IIf(pyCols > 0, " (sheet " & pyShName & ", columns 1-" & pyCols & ")", " (no PY sheet)") & ":" & bandTxt & vbLf & _
+        "  piers written: " & nA & " (rows " & ROW_A0 & "-" & ROW_A0 + nA - 1 & "), " & nAgrp & " with a foundation group"
+    If warnTxt <> "" Then rep = rep & vbLf & "Warnings:" & warnTxt
+    Pull = rep
+    ok = True
+CleanUp:
+    On Error Resume Next
+    If opened Then opened = False: wbS.Close SaveChanges:=False
+    If busy Then
+        Application.Calculation = calcMode
+        Application.EnableEvents = evts
+        Application.DisplayAlerts = alerts
+        Application.ScreenUpdating = scrUpd
+    End If
+    If Not prevWb Is Nothing Then prevWb.Activate
+    If Not prevSh Is Nothing Then prevSh.Activate
+    Err.Clear
+    On Error GoTo 0
+    Exit Function
+Fail:
+    Pull = Err.Description
+    If Len(Pull) = 0 Then Pull = "error " & Err.Number
+    If writing Then
+        Pull = Pull & " (TEMEL_YAY was being written and may be incomplete: pull again.)"
+    Else
+        Pull = Pull & " (TEMEL_YAY not changed.)"
+    End If
+    ok = False
+    Resume CleanUp
+End Function
+
+' ============================================================================
+'  reading the source
+' ============================================================================
+' part 1: PY!A1:<last used column>1310 as values; no M_PY_GRUP = nothing (pyCols 0)
+Private Sub ReadPY(wb As Workbook, ByRef pyV As Variant, ByRef pyCols As Long, ByRef pyShName As String)
+    Dim nm As Name, hdr As Range, ws As Worksheet
+    pyCols = 0: pyShName = "": pyV = Empty
+    Set nm = WbName(wb, N_PY)
+    If nm Is Nothing Then
+        AddWarn wb.Name & " has no PY sheet (workbook name " & N_PY & "): part 1 is empty and every band column is 0."
+        Exit Sub
+    End If
+    On Error Resume Next
+    Set hdr = nm.RefersToRange
+    On Error GoTo 0
+    If hdr Is Nothing Then Err.Raise vbObjectError + 10, , "The name " & N_PY & " of " & wb.Name & " does not point at cells (#REF?)."
+    If hdr.Row <> ROW_PY_HDR Then Err.Raise vbObjectError + 11, , N_PY & " of " & wb.Name & " points at row " & hdr.Row & "; the PY layout (PY_SAYFA) has the group numbers in row " & ROW_PY_HDR & "."
+    Set ws = hdr.Worksheet
+    pyShName = ws.Name
+    pyCols = ws.UsedRange.Column + ws.UsedRange.Columns.Count - 1
+    If pyCols < 1 Then pyCols = 1
+    pyV = ws.Range(ws.Cells(1, 1), ws.Cells(ROW_PY_LAST, pyCols)).Value
+End Sub
+
+' part 3: one row per T_GRUP_TABLO row with a group number (at most 20); bandTxt = one summary line per group
+Private Sub ReadGroups(wb As Workbook, pyV As Variant, ByVal pyCols As Long, ByRef gOut() As Variant, ByRef nG As Long, ByRef bandTxt As String)
+    Dim g As Range, gv As Variant, i As Long, k As Long, j As Long, v As Variant, nms As Variant
+    Dim gRow() As Long, gNo() As Double, lay As Range, fac As Range, gam As Variant, bc As Long, nLayCols As Long
+    Set g = SrcRange(wb, N_GTAB)
+    gv = Arr2(g)
+    ReDim gRow(1 To MAX_GROUPS): ReDim gNo(1 To MAX_GROUPS)
+    nG = 0
+    For i = 1 To UBound(gv, 1)
+        v = gv(i, 1)
+        If IsNum(v) Then
+            If nG = MAX_GROUPS Then
+                AddWarn N_GTAB & " holds more than " & MAX_GROUPS & " groups: only the first " & MAX_GROUPS & " are written."
+                Exit For
+            End If
+            nG = nG + 1
+            gRow(nG) = i: gNo(nG) = CDbl(v)
+        End If
+    Next i
+    If nG = 0 Then Err.Raise vbObjectError + 20, , N_GTAB & " of " & wb.Name & " holds no group number (column 1)."
+    ' names read once; single-cell and table names
+    Set lay = SrcRange(wb, N_LAYERS)
+    nLayCols = lay.Columns.Count
+    Set fac = SrcRange(wb, N_FAC)
+    If fac.Rows.Count <> 2 Or fac.Columns.Count <> N_CLASS Then Err.Raise vbObjectError + 21, , N_FAC & " of " & wb.Name & " must be 2 rows (DC, EV) x 6 columns (Servis, STR Maks, STR-4 Maks, STR Min, TKDY, H-TKDY)."
+    gam = SrcRange(wb, N_GAMMA).Cells(1, 1).Value
+    nms = Split(GRP_NAMES, ",")
+    ReDim gOut(1 To nG, 1 To NCOL_G)
+    bandTxt = ""
+    For k = 1 To nG
+        gOut(k, 1) = gNo(k)
+        If UBound(gv, 2) >= GC_NAME Then gOut(k, GC_NAME) = CellTxt(gv(gRow(k), GC_NAME)) Else gOut(k, GC_NAME) = ""
+        For j = 0 To UBound(nms)
+            gOut(k, GC_ROW0 + j) = GrpCellV(wb, g, gRow(k), gNo(k), CStr(nms(j)), 1)
+        Next j
+        gOut(k, GC_GAMMA) = gam
+        For j = 1 To 2 * N_PAIRS
+            If j <= nLayCols Then
+                gOut(k, GC_LAY0 + j - 1) = GrpCellV(wb, g, gRow(k), gNo(k), N_LAYERS, j)
+            Else
+                gOut(k, GC_LAY0 + j - 1) = Empty
+            End If
+        Next j
+        For j = 1 To N_CLASS
+            gOut(k, GC_EV0 + j - 1) = fac.Cells(2, j).Value
+            gOut(k, GC_DC0 + j - 1) = fac.Cells(1, j).Value
+        Next j
+        bc = BandColumn(pyV, pyCols, gNo(k))
+        gOut(k, GC_BAND) = bc
+        bandTxt = bandTxt & vbLf & "    group " & JNum(gNo(k)) & ": " & BandInfo(pyV, pyCols, bc)
+    Next k
+End Sub
+
+' part 4: one row per labelled row of the pier table
+Private Sub ReadPiers(wb As Workbook, ByRef aOut() As Variant, ByRef nA As Long, ByRef nAgrp As Long)
+    Dim t As Variant, gn As Variant, i As Long, lab As String, v As Variant, n As Long
+    t = Arr2(SrcRange(wb, N_PIERS))
+    If UBound(t, 2) < COL_PD Then Err.Raise vbObjectError + 30, , N_PIERS & " of " & wb.Name & " must be " & COL_PD & " columns wide."
+    gn = Arr2(SrcRange(wb, N_GROUP))
+    n = 0
+    For i = 1 To UBound(t, 1)
+        If CellTxt(t(i, COL_LABEL)) <> "" Then n = n + 1
+    Next i
+    If n = 0 Then Err.Raise vbObjectError + 31, , N_PIERS & " of " & wb.Name & " holds no pier label (column 1)."
+    If ROW_A0 + n - 1 >= ROW_PHASE2 Then Err.Raise vbObjectError + 32, , n & " piers would reach row " & ROW_PHASE2 & ", the reserved phase-2 block of TEMEL_YAY (at most " & ROW_PHASE2 - ROW_A0 & " piers)."
+    ReDim aOut(1 To n, 1 To NCOL_A)
+    nA = 0: nAgrp = 0
+    For i = 1 To UBound(t, 1)
+        lab = CellTxt(t(i, COL_LABEL))
+        If lab <> "" Then
+            nA = nA + 1
+            aOut(nA, 1) = lab
+            aOut(nA, 2) = Empty
+            If i <= UBound(gn, 1) Then
+                v = gn(i, 1)
+                If IsNum(v) Then aOut(nA, 2) = CDbl(v): nAgrp = nAgrp + 1
+            End If
+            aOut(nA, 3) = CellTxt(t(i, COL_TYPE))
+            aOut(nA, 4) = t(i, COL_PD)
+        End If
+    Next i
+End Sub
+
+' value of the cell of name nm on the sheet row of group row gRowIx of T_GRUP_TABLO (as MIDAS_TEMEL GrpCell)
+Private Function GrpCellV(wb As Workbook, g As Range, ByVal gRowIx As Long, ByVal gNo As Double, ByVal nm As String, ByVal col As Long) As Variant
+    Dim r As Range, ix As Long
+    Set r = SrcRange(wb, nm)
+    If r.Worksheet.Name <> g.Worksheet.Name Then Err.Raise vbObjectError + 40, , "Name " & nm & " of " & wb.Name & " is not on the sheet of " & N_GTAB & " (" & g.Worksheet.Name & ")."
+    ix = g.Row + gRowIx - 1 - r.Row + 1
+    If ix < 1 Or ix > r.Rows.Count Then Err.Raise vbObjectError + 41, , "Name " & nm & " of " & wb.Name & " does not cover the row of group " & JNum(gNo) & " in " & N_GTAB & "."
+    If col > r.Columns.Count Then Err.Raise vbObjectError + 42, , "Name " & nm & " of " & wb.Name & " must be at least " & col & " columns wide."
+    GrpCellV = r.Cells(ix, col).Value
+End Function
+
+' column of part 1 whose header-row cell holds the group number as a number; 0 = no band
+Private Function BandColumn(pyV As Variant, ByVal pyCols As Long, ByVal gNo As Double) As Long
+    Dim c As Long, v As Variant
+    For c = 1 To pyCols
+        v = pyV(ROW_PY_HDR, c)
+        Select Case VarType(v)
+            Case vbDouble, vbLong, vbInteger, vbCurrency, vbSingle
+                If CDbl(v) = gNo Then
+                    If BandColumn = 0 Then
+                        BandColumn = c
+                    Else
+                        AddWarn "PY row " & ROW_PY_HDR & " holds group " & JNum(gNo) & " twice (columns " & BandColumn & " and " & c & "): column " & BandColumn & " is written."
+                        Exit Function
+                    End If
+                End If
+        End Select
+    Next c
+End Function
+
+' summary of a band: curves / layers / tip curve filled (as MIDAS_TEMEL ReadPY counts a curve: depth or a point)
+Private Function BandInfo(pyV As Variant, ByVal pyCols As Long, ByVal c As Long) As String
+    Dim n As Long, r As Long, i As Long, nPy As Long, nTz As Long, qz As Boolean, used As Boolean
+    If c = 0 Then BandInfo = "no band (column 0)": Exit Function
+    If c + 2 > pyCols Then BandInfo = "column " & c & ", empty (band cut off)": Exit Function
+    For n = 1 To PY_NC
+        r = PY_B0 + 1 + (n - 1) * PY_CR
+        used = Filled(pyV(r + 1, c + 1))
+        For i = 0 To PY_NPT - 1
+            If Filled(pyV(r + 3 + i, c + 1)) Or Filled(pyV(r + 3 + i, c + 2)) Then used = True
+        Next i
+        If used Then nPy = nPy + 1
+    Next n
+    For n = 1 To PY_NL
+        r = PY_C0 + 1 + (n - 1) * PY_LR
+        used = Filled(pyV(r + 1, c + 1)) Or Filled(pyV(r + 1, c + 2))
+        For i = 0 To PY_NTZ - 1
+            If Filled(pyV(r + 3 + i, c + 1)) Or Filled(pyV(r + 3 + i, c + 2)) Then used = True
+        Next i
+        If used Then nTz = nTz + 1
+    Next n
+    r = PY_D0 + 1
+    For i = 0 To PY_NQZ - 1
+        If Filled(pyV(r + 3 + i, c + 1)) Or Filled(pyV(r + 3 + i, c + 2)) Then qz = True
+    Next i
+    BandInfo = "column " & c & ", " & IIf(nPy = 0, "EMPTY (no p-y curve)", nPy & " p-y curve(s)") & ", " & nTz & " t-z layer(s), Q-z " & IIf(qz, "filled", "empty")
+End Function
+
+' ============================================================================
+'  source file
+' ============================================================================
+' default = the 8'8_GEN_*.xlsm next to this workbook; "" = cancelled
+Private Function PickSource() As String
+    Dim fd As Object, def As String, f As String
+    On Error Resume Next                    ' Dir$ fails on a web (OneDrive) path: no default then
+    If ThisWorkbook.Path <> "" Then
+        f = Dir$(ThisWorkbook.Path & "\" & SRC_PATTERN)
+        If f <> "" Then def = ThisWorkbook.Path & "\" & f Else def = ThisWorkbook.Path & "\"
+    End If
+    If Err.Number <> 0 Then def = ""
+    Err.Clear
+    On Error GoTo 0
+    Set fd = Application.FileDialog(FD_PICKER)
+    With fd
+        .Title = U("8'8 temel dosyas\u0131n\u0131 se\u00E7in (salt okunur a\u00E7\u0131l\u0131r, kaydedilmeden kapat\u0131l\u0131r)")
+        .AllowMultiSelect = False
+        .Filters.Clear
+        .Filters.Add "Excel", "*.xlsm;*.xlsx"
+        If def <> "" Then .InitialFileName = def
+        If .Show = -1 Then PickSource = CStr(.SelectedItems(1))
+    End With
+End Function
+
+' the source workbook: an open copy is used as it is (opened = False, warned), else opened read-only and hidden
+Private Function OpenSource(ByVal path As String, ByRef opened As Boolean) As Workbook
+    Dim wb As Workbook, nm As String
+    opened = False
+    nm = Mid$(path, InStrRev(path, "\") + 1)
+    For Each wb In Application.Workbooks
+        If StrComp(wb.FullName, path, vbTextCompare) = 0 Then
+            Set OpenSource = wb
+            AddWarn wb.Name & " is open in this Excel: its open copy was read and left open. Unsaved edits in it are included" & _
+                IIf(wb.Saved, " (it has none now)", " (it HAS unsaved changes)") & "; the stamp holds the time of its last save."
+            Exit Function
+        End If
+        If StrComp(wb.Name, nm, vbTextCompare) = 0 Then Err.Raise vbObjectError + 50, , "Another file named " & nm & " is open (" & wb.FullName & "). Close it first."
+    Next wb
+    If Not CreateObject("Scripting.FileSystemObject").FileExists(path) Then Err.Raise vbObjectError + 51, , "File not found: " & path
+    Set OpenSource = Workbooks.Open(Filename:=path, UpdateLinks:=0, ReadOnly:=True, AddToMru:=False, Notify:=False)
+    opened = True
+    On Error Resume Next
+    OpenSource.Windows(1).Visible = False
+    On Error GoTo 0
+End Function
+
+' LastWriteTime of the file (the open copy's last save); Now with a warning when the file is not on disk
+Private Function SavedTime(ByVal path As String) As Date
+    Dim fso As Object
+    Set fso = CreateObject("Scripting.FileSystemObject")
+    If fso.FileExists(path) Then
+        SavedTime = fso.GetFile(path).DateLastModified
+    Else
+        SavedTime = Now
+        AddWarn "The 8'8 file is not on disk (" & path & "): the stamp holds the pull time as its saved time."
+    End If
+End Function
+
+' ============================================================================
+'  target
+' ============================================================================
+Private Function TargetSheet(ByRef made As Boolean) As Worksheet
+    Dim ws As Worksheet, i As Long, lastVis As Object
+    made = False
+    On Error Resume Next
+    Set ws = ThisWorkbook.Worksheets(SH_TY)
+    On Error GoTo 0
+    If ws Is Nothing Then
+        For i = ThisWorkbook.Sheets.Count To 1 Step -1
+            If ThisWorkbook.Sheets(i).Visible = xlSheetVisible Then Set lastVis = ThisWorkbook.Sheets(i): Exit For
+        Next i
+        If lastVis Is Nothing Then Err.Raise vbObjectError + 60, , "This workbook has no visible sheet to place " & SH_TY & " after."
+        Set ws = ThisWorkbook.Worksheets.Add(After:=lastVis)
+        ws.Name = SH_TY
+        made = True
+    End If
+    Set TargetSheet = ws
+End Function
+
+' workbook-level name nm = r, replacing the old one
+Private Sub SetName(ByVal nm As String, r As Range)
+    Dim old As Name
+    Set old = WbName(ThisWorkbook, nm)
+    If Not old Is Nothing Then old.Delete
+    ThisWorkbook.Names.Add Name:=nm, RefersTo:="='" & Replace(r.Worksheet.Name, "'", "''") & "'!" & r.Address(True, True)
+End Sub
+
+' 1 x n header array from a "|" separated text
+Private Function HeaderRow(ByVal txt As String, ByVal n As Long) As Variant
+    Dim p As Variant, a() As Variant, j As Long
+    p = Split(txt, "|")
+    If UBound(p) + 1 <> n Then Err.Raise vbObjectError + 61, , "Internal: header has " & UBound(p) + 1 & " fields, " & n & " expected."
+    ReDim a(1 To 1, 1 To n)
+    For j = 1 To n: a(1, j) = "'" & CStr(p(j - 1)): Next j
+    HeaderRow = a
+End Function
+
+' copy of the 2-D array v with every text behind a leading apostrophe, so it is written as text (Excel would turn
+' "1/2", "5%", "=x" into numbers, dates or formulas); an empty text stays empty
+Private Function Textified(ByVal v As Variant) As Variant
+    Dim i As Long, j As Long
+    For i = LBound(v, 1) To UBound(v, 1)
+        For j = LBound(v, 2) To UBound(v, 2)
+            If VarType(v(i, j)) = vbString Then
+                If Len(v(i, j)) > 0 Then v(i, j) = "'" & v(i, j)
+            End If
+        Next j
+    Next i
+    Textified = v
+End Function
+
+' ============================================================================
+'  helpers
+' ============================================================================
+Private Function SrcRange(wb As Workbook, ByVal nm As String) As Range
+    Dim n As Name
+    Set n = WbName(wb, nm)
+    If n Is Nothing Then Err.Raise vbObjectError + 70, , "Name " & nm & " missing in " & wb.Name & "."
+    On Error Resume Next
+    Set SrcRange = n.RefersToRange
+    On Error GoTo 0
+    If SrcRange Is Nothing Then Err.Raise vbObjectError + 71, , "Name " & nm & " of " & wb.Name & " does not point at cells (#REF?)."
+End Function
+
+' the values of r as a 1-based 2-D array, also for a single cell
+Private Function Arr2(r As Range) As Variant
+    Dim a() As Variant
+    If r.Cells.Count = 1 Then
+        ReDim a(1 To 1, 1 To 1)
+        a(1, 1) = r.Value
+        Arr2 = a
+    Else
+        Arr2 = r.Value
+    End If
+End Function
+
+Private Function WbName(wb As Workbook, ByVal nm As String) As Name
+    Dim n As Name
+    On Error Resume Next
+    Set n = wb.Names(nm)
+    On Error GoTo 0
+    If Not n Is Nothing Then
+        If TypeOf n.Parent Is Workbook Then Set WbName = n: Exit Function
+    End If
+    For Each n In wb.Names
+        If StrComp(n.Name, nm, vbTextCompare) = 0 Then
+            If TypeOf n.Parent Is Workbook Then Set WbName = n: Exit Function
+        End If
+    Next n
+End Function
+
+' a group number / T_GRUP_NO cell as MIDAS_TEMEL takes it: not an error, not empty, numeric
+Private Function IsNum(ByVal v As Variant) As Boolean
+    If IsError(v) Then Exit Function
+    If IsEmpty(v) Then Exit Function
+    IsNum = IsNumeric(v)
+End Function
+
+Private Function Filled(ByVal v As Variant) As Boolean
+    If IsError(v) Then Filled = True: Exit Function
+    Filled = (CellTxt(v) <> "")
+End Function
+
+Private Function CellTxt(ByVal v As Variant) As String
+    If IsError(v) Then Exit Function
+    If IsNull(v) Then Exit Function
+    CellTxt = Trim$(CStr(v))
+End Function
+
+' group number for messages (whole numbers without decimals)
+Private Function JNum(ByVal x As Double) As String
+    If x = Int(x) Then JNum = CStr(CLng(x)) Else JNum = Replace(CStr(x), ",", ".")
+End Function
+
+Private Sub AddWarn(ByVal s As String)
+    warnTxt = warnTxt & vbLf & "  " & s
+End Sub
+
+' "\u00E7" escapes to characters (module stays ASCII)
+Private Function U(ByVal s As String) As String
+    Dim p As Long
+    p = InStr(1, s, "\u", vbBinaryCompare)
+    Do While p > 0
+        s = Left$(s, p - 1) & ChrW(CLng("&H" & Mid$(s, p + 2, 4))) & Mid$(s, p + 6)
+        p = InStr(p + 1, s, "\u", vbBinaryCompare)
+    Loop
+    U = s
+End Function
