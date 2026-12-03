@@ -71,6 +71,39 @@ Option Explicit
 '  a whole word); a pier keeps its rows of the model kind not read, and all its rows when it is not in the model; rows
 '  of no pier of the group are dropped; stamps per pier in M_TESIR_AYAK_DAMGA (pier, static, seismic); the capacity of
 '  M_TESIR_BLOK is checked before anything is read or written.
+'  Bridge model source (owner 2026-12-03, docs/global-input/bridge-py-gate-plan.md section 15, S8 / Q8), group mode only:
+'  when the model open in Civil NX is the whole-bridge model of MIDAS_KOPRU with piles (db/PJCF COMMENT with
+'  midas-bridge-build and the pile tag '; Kazik ', structure group SG_KAZIK = every pile of every KAZIKLI pier), both tools
+'  read its seismic envelope ENV_DEP (8 TKDY-EQ + 8 H-TKDY-EQ) for the groups of the window field Gruplar (Tumu = every
+'  piled group, Secili gruplar = ticked in PANEL.UiTicks); Servis / Dayanim always come from the group model (MIDAS_TEMEL).
+'  A static bridge model (no ENV_DEP) and a bridge model without piles stop with a message. Detection (BrProbe) reads
+'  db/PJCF before the group is picked; for any other model, or without a key or an answer, the code above runs as before.
+'  Pile mapping (BrMap, checked before anything is read or written; a failed check stops and names the pier): the heads
+'  of SG_KAZIK by element come in one block per KAZIKLI pier named P<n> with a foundation group, in bridge order (P1, P2
+'  ...), nPx x nPy heads (T_KAZIK_ADET_X / _Y on the group's row of T_GRUP_TABLO); pile No = p + 1, p = nPy x j + k (j
+'  along the bridge = Kolon - 1, k along the cap = Sira - 1), as MIDAS_TEMEL numbers its piles. Checks: head count = the
+'  sum of the grids; per block one element ANGLE; with phi = -ANGLE about the block centre u = dX cos phi + dY sin phi
+'  forms nPx rows at T_KAZIK_ARALIK_X and v = -dX sin phi + dY cos phi nPy rows at _Y (rows = values within 0.01 m); that
+'  pile order; a centre other than the block before. No axis transform: in the pier frame the pile axes are MIDAS_TEMEL's.
+'  Kazik uc yukleri: per pier of the chosen groups only Deprem Min / Mak (columns 12 / 13) and the two ENV_DEP raw rows of
+'  each pile are replaced; the rest of the rows stays when the pier has as many rows as piles numbered No 1..n (keep key
+'  pier + No, owner), else its rows are written new from the bridge model (Elem, head node, global x / y, Sira / Kolon of
+'  the pier frame) with Servis / Dayanim empty, named in the summary; pier stamp '<model> | <time> [ENV_DEP] || ENV_SER,
+'  ENV_STR kept from: <read>' (the StampSource form); M_KAZIK_DAMGA as above; M_KAZIK_KAYNAK not changed; every group is
+'  made ready before the first is written; then TEMEL_GRUP_YENILE_SESSIZ once. The Kaziklar field is not used here.
+'  Kazik tesirleri (GSD): the members of ENV_DEP for the elements of the field Elemanlar (1 the heads of every pile of the
+'  chosen groups' piers, 2 heads + the list, 3 only the list; a listed element goes to the pier whose pile holds it, one in
+'  no pier of a chosen group is named and skipped); rows '<comb>_<pier>_<elem>_<I|J>' replace the seismic rows of each
+'  pier, its static rows stay; every group's block is checked (before the read, and exactly before the first write).
+'  Bridge Deprem stays (owner 2026-12-03): a bridge read marks its stamps with BR_MARK ('Kopru modeli: ', the pier stamp
+'  of M_KAZIK_AYAK_DAMGA column 2 and the seismic column 3 of M_TESIR_AYAK_DAMGA; a stamp holding BR_MARK or
+'  midas-bridge-build counts as marked). A later group-model read never writes the Deprem columns or the ENV_DEP raw rows
+'  of a marked pier (ENV_DEP_<pier> is not used for it): the pier's old rows are matched by pier + No with the same count
+'  (identity and the envelopes read now from the group model, Deprem and the other kept columns from the old row of the
+'  same No, 'Deprem stays from the bridge model'); with another count Deprem is left empty and the summary says the
+'  bridge Deprem was dropped and the bridge model must be read again; the marker stays in the stamp (a segment 'ENV_DEP
+'  empty, bridge read needed; ...') until the next bridge read. A group-model GSD read reads only the static rows of a
+'  pier whose seismic stamp is marked and keeps its seismic rows. Unmarked piers: exactly as 2026-11-27a.
 '  MAPI key: read by MIDAS_CORE (G_MAPI_KEY, INPUT!T3, MIDAS_MAPI_KEY, asked; memory only).
 '  Test entries: MIDAS_KAZIK_RUN <report file> [, 1 / 2 / 3, list] (no questions), MIDAS_KAZIK_PLAN [1 / 2 / 3,
 '  list] (piles and envelopes of the open model; nothing is read from the result tables or written),
@@ -81,15 +114,17 @@ Option Explicit
 '  the model as P2|P3 (default all piers of the group)], MIDAS_KAZIK_GSD_TEST_YAZ n, nComb, <report file> [, S / D
 '  (static / seismic only), stamp text, group, piers] (n made-up elements x nComb combinations into the GSD block,
 '  without a model). In group mode every scripted entry takes the group number as its last argument.
+'  Bridge model: MIDAS_KAZIK_RUN, _PLAN, _PLANYAZ, _GSD_RUN and _GSD_PLANYAZ take a groups text after the group number
+'  ('1|3'; empty = that group number when it is > 0, else every piled group); the plans list the mapping pile by pile.
 ' ============================================================================
 
 Private Const SCRIPT_ID As String = "midas-pile-loads"
-Private Const SCRIPT_VERSION As String = "2026-11-27a"
-Private Const SCRIPT_CHANGELOG As String = "Foundation workbook with group sheets (8'8): one read writes every pier of the group (envelopes ENV_SER_<pier> / ENV_STR_<pier> / ENV_DEP_<pier>) into the group's MIDAS_ data sheet with a pier column and a stamp per pier; GSD loads per pier; pages by TEMEL_GRUP; abutment and single-pier workbooks unchanged; The stamp names, for each kept envelope, the read it came from; Foundation workbook (8'8): KAZIK_UC with 2_KAZIK and GEO_KAZIK; New tool: pile forces for GSD into the load block of MIDAS_CIKTISI_KAZIK; Choice of the piles: group KAZIK, + added or only chosen elements; Reads the envelopes the open model has and keeps the others when the piles are the same; New: pile-head envelope loads into KAZIK_UC, report tables grow with the pile count"
+Private Const SCRIPT_VERSION As String = "2026-12-03a"
+Private Const SCRIPT_CHANGELOG As String = "Group mode (8'8): Deprem pile-head forces (ENV_DEP) also from the whole-bridge model of MIDAS_KOPRU with piles, for every or the ticked groups, rows kept by pier + pile No, Servis / Dayanim stay from the group model; GSD rows of the same; a later group-model read keeps the bridge Deprem and bridge GSD seismic rows of a pier; Foundation workbook with group sheets (8'8): every pier of the group (ENV_SER_<pier> ...) into the group's MIDAS_ data sheet, a stamp per pier; GSD loads per pier; pages by TEMEL_GRUP; The stamp names, for each kept envelope, the read it came from; Foundation workbook (8'8): KAZIK_UC with 2_KAZIK and GEO_KAZIK; New tool: pile forces for GSD into the load block of MIDAS_CIKTISI_KAZIK; Pile choice: group KAZIK, + added or only chosen; Reads the envelopes of the open model, keeps the others for the same piles; New: pile-head envelope loads into KAZIK_UC, report tables grow with the pile count"
 Private Const SCRIPT_NEEDS As String = "midas-core"   ' UPDATE adds this module when the workbook lacks it
 ' macro-window row(s) of this module (PANEL reads them): order|group|title|macro|sheet|text|fields[|modules]
-'@TOOL 84|MIDAS sonu\u00E7lar\u0131|Kaz\u0131k u\u00E7 y\u00FCkleri|MIDAS_KAZIK_OKU||Civil NX'te a\u00E7\u0131k modelden kaz\u0131k ba\u015Flar\u0131n\u0131n zarf y\u00FCklerini (ENV_SER / ENV_STR / ENV_DEP, en b\u00FCy\u00FCk ve en k\u00FC\u00E7\u00FCk) okur: kenar ayak dosyas\u0131nda KAZIK_UC sayfas\u0131na; temel gruplu dosyada etkin sayfan\u0131n grubunun (de\u011Filse sorulur) MIDAS_ veri sayfas\u0131na, her ayak kendi zarflar\u0131yla (ENV_SER_<ayak> ...). Rapor tablolar\u0131 kaz\u0131k say\u0131s\u0131na g\u00F6re b\u00FCy\u00FCr. Kaz\u0131klar alan\u0131: KAZIK grubu, gruba ek elemanlar ya da yaln\u0131z se\u00E7ilen elemanlar; liste, Civil NX'te se\u00E7ili elemanlarla dolu sorulur. Modele bir \u015Fey yazmaz.|kazik~Kaz\u0131klar~c~KAZIK grubu/KAZIK grubu + ek/Yaln\u0131z se\u00E7ilen
-'@TOOL 85|MIDAS sonu\u00E7lar\u0131|Kaz\u0131k tesirleri (GSD)|MIDAS_KAZIK_GSD_OKU||Civil NX'te a\u00E7\u0131k modelden kaz\u0131k elemanlar\u0131n\u0131n tesirlerini (zarflar\u0131n kombinasyonlar\u0131, tek tek) GSD y\u00FCk blo\u011Funa okur (MIDAS_CIKTISI_KAZIK ya da temel grubunun MIDAS_ veri sayfas\u0131; grupta her ayak ayr\u0131 sat\u0131rlarla): ad, Pu, My, Mz, Vy, Vz, T. Statik ve deprem modeli ayr\u0131 ayr\u0131 okunur, di\u011Ferinin sat\u0131rlar\u0131 kal\u0131r. Elemanlar: kaz\u0131k ba\u015Flar\u0131, ba\u015Flar + ek ya da yaln\u0131z se\u00E7ilen; liste, Civil NX'te se\u00E7ili elemanlarla dolu sorulur. Modele bir \u015Fey yazmaz.|kazik~Elemanlar~c~Kaz\u0131k ba\u015Flar\u0131/Kaz\u0131k ba\u015Flar\u0131 + ek/Yaln\u0131z se\u00E7ilen
+'@TOOL 84|MIDAS sonu\u00E7lar\u0131|Kaz\u0131k u\u00E7 y\u00FCkleri|MIDAS_KAZIK_OKU||Civil NX'te a\u00E7\u0131k modelden kaz\u0131k ba\u015Flar\u0131n\u0131n zarf y\u00FCklerini (ENV_SER / ENV_STR / ENV_DEP, en b\u00FCy\u00FCk ve en k\u00FC\u00E7\u00FCk) okur: kenar ayak dosyas\u0131nda KAZIK_UC sayfas\u0131na; temel gruplu dosyada etkin sayfan\u0131n grubunun (de\u011Filse sorulur) MIDAS_ veri sayfas\u0131na, her ayak kendi zarflar\u0131yla (ENV_SER_<ayak> ...). Rapor tablolar\u0131 kaz\u0131k say\u0131s\u0131na g\u00F6re b\u00FCy\u00FCr. Kaz\u0131klar alan\u0131: KAZIK grubu, gruba ek elemanlar ya da yaln\u0131z se\u00E7ilen elemanlar; liste, Civil NX'te se\u00E7ili elemanlarla dolu sorulur. Modele bir \u015Fey yazmaz. K\u00F6pr\u00FC modeli (MIDAS_KOPRU) a\u00E7\u0131ksa se\u00E7ilen gruplar\u0131n ayaklar\u0131na yaln\u0131z deprem (ENV_DEP) okunur.|kazik~Kaz\u0131klar~c~KAZIK grubu/KAZIK grubu + ek/Yaln\u0131z se\u00E7ilen;grup~Gruplar (k\u00F6pr\u00FC modeli)~c~T\u00FCm\u00FC/Se\u00E7ili gruplar
+'@TOOL 85|MIDAS sonu\u00E7lar\u0131|Kaz\u0131k tesirleri (GSD)|MIDAS_KAZIK_GSD_OKU||Civil NX'te a\u00E7\u0131k modelden kaz\u0131k elemanlar\u0131n\u0131n tesirlerini (zarflar\u0131n kombinasyonlar\u0131, tek tek) GSD y\u00FCk blo\u011Funa okur (MIDAS_CIKTISI_KAZIK ya da temel grubunun MIDAS_ veri sayfas\u0131; grupta her ayak ayr\u0131 sat\u0131rlarla): ad, Pu, My, Mz, Vy, Vz, T. Statik ve deprem modeli ayr\u0131 ayr\u0131 okunur, di\u011Ferinin sat\u0131rlar\u0131 kal\u0131r. Elemanlar: kaz\u0131k ba\u015Flar\u0131, ba\u015Flar + ek ya da yaln\u0131z se\u00E7ilen; liste, Civil NX'te se\u00E7ili elemanlarla dolu sorulur. Modele bir \u015Fey yazmaz. K\u00F6pr\u00FC modelinde (MIDAS_KOPRU) se\u00E7ilen gruplar\u0131n deprem sat\u0131rlar\u0131 okunur, statik sat\u0131rlar kal\u0131r.|kazik~Elemanlar~c~Kaz\u0131k ba\u015Flar\u0131/Kaz\u0131k ba\u015Flar\u0131 + ek/Yaln\u0131z se\u00E7ilen;grup~Gruplar (k\u00F6pr\u00FC modeli)~c~T\u00FCm\u00FC/Se\u00E7ili gruplar
 
 Private Const MSG_TITLE As String = "MIDAS_KAZIK"
 Private Const SH_UC As String = "KAZIK_UC"
@@ -126,6 +161,20 @@ Private Const M_CHAIN As String = "M_TEMEL_ZINCIR"       ' group sheet: the grou
 Private Const M_Y_NO As String = "M_TEMEL_Y_NO"          ' _Y sheet: =group
 Private Const M_DATA_NO As String = "M_TESIR_NO"         ' data sheet: =group
 Private Const REFRESH_MACRO As String = "TEMEL_GRUP.TEMEL_GRUP_YENILE_SESSIZ"
+' bridge model source (group mode only, owner 2026-12-03, bridge-py-gate-plan.md section 15; facts of MIDAS_KOPRU 2026-12-01a)
+Private Const BR_ID As String = "midas-bridge-build"     ' PJCF COMMENT of a MIDAS_KOPRU model
+Private Const BR_TAG As String = "; Kazik "              ' ... built with the pile foundation gate (MIDAS_KOPRU FndTag)
+Private Const BR_GROUP As String = "SG_KAZIK"             ' structure group of every pile element of the bridge model
+Private Const BR_ENV As String = "ENV_DEP"               ' its seismic envelope (TKDY-EQ and H-TKDY-EQ combinations)
+Private Const BR_TOL As Double = 0.01                    ' m: one row of piles, the spacing check, distinct block centres
+Private Const BR_ANG_TOL As Double = 0.001               ' deg: one element ANGLE per pier
+Private Const BR_PI As Double = 3.14159265358979
+Private Const BR_MARK As String = "Kopru modeli: "        ' start of a bridge read's stamp: its Deprem stays (owner 2026-12-03)
+Private Const BR_DROP As String = " empty, bridge read needed; bridge Deprem was from: "   ' after ENV_DEP: keeps the mark
+Private Const N_NPX As String = "T_KAZIK_ADET_X"         ' group-row inputs of 8'8 (as MIDAS_TEMEL reads them)
+Private Const N_NPY As String = "T_KAZIK_ADET_Y"
+Private Const N_SPX As String = "T_KAZIK_ARALIK_X"
+Private Const N_SPY As String = "T_KAZIK_ARALIK_Y"
 
 Private mScripted As Boolean
 Private mLog As String
@@ -138,18 +187,18 @@ Public Sub MIDAS_KAZIK_OKU()
     UiMsg s, IIf(Left$(s, 8) = "STOPPED:", vbExclamation, vbInformation), MSG_TITLE
 End Sub
 
-Public Sub MIDAS_KAZIK_RUN(ByVal reportFile As String, Optional ByVal pileMode As Long = 1, Optional ByVal pileList As String = "", Optional ByVal grp As Long = 0)
+Public Sub MIDAS_KAZIK_RUN(ByVal reportFile As String, Optional ByVal pileMode As Long = 1, Optional ByVal pileList As String = "", Optional ByVal grp As Long = 0, Optional ByVal groups As String = "")
     mScripted = True
-    WriteText reportFile, RunRead(False, pileMode, pileList, grp)
+    WriteText reportFile, RunRead(False, pileMode, pileList, grp, groups)
 End Sub
 
-Public Function MIDAS_KAZIK_PLAN(Optional ByVal pileMode As Long = 1, Optional ByVal pileList As String = "", Optional ByVal grp As Long = 0) As String
+Public Function MIDAS_KAZIK_PLAN(Optional ByVal pileMode As Long = 1, Optional ByVal pileList As String = "", Optional ByVal grp As Long = 0, Optional ByVal groups As String = "") As String
     mScripted = True
-    MIDAS_KAZIK_PLAN = RunRead(True, pileMode, pileList, grp)
+    MIDAS_KAZIK_PLAN = RunRead(True, pileMode, pileList, grp, groups)
 End Function
 
-Public Sub MIDAS_KAZIK_PLANYAZ(ByVal reportFile As String, Optional ByVal pileMode As Long = 1, Optional ByVal pileList As String = "", Optional ByVal grp As Long = 0)
-    WriteText reportFile, MIDAS_KAZIK_PLAN(pileMode, pileList, grp)
+Public Sub MIDAS_KAZIK_PLANYAZ(ByVal reportFile As String, Optional ByVal pileMode As Long = 1, Optional ByVal pileList As String = "", Optional ByVal grp As Long = 0, Optional ByVal groups As String = "")
+    WriteText reportFile, MIDAS_KAZIK_PLAN(pileMode, pileList, grp, groups)
 End Sub
 
 ' n made-up piles (elements 14000.., 4 per row, 3 m spacing) into KAZIK_UC, then the pages; for tests. Group mode: into
@@ -195,13 +244,13 @@ Fail:
 End Function
 
 ' ============================================================================
-Private Function RunRead(ByVal planOnly As Boolean, ByVal pileMode As Long, ByVal pileList As String, Optional ByVal grp As Long = 0) As String
+Private Function RunRead(ByVal planOnly As Boolean, ByVal pileMode As Long, ByVal pileList As String, Optional ByVal grp As Long = 0, Optional ByVal groups As String = "") As String
     Dim wb As Workbook, pj As String, tag As String, t As String, lc As Object, heads As Collection, src As String
     Dim keys As String, h As Variant, res As Object, s As String, k As Variant, envs As Object, miss As String, envUse As String, ans As Variant
     On Error GoTo Fail
     mLog = ""
     Set wb = ThisWorkbook
-    If GroupMode(wb) Then RunRead = RunReadGroup(planOnly, pileMode, pileList, grp): Exit Function
+    If GroupMode(wb) Then RunRead = RunReadGroup(planOnly, pileMode, pileList, grp, groups): Exit Function
 
     ' ---- the workbook ----
     t = TemelTipi(wb)
@@ -791,14 +840,14 @@ Public Sub MIDAS_KAZIK_GSD_OKU()
     UiMsg s, IIf(Left$(s, 8) = "STOPPED:", vbExclamation, vbInformation), MSG_TITLE
 End Sub
 
-Public Sub MIDAS_KAZIK_GSD_RUN(ByVal reportFile As String, Optional ByVal pileMode As Long = 1, Optional ByVal pileList As String = "", Optional ByVal grp As Long = 0)
+Public Sub MIDAS_KAZIK_GSD_RUN(ByVal reportFile As String, Optional ByVal pileMode As Long = 1, Optional ByVal pileList As String = "", Optional ByVal grp As Long = 0, Optional ByVal groups As String = "")
     mScripted = True
-    WriteText reportFile, RunGsd(False, pileMode, pileList, grp)
+    WriteText reportFile, RunGsd(False, pileMode, pileList, grp, groups)
 End Sub
 
-Public Sub MIDAS_KAZIK_GSD_PLANYAZ(ByVal reportFile As String, Optional ByVal pileMode As Long = 1, Optional ByVal pileList As String = "", Optional ByVal grp As Long = 0)
+Public Sub MIDAS_KAZIK_GSD_PLANYAZ(ByVal reportFile As String, Optional ByVal pileMode As Long = 1, Optional ByVal pileList As String = "", Optional ByVal grp As Long = 0, Optional ByVal groups As String = "")
     mScripted = True
-    WriteText reportFile, RunGsd(True, pileMode, pileList, grp)
+    WriteText reportFile, RunGsd(True, pileMode, pileList, grp, groups)
 End Sub
 
 ' n made-up elements (14000.., upper end I) x nComb combinations into the GSD load block without a model; for tests.
@@ -881,14 +930,14 @@ Private Sub TestForces(els As Collection, combos As Collection, res As Object, B
     Next c
 End Sub
 
-Private Function RunGsd(ByVal planOnly As Boolean, ByVal pileMode As Long, ByVal pileList As String, Optional ByVal grp As Long = 0) As String
+Private Function RunGsd(ByVal planOnly As Boolean, ByVal pileMode As Long, ByVal pileList As String, Optional ByVal grp As Long = 0, Optional ByVal groups As String = "") As String
     Dim wb As Workbook, ds As Worksheet, pj As String, tag As String, t As String, lc As Object, combos As Collection, els As Collection
     Dim src As String, s As String, c As Variant, h As Variant, keys As String, res As Object, two As Object, ans As Variant
     Dim hasS As Boolean, hasD As Boolean, nS As Long, nD As Long, seenE As Object
     On Error GoTo Fail
     mLog = ""
     Set wb = ThisWorkbook
-    If GroupMode(wb) Then RunGsd = RunGsdGroup(planOnly, pileMode, pileList, grp): Exit Function
+    If GroupMode(wb) Then RunGsd = RunGsdGroup(planOnly, pileMode, pileList, grp, groups): Exit Function
     t = TemelTipi(wb)
     If Len(t) > 0 And t <> "KAZIKLI" Then RunGsd = "STOPPED: the foundation type is " & t & ", not KAZIKLI: nothing was read.": Exit Function
     Set ds = SheetOf(wb, SH_GSD)
@@ -1392,13 +1441,18 @@ Private Function GroupMode(wb As Workbook) As Boolean
     GroupMode = Not SheetOf(wb, TPL_DATA) Is Nothing
 End Function
 
-Private Function RunReadGroup(ByVal planOnly As Boolean, ByVal pileMode As Long, ByVal pileList As String, ByVal grp As Long) As String
+Private Function RunReadGroup(ByVal planOnly As Boolean, ByVal pileMode As Long, ByVal pileList As String, ByVal grp As Long, Optional ByVal groups As String = "") As String
     Dim wb As Workbook, ds As Worksheet, k As Long, piers As Collection, ty As String, pj As String, tag As String, lc As Object
     Dim envs As Object, envOf As Object, req As String, readL As String, missL As String, partL As String, other As String
     Dim heads As Collection, src As String, keys As String, h As Variant, res As Object, s As String, ans As Variant, nRows As Long
     Dim tbl As Range, raw As Range, ay As Range, pst As Range
+    Dim brL As String
     On Error GoTo Fail
     Set wb = ThisWorkbook
+    If BrProbe(wb, pj, s) Then                       ' the whole-bridge model of MIDAS_KOPRU: BRIDGE MODEL SOURCE below
+        If Len(s) > 0 Then RunReadGroup = s Else RunReadGroup = BrRunRead(planOnly, pileMode, grp, groups, pj)
+        Exit Function
+    End If
     k = PickGroup(wb, grp)
     If k = 0 Then RunReadGroup = "STOPPED: no group chosen, nothing was read.": Exit Function
     Set piers = GroupPiers(wb, k, ty)
@@ -1422,6 +1476,8 @@ Private Function RunReadGroup(ByVal planOnly As Boolean, ByVal pileMode As Long,
     Set envs = ModelEnvs(lc)
     Set envOf = PierEnvs(envs, piers, req, readL, missL, partL)
     If Len(readL) = 0 Then Err.Raise vbObjectError + 5, , "The open model (" & tag & ") has none of the envelopes " & EnvPattern() & " of the piers of group " & k & " (" & JoinColl(piers) & "): open the foundation model of this group."
+    brL = BrStripDep(BrDepPiers(pst, 2), envOf)        ' piers whose Deprem came from a bridge read: ENV_DEP not used
+    If Len(brL) > 0 And CountRead(envOf) = 0 Then Err.Raise vbObjectError + 5, , "The Deprem of " & brL & " stays from the bridge model (owner 2026-12-03) and the open model (" & tag & ") has nothing else for the piers of group " & k & ": nothing was read."
     other = OtherPiers(envs, piers)
     If UiStopped() Then RunReadGroup = "STOPPED: by the user.": Exit Function
     If pileMode < MODE_GROUP Or pileMode > MODE_ONLY Then pileMode = MODE_GROUP
@@ -1442,6 +1498,7 @@ Private Function RunReadGroup(ByVal planOnly As Boolean, ByVal pileMode As Long,
     s = "Model: " & tag & vbCrLf & "Group " & k & " (" & GroupName(wb, k) & "), data sheet " & ds.Name & vbCrLf & _
         "Piers in this model: " & readL & vbCrLf & IIf(partL = "", "", "Only some envelopes: " & partL & " - the others are kept from the last read when the piles are the same, else emptied." & vbCrLf) & _
         IIf(missL = "", "", "Not in this model (eksik, their rows are kept): " & missL & vbCrLf) & _
+        IIf(brL = "", "", "Deprem stays from the bridge model (not read here): " & brL & " - kept by pier + No when the pile count is the same, else dropped (then read the bridge model again)." & vbCrLf) & _
         IIf(other = "", "", "Envelopes of piers outside group " & k & " (not read): " & other & vbCrLf) & _
         "Piles: " & heads.Count & " (" & src & ")" & vbCrLf & "Pile rows after the read: " & nRows & " of " & MAX_PILES & vbCrLf
     If planOnly Then
@@ -1781,6 +1838,7 @@ Private Function WriteUcGroup(ds As Worksheet, piers As Collection, heads As Col
     Dim total As Long, out() As Variant, outA() As Variant, rw() As Variant, stOut() As Variant, h As Variant, env As Variant, side As Variant, v As Variant
     Dim xs As Object, ys As Object, use As Object, same As Boolean, st As String, e As Long, kept As String, never As String, emptied As String
     Dim srcs As Object, k As Variant, note As String, prevSt As String, readL As String, missL As String, drop As String, nRead As Long
+    Dim brP As Object, isBr As Boolean, noOf As Object, o1 As Long, brSrc As String, brDrop As String, nOld As Long, isKeep As Boolean
     GroupUcRanges ds, tbl, raw, ay, pst
     If piers.Count > pst.Rows.Count Then Err.Raise vbObjectError + 33, , "The group has " & piers.Count & " piers, M_KAZIK_AYAK_DAMGA of " & ds.Name & " holds " & pst.Rows.Count & "."
     n0 = CLng(NumOr0(SheetRangeOpt(ds, "M_KAZIK_ADET").Cells(1, 1).Value))
@@ -1803,6 +1861,8 @@ Private Function WriteUcGroup(ds As Worksheet, piers As Collection, heads As Col
         pk = UCase$(CellTxt(oldS(i, 1)))
         If Len(pk) > 0 And Not oldSt.Exists(pk) Then oldSt(pk) = Array(CellTxt(oldS(i, 2)), CellTxt(oldS(i, 3)))
     Next i
+    Set brP = BrDepPiers(pst, 2)                            ' Deprem from a bridge read: never written here (owner 2026-12-03)
+    BrStripDep brP, envOf
     Set inG = CreateObject("Scripting.Dictionary")
     For Each p In piers
         pk = UCase$(CStr(p))
@@ -1836,7 +1896,13 @@ Private Function WriteUcGroup(ds As Worksheet, piers As Collection, heads As Col
                 use(CStr(env)) = True
             Next env
             same = False
-            If use.Count < 3 Then same = PierSame(oldT, rowsOf, pk, heads)
+            isBr = brP.Exists(pk)
+            If isBr Then                                         ' keep key of a bridge-Deprem pier: pier + No, same count
+                Set noOf = CreateObject("Scripting.Dictionary")
+                same = BrSameNo(oldT, rowsOf, pk, heads.Count, noOf)
+            ElseIf use.Count < 3 Then
+                same = PierSame(oldT, rowsOf, pk, heads)
+            End If
             i = 0
             For Each h In heads
                 i = i + 1
@@ -1856,7 +1922,7 @@ Private Function WriteUcGroup(ds As Worksheet, piers As Collection, heads As Col
                             rw(rr, 1) = h(0): rw(rr, 2) = EnvName(CStr(env), CStr(p)) & "(" & side & ")": rw(rr, 3) = v(6)
                             rw(rr, 4) = v(0): rw(rr, 5) = v(1): rw(rr, 6) = v(2): rw(rr, 7) = v(3): rw(rr, 8) = v(4): rw(rr, 9) = v(5)
                         ElseIf same Then
-                            oi = rowsOf(pk)(i)
+                            If isBr Then oi = noOf(CStr(i)) Else oi = rowsOf(pk)(i)
                             out(r, c) = oldT(oi, c)
                             For e = 1 To 9: rw(rr, e) = oldR(6 * (oi - 1) + c - 7, e): Next e
                         End If
@@ -1867,14 +1933,35 @@ Private Function WriteUcGroup(ds As Worksheet, piers As Collection, heads As Col
             st = stamp
             If use.Count < 3 Then
                 Set srcs = CreateObject("Scripting.Dictionary")
-                kept = "": never = "": emptied = "": e = 0: prevSt = ""
+                kept = "": never = "": emptied = "": e = 0: prevSt = "": brDrop = ""
                 If oldSt.Exists(pk) Then prevSt = oldSt(pk)(0)
+                o1 = 0
+                If same Then
+                    If isBr Then o1 = noOf("1") Else o1 = rowsOf(pk)(1)
+                End If
                 For Each env In Split(ENV_LIST, "|")
                     e = e + 1
-                    If Not use.Exists(CStr(env)) Then
+                    If isBr And CStr(env) = BR_ENV Then          ' the bridge Deprem: kept by No, else dropped (the mark stays)
+                        brSrc = BrDepSource(prevSt)
+                        isKeep = False
+                        If same Then isKeep = (CellTxt(oldT(o1, 6 + 2 * e)) <> "")
+                        If isKeep Then
+                            srcs(brSrc) = srcs(brSrc) & IIf(srcs(brSrc) = "", "", ", ") & env
+                            note = note & p & ": Deprem stays from the bridge model (" & heads.Count & " piles matched by pier + No)." & vbCrLf
+                        Else
+                            brDrop = STAMP_SEP & BR_ENV & BR_DROP & brSrc
+                            nOld = 0
+                            If rowsOf.Exists(pk) Then nOld = rowsOf(pk).Count
+                            If same Then
+                                note = note & p & ": WARNING: the bridge Deprem is empty: read the bridge model again (Deprem stays from the bridge model, this model does not fill it)." & vbCrLf
+                            Else
+                                note = note & p & ": WARNING: the bridge Deprem was DROPPED because the pile count differs (" & nOld & " rows before, " & heads.Count & " piles in this model, or the No column is not 1.." & heads.Count & "): read the bridge model again." & vbCrLf
+                            End If
+                        End If
+                    ElseIf Not use.Exists(CStr(env)) Then
                         If Not same Then
                             emptied = emptied & IIf(emptied = "", "", ", ") & env
-                        ElseIf CellTxt(oldT(rowsOf(pk)(1), 6 + 2 * e)) = "" Then   ' emptied by an earlier read: nothing is kept
+                        ElseIf CellTxt(oldT(o1, 6 + 2 * e)) = "" Then   ' emptied by an earlier read: nothing is kept
                             never = never & IIf(never = "", "", ", ") & env
                         Else
                             kept = kept & IIf(kept = "", "", ", ") & env
@@ -1887,6 +1974,7 @@ Private Function WriteUcGroup(ds As Worksheet, piers As Collection, heads As Col
                 For Each k In srcs.keys
                     st = st & STAMP_SEP & srcs(k) & STAMP_KEPT & k
                 Next k
+                st = st & brDrop
                 If kept <> "" Then note = note & p & ": kept from the last read (same piles): " & kept & "." & vbCrLf
                 If never <> "" Then note = note & p & ": still empty (not in this model): " & never & "." & vbCrLf
                 If emptied <> "" Then note = note & p & ": emptied (not in this model, and the piles differ from the last read): " & emptied & "." & vbCrLf
@@ -1994,14 +2082,19 @@ Private Function JoinColl(c As Collection) As String
 End Function
 
 ' ---- group mode: GSD load block --------------------------------------------------------------------------------------
-Private Function RunGsdGroup(ByVal planOnly As Boolean, ByVal pileMode As Long, ByVal pileList As String, ByVal grp As Long) As String
+Private Function RunGsdGroup(ByVal planOnly As Boolean, ByVal pileMode As Long, ByVal pileList As String, ByVal grp As Long, Optional ByVal groups As String = "") As String
     Dim wb As Workbook, ds As Worksheet, k As Long, piers As Collection, ty As String, pj As String, tag As String, lc As Object
     Dim combosOf As Object, allC As Collection, cs As Collection, seenC As Object, c As Variant, p As Variant, els As Collection
     Dim src As String, s As String, h As Variant, keys As String, res As Object, two As Object, ans As Variant, r As Range
     Dim readL As String, missL As String, other As String, nS As Long, nD As Long, pS As Long, pD As Long, nNew As Long, nKept As Long
     Dim blk As Range, pst As Range, def As String
+    Dim brG As Object, brNote As String
     On Error GoTo Fail
     Set wb = ThisWorkbook
+    If BrProbe(wb, pj, s) Then                       ' the whole-bridge model of MIDAS_KOPRU: BRIDGE MODEL SOURCE below
+        If Len(s) > 0 Then RunGsdGroup = s Else RunGsdGroup = BrRunGsd(planOnly, pileMode, pileList, grp, groups, pj)
+        Exit Function
+    End If
     k = PickGroup(wb, grp)
     If k = 0 Then RunGsdGroup = "STOPPED: no group chosen, nothing was read.": Exit Function
     Set piers = GroupPiers(wb, k, ty)
@@ -2024,8 +2117,10 @@ Private Function RunGsdGroup(ByVal planOnly As Boolean, ByVal pileMode As Long, 
     Set combosOf = CreateObject("Scripting.Dictionary")
     Set allC = New Collection
     Set seenC = CreateObject("Scripting.Dictionary")
+    Set brG = BrDepPiers(pst, 3)                            ' seismic rows from a bridge read: kept (owner 2026-12-03)
     For Each p In piers
         Set cs = EnvMembersPier(lc, CStr(p))
+        If brG.Exists(UCase$(CStr(p))) Then Set cs = BrStaticOnly(cs, CStr(p), brNote)
         combosOf.Add UCase$(CStr(p)), cs
         If cs.Count > 0 Then
             pS = 0: pD = 0
@@ -2042,7 +2137,8 @@ Private Function RunGsdGroup(ByVal planOnly As Boolean, ByVal pileMode As Long, 
             missL = missL & IIf(missL = "", "", ", ") & p
         End If
     Next p
-    If allC.Count = 0 Then Err.Raise vbObjectError + 5, , "The open model (" & tag & ") has none of the envelopes " & EnvPattern() & " of the piers of group " & k & " (" & JoinColl(piers) & "): open the foundation model of this group."
+    If allC.Count = 0 Then Err.Raise vbObjectError + 5, , "The open model (" & tag & ") has none of the envelopes " & EnvPattern() & " of the piers of group " & k & " (" & JoinColl(piers) & "): open the foundation model of this group." & IIf(brNote = "", "", " " & Replace(brNote, vbCrLf, " "))
+    mLog = mLog & brNote
     other = OtherPiers(ModelEnvs(lc), piers)
     If UiStopped() Then RunGsdGroup = "STOPPED: by the user.": Exit Function
     If pileMode < MODE_GROUP Or pileMode > MODE_ONLY Then pileMode = MODE_GROUP
@@ -2063,7 +2159,7 @@ Private Function RunGsdGroup(ByVal planOnly As Boolean, ByVal pileMode As Long, 
     nKept = GsdKeptCount(blk, piers, combosOf)
     If nNew + nKept > blk.Rows.Count Then Err.Raise vbObjectError + 13, , els.Count & " elements x " & nS + nD & " combinations of the piers = " & nNew & " rows + " & nKept & " kept rows, M_TESIR_BLOK holds " & blk.Rows.Count & ": choose fewer elements (nothing was read)."
     s = "Model: " & tag & vbCrLf & "Group " & k & " (" & GroupName(wb, k) & "), data sheet " & ds.Name & vbCrLf & _
-        "Piers in this model: " & readL & vbCrLf & IIf(missL = "", "", "Not in this model (their rows are kept): " & missL & vbCrLf) & _
+        "Piers in this model: " & readL & vbCrLf & IIf(missL = "", "", "Not in this model (their rows are kept): " & missL & vbCrLf) & brNote & _
         IIf(other = "", "", "Envelopes of piers outside group " & k & " (not read): " & other & vbCrLf) & _
         "Elements: " & els.Count & " (" & src & ")" & vbCrLf & "Rows: " & nNew & " new (at least; a combination read as max / min gives two) + " & nKept & " kept of " & blk.Rows.Count
     If planOnly Then
@@ -2169,13 +2265,14 @@ Private Sub PierKinds(combosOf As Object, ByVal pk As String, ByRef hs As Boolea
 End Sub
 
 ' group mode: the GSD rows of every pier of the group; combosOf(pier in capitals) = its combinations read now (empty =
-' not in the model: its rows are kept). Order: pier-table order, static then seismic.
-Private Function GsdWriteGroup(ds As Worksheet, piers As Collection, els As Collection, combosOf As Object, two As Object, res As Object, ByVal tag As String, ByVal src As String) As String
+' not in the model: its rows are kept). Order: pier-table order, static then seismic. elsOf (bridge model only): the
+' elements of each pier (capitals) instead of els for all
+Private Function GsdWriteGroup(ds As Worksheet, piers As Collection, els As Collection, combosOf As Object, two As Object, res As Object, ByVal tag As String, ByVal src As String, Optional elsOf As Object = Nothing) As String
     Dim blk As Range, pst As Range, used As Long, i As Long, j As Long, p As Variant, pk As String, rw As Variant, lst As Collection
     Dim oldS As Object, oldD As Object, drop As Object, oldSt As Object, c As Variant, h As Variant, sfx As Variant, sfxs As Variant
     Dim key As String, f As Variant, n As Long, out() As Variant, stOut() As Variant, stamp As String, hs As Boolean, hd As Boolean
     Dim kd As Long, isD As Boolean, old As Object, nNewP As Long, nKeptP As Long, nKept As Long, nS As Long, nD As Long, note As String
-    Dim dropL As String, readS As String, readD As String, v As Variant, x As Variant
+    Dim dropL As String, readS As String, readD As String, v As Variant, x As Variant, pe As Collection
     Set blk = NeedRange(ds, "M_TESIR_BLOK", 9, 1)
     Set pst = NeedRange(ds, "M_TESIR_AYAK_DAMGA", 3, 1)
     If piers.Count > pst.Rows.Count Then Err.Raise vbObjectError + 33, , "The group has " & piers.Count & " piers, M_TESIR_AYAK_DAMGA of " & ds.Name & " holds " & pst.Rows.Count & "."
@@ -2201,13 +2298,17 @@ Private Function GsdWriteGroup(ds As Worksheet, piers As Collection, els As Coll
         If hs Then stOut(j, 2) = stamp: readS = readS & IIf(readS = "", "", ", ") & p
         If hd Then stOut(j, 3) = stamp: readD = readD & IIf(readD = "", "", ", ") & p
         nNewP = 0: nKeptP = 0
+        Set pe = els
+        If Not elsOf Is Nothing Then
+            If elsOf.Exists(pk) Then Set pe = elsOf(pk) Else Set pe = New Collection
+        End If
         For kd = 0 To 1
             isD = (kd = 1)
             If (isD And hd) Or (Not isD And hs) Then
                 For Each c In combosOf(pk)
                     If CBool(c(2)) = isD Then
                         If two.Exists(CStr(c(1))) Then sfxs = Array("(max)", "(min)") Else sfxs = Array("")
-                        For Each h In els
+                        For Each h In pe
                             For Each sfx In sfxs
                                 key = h(0) & "|" & h(4) & "|" & c(1) & "|" & sfx
                                 If Not res.Exists(key) Then Err.Raise vbObjectError + 12, , "No force for " & c(1) & sfx & " at the " & h(4) & " end of element " & h(0) & "."
@@ -2320,6 +2421,924 @@ End Function
 Private Function IsAlnum(ByVal ch As String) As Boolean
     If Len(ch) = 0 Then Exit Function
     IsAlnum = (ch Like "[A-Za-z0-9]")
+End Function
+
+' ---- BRIDGE MODEL SOURCE (group mode only; owner 2026-12-03, bridge-py-gate-plan.md section 15, S8 / Q8) ---------------
+' The open model is the whole-bridge model of MIDAS_KOPRU with the pile foundation gate: its seismic envelope BR_ENV gives
+' the Deprem columns of the piers of the chosen groups; Servis / Dayanim stay from the group model (MIDAS_TEMEL). Entered
+' only from RunReadGroup / RunGsdGroup when BrProbe says so; every other model runs the code above as before.
+
+' True when the open model is a bridge model of MIDAS_KOPRU (msg = a stop text when it cannot be read here); False for
+' any other model, no key or no answer: the caller then goes on exactly as before (it reads db/PJCF again)
+Private Function BrProbe(wb As Workbook, ByRef pj As String, ByRef msg As String) As Boolean
+    Dim cm As String, gr As Object, k As Variant, found As Boolean
+    msg = ""
+    On Error GoTo Quit
+    If Not McGetKey(wb, False, MSG_TITLE) Then Exit Function
+    If Not Api("GET", "db/PJCF", "", pj) Then Exit Function
+    cm = PjComment(pj)
+    If InStr(1, cm, BR_ID, vbBinaryCompare) = 0 Then Exit Function
+    BrProbe = True
+    If InStr(1, cm, BR_TAG, vbBinaryCompare) = 0 Then
+        msg = "STOPPED: the open model (" & ModelTag(pj) & ") is a bridge model of MIDAS_KOPRU without piles (Temel = Sabit): it has no pile forces. Open the seismic bridge model built with Temel = Kazik grubu, or the foundation model of the group (MIDAS_TEMEL). Nothing was read."
+        Exit Function
+    End If
+    Set gr = TableGet("GRUP")
+    If Not gr Is Nothing Then
+        For Each k In gr.keys
+            If StrComp(CStr(gr(k)("NAME")), BR_GROUP, vbTextCompare) = 0 Then found = True: Exit For
+        Next k
+    End If
+    If Not found Then msg = "STOPPED: the open bridge model (" & ModelTag(pj) & ") has no structure group " & BR_GROUP & " (the piles of MIDAS_KOPRU 2026-12-01a or later): build it again. Nothing was read."
+    Exit Function
+Quit:
+    If BrProbe Then msg = "STOPPED: " & Err.Description
+End Function
+
+' COMMENT of the project data, "" when there is none
+Private Function PjComment(ByVal pj As String) As String
+    Dim root As Object, k As Variant
+    On Error GoTo Quit
+    Set root = ParseJson(pj)
+    If root Is Nothing Then Exit Function
+    If Not root.Exists("PJCF") Then Exit Function
+    For Each k In root("PJCF").keys
+        If root("PJCF")(k).Exists("COMMENT") Then PjComment = CStr(root("PJCF")(k)("COMMENT"))
+        Exit For
+    Next k
+Quit:
+End Function
+
+' stops unless the bridge model has BR_ENV; a static bridge model (ENV_SER / ENV_STR, no BR_ENV) is refused (owner Q8)
+Private Sub BrEnvCheck(lc As Object, ByVal tag As String)
+    Dim envs As Object
+    If lc Is Nothing Then Err.Raise vbObjectError + 4, , "The open model (" & tag & ") has no load combinations (db/LCOM-GEN)."
+    Set envs = ModelEnvs(lc)
+    If envs.Exists(BR_ENV) Then Exit Sub
+    If envs.Exists("ENV_SER") Or envs.Exists("ENV_STR") Then Err.Raise vbObjectError + 41, , "The open model (" & tag & ") is the STATIC bridge model (no " & BR_ENV & "): Servis / Dayanim of the piles come from the foundation model of each group (MIDAS_TEMEL), not from the bridge model. Open the seismic bridge model (MIDAS_KOPRU Sismik with Temel = Kazik grubu) for the Deprem columns. Nothing was read."
+    Err.Raise vbObjectError + 41, , "The open bridge model (" & tag & ") has no envelope " & BR_ENV & ": open the seismic bridge model built with Temel = Kazik grubu. Nothing was read."
+End Sub
+
+' whole number > 0 of a cell or text, else 0
+Private Function BrWhole(ByVal v As Variant) As Long
+    If IsError(v) Then Exit Function
+    If IsEmpty(v) Or Not IsNumeric(v) Then Exit Function
+    If CDbl(v) = Int(CDbl(v)) And CDbl(v) >= 1 And CDbl(v) <= 100000 Then BrWhole = CLng(v)
+End Function
+
+' the cell of the group-row input nm on row gRow of T_GRUP_TABLO (as MIDAS_TEMEL GrpCell reads it)
+Private Function BrGrpCell(wb As Workbook, gt As Range, ByVal gRow As Long, ByVal nm As String) As Range
+    Dim r As Range, ix As Long
+    Set r = NmRange(wb, nm)
+    If r.Worksheet.Name <> gt.Worksheet.Name Then Err.Raise vbObjectError + 42, , "Name " & nm & " is not on the sheet of " & N_GTAB & " (" & gt.Worksheet.Name & ")."
+    ix = gt.Row + gRow - 1 - r.Row + 1
+    If ix < 1 Or ix > r.Rows.Count Then Err.Raise vbObjectError + 42, , "Name " & nm & " does not cover row " & gRow & " of " & N_GTAB & "."
+    Set BrGrpCell = r.Cells(ix, 1)
+End Function
+
+' pile grid of foundation group k: Array(nPx, nPy, sPx, sPy) from its row in T_GRUP_TABLO (MATCH in column 1)
+Private Function BrGrid(wb As Workbook, ByVal k As Long) As Variant
+    Dim gt As Range, gRow As Long, i As Long, a As Double, b As Double, sx As Double, sy As Double, w As String
+    Set gt = NmRange(wb, N_GTAB)
+    For i = 1 To gt.Rows.Count
+        If BrWhole(gt.Cells(i, 1).Value) = k Then gRow = i: Exit For
+    Next i
+    If gRow = 0 Then Err.Raise vbObjectError + 42, , "Foundation group " & k & " is not in " & N_GTAB & " (column 1)."
+    w = " (group " & k & ")"
+    a = Num(BrGrpCell(wb, gt, gRow, N_NPX).Value, N_NPX & w)
+    b = Num(BrGrpCell(wb, gt, gRow, N_NPY).Value, N_NPY & w)
+    If a < 1 Or b < 1 Or a <> Int(a) Or b <> Int(b) Then Err.Raise vbObjectError + 42, , N_NPX & " / " & N_NPY & w & " must be whole numbers >= 1."
+    If a > 1 Then sx = Num(BrGrpCell(wb, gt, gRow, N_SPX).Value, N_SPX & w)
+    If b > 1 Then sy = Num(BrGrpCell(wb, gt, gRow, N_SPY).Value, N_SPY & w)
+    If (a > 1 And sx <= 0) Or (b > 1 And sy <= 0) Then Err.Raise vbObjectError + 42, , N_SPX & " / " & N_SPY & w & " must be > 0."
+    BrGrid = Array(CLng(a), CLng(b), sx, sy)
+End Function
+
+' the piers with piles in the bridge model, in its order (MIDAS_KOPRU builds P1, P2 ... in turn): the KAZIKLI piers of
+' the pier table named P<number>, each Array(pier, group, nPx, nPy, sPx, sPy) with the grid of its foundation group
+Private Function BrPiers(wb As Workbook) As Collection
+    Dim t As Variant, g As Variant, i As Long, nm As String, k As Long, a() As Long, n As Long, d As Object, cnt As Object
+    Dim noGrp As String, x As Long, j As Long, q As Variant
+    t = NmRange(wb, N_PIERS).Value
+    g = NmRange(wb, N_GROUP).Value
+    Set d = CreateObject("Scripting.Dictionary")
+    Set cnt = CreateObject("Scripting.Dictionary")
+    Set BrPiers = New Collection
+    If UBound(t, 2) < COL_TYPE Then Exit Function
+    ReDim a(1 To UBound(t, 1))
+    For i = 1 To UBound(t, 1)
+        nm = CellTxt(t(i, 1))
+        If Len(nm) > 1 Then
+            If UCase$(Left$(nm, 1)) = "P" And AllDigits(Mid$(nm, 2)) Then
+                If NormType(t(i, COL_TYPE)) = TYPE_PILED Then
+                    k = 0
+                    If i <= UBound(g, 1) Then k = BrWhole(g(i, 1))
+                    If k = 0 Then
+                        noGrp = noGrp & IIf(noGrp = "", "", ", ") & nm
+                    Else
+                        x = CLng(Mid$(nm, 2))
+                        If d.Exists(CStr(x)) Then Err.Raise vbObjectError + 42, , "Pier " & nm & " is twice in the pier table (" & N_PIERS & ")."
+                        If Not cnt.Exists(CStr(k)) Then cnt(CStr(k)) = BrGrid(wb, k)
+                        q = cnt(CStr(k))
+                        d(CStr(x)) = Array(nm, k, q(0), q(1), q(2), q(3))
+                        n = n + 1: a(n) = x
+                    End If
+                End If
+            End If
+        End If
+    Next i
+    If Len(noGrp) > 0 Then Err.Raise vbObjectError + 42, , "KAZIKLI pier(s) without a foundation group (" & N_GROUP & "): " & noGrp & ". The bridge model gives every KAZIKLI pier the piles of its group, so its piles cannot be matched: give them their group again (as when the bridge model was built) or build the bridge model again."
+    If n = 0 Then Exit Function
+    ReDim Preserve a(1 To n)
+    SortLongs a
+    For j = 1 To n
+        BrPiers.Add d(CStr(a(j)))
+    Next j
+End Function
+
+' the element ANGLE (beta, deg) of a pile element
+Private Function BrAngle(ev As Object, ByVal e As Variant) As Double
+    Dim rec As Object
+    Set rec = ev(CStr(e))
+    If rec.Exists("ANGLE") Then BrAngle = NumOr0(rec("ANGLE"))
+End Function
+
+' ranks of values within BR_TOL of each other (one row of piles): rk(i) = 1, 2 ... from the smallest; dv = the first
+' value of each row; returns the number of rows
+Private Function BrRanks(vals() As Double, rk() As Long, dv() As Double) As Long
+    Dim n As Long, ix() As Long, i As Long, j As Long, x As Long, r As Long
+    n = UBound(vals)
+    ReDim ix(1 To n): ReDim rk(1 To n): ReDim dv(1 To n)
+    For i = 1 To n: ix(i) = i: Next i
+    For i = 2 To n
+        x = ix(i): j = i - 1
+        Do While j >= 1
+            If vals(ix(j)) <= vals(x) Then Exit Do
+            ix(j + 1) = ix(j): j = j - 1
+        Loop
+        ix(j + 1) = x
+    Next i
+    r = 1: dv(1) = vals(ix(1)): rk(ix(1)) = 1
+    For i = 2 To n
+        If vals(ix(i)) - vals(ix(i - 1)) > BR_TOL Then r = r + 1: dv(r) = vals(ix(i))
+        rk(ix(i)) = r
+    Next i
+    ReDim Preserve dv(1 To r)
+    BrRanks = r
+End Function
+
+' rows of a pile block in one direction: count as the group, spacing as the group (BR_TOL; one row: no spacing)
+Private Sub BrRows(ByVal w As String, ByVal what As String, ByVal n As Long, ByVal nWant As Long, dv() As Double, ByVal s As Double)
+    Dim i As Long
+    If n <> nWant Then Err.Raise vbObjectError + 43, , w & ": " & n & " pile rows " & what & ", its foundation group has " & nWant & "."
+    For i = 2 To n
+        If Abs(dv(i) - dv(i - 1) - s) > BR_TOL Then Err.Raise vbObjectError + 43, , w & ": pile rows " & what & " " & Format$(dv(i) - dv(i - 1), "0.000") & " m apart, its foundation group has " & Format$(s, "0.000") & " m."
+    Next i
+End Sub
+
+' marks every element of the pile from its head (I end up) down: elemPier(elem) = pier
+Private Sub BrMark(elemPier As Object, byI As Object, ev As Object, ByVal head As Long, ByVal pk As String)
+    Dim cur As Long, nodes As Variant, nx As String, steps As Long
+    cur = head
+    Do
+        elemPier(CStr(cur)) = pk
+        nodes = ev(CStr(cur))("NODE")
+        nx = CStr(CLng(NumOr0(nodes(2))))
+        If Not byI.Exists(nx) Then Exit Do
+        cur = byI(nx)
+        steps = steps + 1
+        If steps > byI.Count Then Err.Raise vbObjectError + 43, , "The pile elements from " & head & " form a loop."
+    Loop
+End Sub
+
+' the piles of the bridge model matched to the piers of the pier table (S8 facts, MIDAS_KOPRU 2026-12-01a): the heads of
+' BR_GROUP by element come in one block per pier of BrPiers, nPx x nPy heads each, pile p = nPy x j + k (j along the
+' bridge = Kolon - 1, k along the cap = Sira - 1, as MIDAS_TEMEL numbers them), No = p + 1. Checks (a failed one stops,
+' naming the pier): head count = sum of the grids; per block one pile ANGLE, phi = -ANGLE, about the block centre
+' u = dX cos phi + dY sin phi (Kolon) and v = -dX sin phi + dY cos phi (Sira) form nPx rows at sPx and nPy rows at sPy,
+' the pile order above, and a centre other than the block before. Returns pier (capitals) -> Array(pier, group, nPx,
+' nPy, sPx, sPy, heads by No as Array(elem, node, x, y, end, Sira, Kolon), summary line, pile lines); elemPier(elem) =
+' pier (capitals) for every element of every pile
+Private Function BrMap(wb As Workbook, gr As Object, ev As Object, nd As Object, elemPier As Object) As Object
+    Dim k As Variant, el As Variant, e As Variant, els As Object, byI As Object, nodes As Variant, heads As Collection, hv() As Variant
+    Dim ps As Collection, pr As Variant, nExp As Long, txt As String, t As Long, pos As Long, m As Long, w As String, h As Variant
+    Dim ang0 As Double, ang As Double, phi As Double, cx As Double, cy As Double, px As Double, py As Double
+    Dim uu() As Double, vv() As Double, ru() As Long, rv() As Long, du() As Double, dv() As Double, nu As Long, nv As Long
+    Dim out As Object, hc As Collection, sumL As String, pileL As String, no As Long
+    For Each k In gr.keys
+        If StrComp(CStr(gr(k)("NAME")), BR_GROUP, vbTextCompare) = 0 Then
+            If gr(k).Exists("E_LIST") Then el = gr(k)("E_LIST")
+            Exit For
+        End If
+    Next k
+    If Not IsArray(el) Then Err.Raise vbObjectError + 43, , "Structure group " & BR_GROUP & " of the bridge model has no elements."
+    Set els = CreateObject("Scripting.Dictionary")
+    Set byI = CreateObject("Scripting.Dictionary")
+    For Each e In el
+        els(CStr(CLng(e))) = True
+        If ev.Exists(CStr(CLng(e))) Then
+            nodes = ev(CStr(CLng(e)))("NODE")
+            byI(CStr(CLng(NumOr0(nodes(1))))) = CLng(e)
+        End If
+    Next e
+    Set heads = ChainHeads(els, ev, nd, BR_GROUP, False)
+    Set ps = BrPiers(wb)
+    For Each pr In ps
+        nExp = nExp + pr(2) * pr(3)
+        txt = txt & IIf(txt = "", "", ", ") & pr(0) & " " & pr(2) & " x " & pr(3)
+    Next pr
+    If heads.Count <> nExp Then Err.Raise vbObjectError + 43, , "The bridge model has " & heads.Count & " piles in " & BR_GROUP & ", the pier table and the foundation groups of this workbook give " & nExp & _
+        IIf(txt = "", " (no KAZIKLI pier named P<number> with a group)", " (" & txt & ")") & ": the model was built from other inputs; build it again or correct the inputs before a read. Nothing was read."
+    ReDim hv(1 To heads.Count)
+    For Each h In heads
+        t = t + 1: hv(t) = h
+    Next h
+    Set out = CreateObject("Scripting.Dictionary")
+    For Each pr In ps
+        m = pr(2) * pr(3)
+        w = "Pier " & pr(0) & " (group " & pr(1) & ", piles " & pos + 1 & ".." & pos + m & " of " & BR_GROUP & " by element)"
+        cx = 0: cy = 0
+        For t = 1 To m
+            h = hv(pos + t)
+            If h(4) <> "I" Then Err.Raise vbObjectError + 43, , w & ": the head of the pile at element " & h(0) & " is its J end; MIDAS_KOPRU builds the piles head first (I end up)."
+            ang = BrAngle(ev, h(0))
+            If t = 1 Then
+                ang0 = ang
+            ElseIf Abs(ang - ang0) > BR_ANG_TOL Then
+                Err.Raise vbObjectError + 43, , w & ": the piles have different element ANGLE (" & ang0 & " deg at element " & hv(pos + 1)(0) & ", " & ang & " deg at element " & h(0) & "): they are not the piles of one pier."
+            End If
+            cx = cx + h(2): cy = cy + h(3)
+        Next t
+        cx = cx / m: cy = cy / m
+        If pos > 0 Then
+            If Abs(cx - px) <= BR_TOL And Abs(cy - py) <= BR_TOL Then Err.Raise vbObjectError + 43, , w & ": its centre is the centre of the block before it: the blocks do not follow the piers."
+        End If
+        phi = -ang0 * BR_PI / 180#
+        ReDim uu(1 To m): ReDim vv(1 To m)
+        For t = 1 To m
+            h = hv(pos + t)
+            uu(t) = (h(2) - cx) * Cos(phi) + (h(3) - cy) * Sin(phi)
+            vv(t) = -(h(2) - cx) * Sin(phi) + (h(3) - cy) * Cos(phi)
+        Next t
+        nu = BrRanks(uu, ru, du)
+        nv = BrRanks(vv, rv, dv)
+        BrRows w, "along the bridge (Kolon)", nu, CLng(pr(2)), du, CDbl(pr(4))
+        BrRows w, "along the cap (Sira)", nv, CLng(pr(3)), dv, CDbl(pr(5))
+        Set hc = New Collection
+        pileL = ""
+        For t = 1 To m
+            h = hv(pos + t)
+            no = pr(3) * (ru(t) - 1) + rv(t)
+            If no <> t Then Err.Raise vbObjectError + 43, , w & ": pile " & t & " (element " & h(0) & ") is at Kolon " & ru(t) & " / Sira " & rv(t) & ", which is No " & no & " in the pile order of MIDAS_KOPRU and MIDAS_TEMEL (along the bridge outer, along the cap inner): the piles cannot be matched by No."
+            hc.Add Array(h(0), h(1), h(2), h(3), h(4), rv(t), ru(t))
+            BrMark elemPier, byI, ev, CLng(h(0)), UCase$(CStr(pr(0)))
+            pileL = pileL & "    No " & t & ": element " & h(0) & ", node " & h(1) & ", x " & Format$(h(2), "0.00") & " y " & Format$(h(3), "0.00") & ", Sira " & rv(t) & ", Kolon " & ru(t) & vbCrLf
+        Next t
+        sumL = "  " & pr(0) & " (group " & pr(1) & "): " & m & " piles " & pr(2) & " x " & pr(3) & ", head elements " & hv(pos + 1)(0) & ".." & hv(pos + m)(0) & _
+            ", ANGLE " & Format$(ang0, "0.000") & " deg, centre x " & Format$(cx, "0.00") & " y " & Format$(cy, "0.00") & ", checks passed" & vbCrLf
+        out.Add UCase$(CStr(pr(0))), Array(pr(0), pr(1), pr(2), pr(3), pr(4), pr(5), hc, sumL, pileL)
+        px = cx: py = cy
+        pos = pos + m
+    Next pr
+    Set BrMap = out
+End Function
+
+' True when a stamp text comes from a bridge read: it holds BR_MARK, or midas-bridge-build (stamps written before the mark)
+Private Function BrMarked(ByVal s As String) As Boolean
+    BrMarked = (InStr(1, s, BR_MARK, vbBinaryCompare) > 0 Or InStr(1, s, BR_ID, vbBinaryCompare) > 0)
+End Function
+
+' piers (capitals -> name) whose stamp in column col of a stamp area (pier, ..) is marked by a bridge read: column 2 of
+' M_KAZIK_AYAK_DAMGA (pile-head Deprem), column 3 of M_TESIR_AYAK_DAMGA (GSD seismic rows); first row of a pier, as read
+Private Function BrDepPiers(pst As Range, ByVal col As Long) As Object
+    Dim v As Variant, i As Long, pk As String, seen As Object, d As Object
+    Set d = CreateObject("Scripting.Dictionary")
+    Set seen = CreateObject("Scripting.Dictionary")
+    v = pst.Value
+    For i = 1 To UBound(v, 1)
+        pk = UCase$(CellTxt(v(i, 1)))
+        If Len(pk) > 0 And Not seen.Exists(pk) Then
+            seen(pk) = True
+            If BrMarked(CellTxt(v(i, col))) Then d(pk) = CellTxt(v(i, 1))
+        End If
+    Next i
+    Set BrDepPiers = d
+End Function
+
+' takes ENV_DEP out of the envelopes read now of the marked piers (envOf as PierEnvs gives it); returns their names
+Private Function BrStripDep(brP As Object, envOf As Object) As String
+    Dim k As Variant, x As Variant, t As String
+    For Each k In brP.keys
+        If envOf.Exists(CStr(k)) Then
+            t = ""
+            For Each x In Split(envOf(CStr(k)), "|")
+                If Len(CStr(x)) > 0 And CStr(x) <> BR_ENV Then t = t & IIf(t = "", "", "|") & x
+            Next x
+            envOf(CStr(k)) = t
+            BrStripDep = BrStripDep & IIf(BrStripDep = "", "", ", ") & brP(k)
+        End If
+    Next k
+End Function
+
+' the read that gave a marked pier's Deprem: the ENV_DEP source of its stamp, else the text of its drop segment, else the
+' stamp's first part
+Private Function BrDepSource(ByVal prevSt As String) As String
+    Dim k As String, p As Long, q As Long
+    k = StampSource(prevSt, BR_ENV)
+    If BrMarked(k) Then BrDepSource = k: Exit Function
+    p = InStr(1, prevSt, BR_ENV & BR_DROP, vbBinaryCompare)
+    If p > 0 Then
+        k = Mid$(prevSt, p + Len(BR_ENV & BR_DROP))
+        q = InStr(k, STAMP_SEP)
+        If q > 0 Then k = Left$(k, q - 1)
+        BrDepSource = k
+        Exit Function
+    End If
+    BrDepSource = Trim$(Split(prevSt & STAMP_SEP, STAMP_SEP)(0))
+End Function
+
+' the static members of a pier's envelopes (GSD read of a group model for a pier with bridge seismic rows); note += why
+Private Function BrStaticOnly(cs As Collection, ByVal pier As String, ByRef note As String) As Collection
+    Dim c As Variant, n As Long
+    Set BrStaticOnly = New Collection
+    For Each c In cs
+        If c(2) Then n = n + 1 Else BrStaticOnly.Add c
+    Next c
+    note = note & pier & ": seismic rows stay from the bridge model (" & n & " seismic combinations of this model not read), only static rows are read." & vbCrLf
+End Function
+
+' the heads (by No) of a pier of BrMap
+Private Function BrHeadsOf(mp As Object, ByVal pk As String) As Collection
+    Dim x As Variant
+    x = mp(pk)
+    Set BrHeadsOf = x(6)
+End Function
+
+' the groups of a bridge read. Scripted: the groups text ("1|3", commas too), else grp > 0, else every piled group.
+' Window field Gruplar: 1 every piled group, 2 ticked (PANEL.UiTicks; an older PANEL: a typed list). Empty = cancelled.
+Private Function BrGroups(wb As Workbook, ByVal grp As Long, ByVal groups As String) As Collection
+    Dim nG As Long, k As Long, ty As String, ps As Collection, piled As Object, items() As String, nums() As Long, n As Long
+    Dim def As String, ans As Variant, s As String, i As Long, cur As Long, ws As Object, wsh As Worksheet
+    Set BrGroups = New Collection
+    nG = NmRange(wb, N_GTAB).Rows.Count
+    Set piled = CreateObject("Scripting.Dictionary")
+    ReDim items(1 To nG): ReDim nums(1 To nG)
+    For k = 1 To nG
+        Set ps = GroupPiers(wb, k, ty)
+        If ps.Count > 0 And ty = TYPE_PILED Then
+            piled(CStr(k)) = True
+            n = n + 1: nums(n) = k
+            items(n) = k & "   " & GroupName(wb, k) & " (" & ps.Count & " ayak)"
+        End If
+    Next k
+    If n = 0 Then Err.Raise vbObjectError + 30, , "No group of the pier table is piled (" & TYPE_PILED & "): nothing to read."
+    If mScripted Then
+        If Len(Trim$(groups)) > 0 Then
+            Set BrGroups = BrGroupList(groups, piled)
+        ElseIf grp > 0 Then
+            If Not piled.Exists(CStr(grp)) Then Err.Raise vbObjectError + 30, , "Group " & grp & " is not a piled foundation group of " & N_GTAB & "."
+            BrGroups.Add grp
+        Else
+            For i = 1 To n: BrGroups.Add nums(i): Next i
+        End If
+        Exit Function
+    End If
+    If UiIdx("grup", 1) <> 2 Then
+        For i = 1 To n: BrGroups.Add nums(i): Next i
+        Exit Function
+    End If
+    ' ticks: the active sheet's group when it is piled, else every group
+    On Error Resume Next
+    Set ws = wb.ActiveSheet
+    On Error GoTo 0
+    If Not ws Is Nothing Then
+        If TypeOf ws Is Worksheet Then
+            Set wsh = ws
+            cur = SheetGroup(wsh)
+        End If
+    End If
+    If Not piled.Exists(CStr(cur)) Then cur = 0
+    ReDim Preserve items(1 To n)
+    For i = 1 To n
+        def = def & IIf(cur = 0 Or nums(i) = cur, "1", "0")
+    Next i
+    On Error Resume Next
+    ans = Application.Run("'" & Replace(wb.Name, "'", "''") & "'!PANEL.UiTicks", U("K\u00F6pr\u00FC modelinden deprem kaz\u0131k y\u00FCkleri okunacak temel gruplar\u0131n\u0131 i\u015Faretleyin."), items, MSG_TITLE, def)
+    If Err.Number <> 0 Then
+        Err.Clear
+        On Error GoTo 0
+        ans = UiInput(U("Okunacak temel grubu numaralar\u0131 (\u00F6rnek: 1|3 ya da 1,3):"), MSG_TITLE, "")
+        If VarType(ans) = vbBoolean Then Exit Function
+        Set BrGroups = BrGroupList(CStr(ans), piled)
+        Exit Function
+    End If
+    On Error GoTo 0
+    s = CStr(ans)
+    For i = 1 To n
+        If i <= Len(s) Then
+            If Mid$(s, i, 1) = "1" Then BrGroups.Add nums(i)
+        End If
+    Next i
+End Function
+
+' "1|3" or "1,3" -> the groups, each a piled group (else the read stops)
+Private Function BrGroupList(ByVal txt As String, piled As Object) As Collection
+    Dim x As Variant, k As Long, seen As Object
+    Set BrGroupList = New Collection
+    Set seen = CreateObject("Scripting.Dictionary")
+    For Each x In Split(Replace(txt, ",", "|"), "|")
+        If Len(Trim$(CStr(x))) > 0 Then
+            k = BrWhole(Trim$(CStr(x)))
+            If Not piled.Exists(CStr(k)) Then Err.Raise vbObjectError + 30, , "Group '" & Trim$(CStr(x)) & "' is not a piled foundation group of " & N_GTAB & "."
+            If Not seen.Exists(CStr(k)) Then seen(CStr(k)) = True: BrGroupList.Add k
+        End If
+    Next x
+End Function
+
+' the pile rows of a data sheet before a bridge read (as WriteUcGroup reads them): returns their count; rowsOf(pier in
+' capitals) = Collection of their rows
+Private Function BrOld(ds As Worksheet, tbl As Range, raw As Range, ay As Range, oldT As Variant, oldR As Variant, rowsOf As Object) As Long
+    Dim n0 As Long, oldA As Variant, i As Long, pk As String
+    oldT = Empty: oldR = Empty
+    n0 = CLng(NumOr0(SheetRangeOpt(ds, "M_KAZIK_ADET").Cells(1, 1).Value))
+    If n0 < 0 Then n0 = 0
+    If n0 > MAX_PILES Then n0 = MAX_PILES
+    Set rowsOf = CreateObject("Scripting.Dictionary")
+    If n0 > 0 Then
+        oldT = tbl.Resize(n0).Value
+        oldR = raw.Resize(6 * n0).Value
+        oldA = ay.Resize(n0 + 1).Value                       ' one row more: always a 2-D array
+        For i = 1 To n0
+            pk = UCase$(CellTxt(oldA(i, 1)))
+            If Not rowsOf.Exists(pk) Then rowsOf.Add pk, New Collection
+            rowsOf(pk).Add i
+        Next i
+    End If
+    BrOld = n0
+End Function
+
+' the keep key of a bridge read (owner 2026-12-03: pier + pile No, not the element numbers, which differ between the
+' bridge model and the group model): True when the pier's earlier rows are n rows numbered 1..n; noOf(No) = their row
+Private Function BrSameNo(oldT As Variant, rowsOf As Object, ByVal pk As String, ByVal n As Long, noOf As Object) As Boolean
+    Dim k As Variant, v As Variant, no As Double
+    If Not rowsOf.Exists(pk) Then Exit Function
+    If rowsOf(pk).Count <> n Then Exit Function
+    For Each k In rowsOf(pk)
+        v = oldT(k, 1)
+        If IsError(v) Then Exit Function
+        If IsEmpty(v) Or Not IsNumeric(v) Then Exit Function
+        no = CDbl(v)
+        If no <> Int(no) Or no < 1 Or no > n Then Exit Function
+        If noOf.Exists(CStr(CLng(no))) Then Exit Function
+        noOf(CStr(CLng(no))) = CLng(k)
+    Next k
+    BrSameNo = True
+End Function
+
+' what a bridge read does to the rows of a pier (plan and question text)
+Private Function BrPierState(oldT As Variant, rowsOf As Object, ByVal pk As String, ByVal n As Long) As String
+    If Not rowsOf.Exists(pk) Then
+        BrPierState = "no rows yet -> written from the bridge model, Servis / Dayanim empty until the group model is read"
+    ElseIf BrSameNo(oldT, rowsOf, pk, n, CreateObject("Scripting.Dictionary")) Then
+        BrPierState = n & " rows No 1.." & n & " -> Deprem replaced by No, the rest kept"
+    Else
+        BrPierState = rowsOf(pk).Count & " rows, not No 1.." & n & " -> WRITTEN NEW from the bridge model, Servis / Dayanim EMPTIED"
+    End If
+End Function
+
+' Kazik uc yukleri on a bridge model: ENV_DEP head forces of every pier of the chosen groups into their data sheets
+Private Function BrRunRead(ByVal planOnly As Boolean, ByVal pileMode As Long, ByVal grp As Long, ByVal groups As String, ByVal pj As String) As String
+    Dim wb As Workbook, tag As String, lc As Object, gr As Object, ev As Object, nd As Object, mp As Object, elemPier As Object
+    Dim gs As Collection, g As Variant, k As Long, piers As Collection, ty As String, ds As Worksheet, tbl As Range, raw As Range, ay As Range, pst As Range
+    Dim oldT As Variant, oldR As Variant, rowsOf As Object, p As Variant, pk As String, x As Variant, hc As Collection, h As Variant
+    Dim s As String, t As String, keys As String, nRows As Long, nAll As Long, res As Object, preps As Collection, prep As Variant, stamp As String, src As String
+    On Error GoTo Fail
+    Set wb = ThisWorkbook
+    tag = ModelTag(pj)
+    Logp "Civil NX: combinations"
+    Set lc = TableGet("LCOM-GEN")
+    BrEnvCheck lc, tag
+    Logp "Civil NX: piles of the bridge model (" & BR_GROUP & ", elements, nodes)"
+    Set gr = TableGet("GRUP"): Set ev = TableGet("ELEM"): Set nd = TableGet("NODE")
+    If gr Is Nothing Or ev Is Nothing Or nd Is Nothing Then Err.Raise vbObjectError + 7, , "Structure groups, elements or nodes could not be read."
+    Set elemPier = CreateObject("Scripting.Dictionary")
+    Set mp = BrMap(wb, gr, ev, nd, elemPier)
+    If UiStopped() Then BrRunRead = "STOPPED: by the user.": Exit Function
+    Set gs = BrGroups(wb, grp, groups)
+    If gs.Count = 0 Then BrRunRead = "STOPPED: no group chosen, nothing was read.": Exit Function
+    If pileMode <> MODE_GROUP Then mLog = mLog & "The field Kaziklar is not used with the bridge model: the piles are those of " & BR_GROUP & "." & vbCrLf
+    src = "bridge model, structure group " & BR_GROUP & ", head = upper end"
+    For Each x In mp.keys
+        nAll = nAll + BrHeadsOf(mp, CStr(x)).Count
+    Next x
+    s = "Model: " & tag & " (bridge model: Deprem from " & BR_ENV & "; Servis / Dayanim stay from the group models)" & vbCrLf & _
+        "Piles of the model: " & nAll & " in " & mp.Count & " piers, matched to the pier table and the foundation groups." & vbCrLf
+    For Each g In gs
+        k = CLng(g)
+        Set piers = GroupPiers(wb, k, ty)
+        Set ds = GroupDataSheet(wb, k)
+        GroupUcRanges ds, tbl, raw, ay, pst
+        If piers.Count > pst.Rows.Count Then Err.Raise vbObjectError + 33, , "Group " & k & " has " & piers.Count & " piers, M_KAZIK_AYAK_DAMGA of " & ds.Name & " holds " & pst.Rows.Count & "."
+        BrOld ds, tbl, raw, ay, oldT, oldR, rowsOf
+        nRows = 0: t = ""
+        For Each p In piers
+            pk = UCase$(CStr(p))
+            If mp.Exists(pk) Then
+                x = mp(pk)
+                Set hc = x(6)
+                nRows = nRows + hc.Count
+                t = t & x(7) & "    rows now: " & BrPierState(oldT, rowsOf, pk, hc.Count) & vbCrLf
+                If planOnly Then t = t & x(8)
+                For Each h In hc
+                    keys = keys & IIf(keys = "", "", ",") & h(0)
+                Next h
+            Else
+                If rowsOf.Exists(pk) Then nRows = nRows + rowsOf(pk).Count
+                t = t & "  " & p & ": not in the bridge model, its rows are kept." & vbCrLf
+            End If
+        Next p
+        If nRows > MAX_PILES And Not planOnly Then Err.Raise vbObjectError + 33, , nRows & " pile rows, the pile table of " & ds.Name & " holds " & MAX_PILES & ": nothing was read."
+        s = s & "Group " & k & " (" & GroupName(wb, k) & "), data sheet " & ds.Name & ", pile rows after the read: " & nRows & " of " & MAX_PILES & vbCrLf & t
+    Next g
+    If planOnly Then BrRunRead = "PLAN. " & s & mLog: Exit Function
+    If Len(keys) = 0 Then Err.Raise vbObjectError + 44, , "No pier of the chosen groups has piles in the bridge model: nothing was read."
+    If Not mScripted Then
+        s = s & vbCrLf & "The Deprem columns of these piers are read from the bridge model; where the rows match by pier and No, the rest of the row stays. The report pages follow. Continue?"
+        If UiMsg(s, vbOKCancel + vbQuestion, MSG_TITLE) <> vbOK Then BrRunRead = "STOPPED: nothing was read.": Exit Function
+    End If
+    Set res = CreateObject("Scripting.Dictionary")
+    Logp "Civil NX: pile-head forces (max)"
+    ReadTable keys, "max", res, BR_ENV
+    Logp "Civil NX: pile-head forces (min)"
+    ReadTable keys, "min", res, BR_ENV
+    If UiStopped() Then BrRunRead = "STOPPED: by the user (nothing was written).": Exit Function
+    ' every group is made ready before the first one is written
+    stamp = tag & " | " & Format$(Now, "yyyy-mm-dd hh:nn")
+    Set preps = New Collection
+    For Each g In gs
+        k = CLng(g)
+        Set piers = GroupPiers(wb, k, ty)
+        preps.Add BrUcPrep(GroupDataSheet(wb, k), piers, mp, res, stamp, src)
+    Next g
+    s = ""
+    For Each prep In preps
+        Logp "Workbook: " & prep(0).Name
+        s = s & BrUcWrite(prep)
+    Next prep
+    Logp "Workbook: report pages (TEMEL_GRUP)"
+    s = s & GroupRefresh(wb)
+    BrRunRead = "Done. Model: " & tag & vbCrLf & s & mLog
+    Exit Function
+Fail:
+    Application.ScreenUpdating = True
+    Application.CutCopyMode = False
+    BrRunRead = "STOPPED: " & Err.Description & IIf(Len(mLog) > 0, vbCrLf & mLog, "")
+End Function
+
+' one group's data sheet after a bridge read, made ready (nothing written): Array(sheet, rows, table, pier column, raw,
+' stamp rows, M_KAZIK_DAMGA, summary). Rows by pier in pier-table order as WriteUcGroup writes them; a pier in the bridge
+' model gets Deprem Min / Mak (columns 12 / 13) and its two ENV_DEP raw rows per pile; the rest of its rows is kept when
+' BrSameNo, else written from the bridge model with Servis / Dayanim empty; a pier not in the model keeps its rows; rows of
+' piers outside the group are dropped (named)
+Private Function BrUcPrep(ds As Worksheet, piers As Collection, mp As Object, res As Object, ByVal stamp As String, ByVal src As String) As Variant
+    Dim tbl As Range, raw As Range, ay As Range, pst As Range, oldT As Variant, oldR As Variant, rowsOf As Object, oldSt As Object, oldS As Variant
+    Dim inG As Object, p As Variant, pk As String, i As Long, j As Long, r As Long, rr As Long, c As Long, e As Long, oi As Long, total As Long
+    Dim out() As Variant, outA() As Variant, rw() As Variant, stOut() As Variant, x As Variant, hc As Collection, h As Variant, side As Variant, v As Variant
+    Dim noOf As Object, same As Boolean, st As String, prevSt As String, srcs As Object, k As Variant, env As Variant, kept As String, never As String
+    Dim note As String, readL As String, missL As String, drop As String, nRead As Long
+    GroupUcRanges ds, tbl, raw, ay, pst
+    If piers.Count > pst.Rows.Count Then Err.Raise vbObjectError + 33, , "The group has " & piers.Count & " piers, M_KAZIK_AYAK_DAMGA of " & ds.Name & " holds " & pst.Rows.Count & "."
+    BrOld ds, tbl, raw, ay, oldT, oldR, rowsOf
+    Set oldSt = CreateObject("Scripting.Dictionary")
+    oldS = pst.Value
+    For i = 1 To UBound(oldS, 1)
+        pk = UCase$(CellTxt(oldS(i, 1)))
+        If Len(pk) > 0 And Not oldSt.Exists(pk) Then oldSt(pk) = Array(CellTxt(oldS(i, 2)), CellTxt(oldS(i, 3)))
+    Next i
+    Set inG = CreateObject("Scripting.Dictionary")
+    For Each p In piers
+        pk = UCase$(CStr(p))
+        inG(pk) = True
+        If mp.Exists(pk) Then
+            total = total + BrHeadsOf(mp, pk).Count
+        ElseIf rowsOf.Exists(pk) Then
+            total = total + rowsOf(pk).Count
+        End If
+    Next p
+    If total > MAX_PILES Then Err.Raise vbObjectError + 33, , total & " pile rows, the pile table of " & ds.Name & " holds " & MAX_PILES & ": nothing was written."
+    If total = 0 Then Err.Raise vbObjectError + 33, , ds.Name & ": no pier of the group has piles in the bridge model or rows: nothing was written."
+    For Each k In rowsOf.keys
+        If Not inG.Exists(CStr(k)) Then drop = drop & IIf(drop = "", "", ", ") & IIf(CStr(k) = "", "without a pier", CStr(k)) & " (" & rowsOf(k).Count & ")"
+    Next k
+    ReDim out(1 To total, 1 To 13)
+    ReDim outA(1 To total, 1 To 1)
+    ReDim rw(1 To 6 * total, 1 To 9)
+    ReDim stOut(1 To pst.Rows.Count, 1 To 3)
+    For Each p In piers
+        pk = UCase$(CStr(p))
+        j = j + 1
+        stOut(j, 1) = CStr(p)
+        If mp.Exists(pk) Then
+            x = mp(pk)
+            Set hc = x(6)
+            nRead = nRead + 1
+            readL = readL & IIf(readL = "", "", ", ") & p
+            Set noOf = CreateObject("Scripting.Dictionary")
+            same = BrSameNo(oldT, rowsOf, pk, hc.Count, noOf)
+            prevSt = ""
+            If oldSt.Exists(pk) Then prevSt = oldSt(pk)(0)
+            i = 0
+            For Each h In hc
+                i = i + 1
+                r = r + 1
+                If same Then
+                    oi = noOf(CStr(i))
+                    For c = 1 To 11: out(r, c) = oldT(oi, c): Next c
+                    For e = 1 To 4
+                        For c = 1 To 9: rw(6 * (r - 1) + e, c) = oldR(6 * (oi - 1) + e, c): Next c
+                    Next e
+                Else
+                    out(r, 1) = i: out(r, 2) = h(0): out(r, 3) = h(1)
+                    out(r, 4) = Round(h(2), 3): out(r, 5) = Round(h(3), 3)
+                    out(r, 6) = h(5): out(r, 7) = h(6)
+                End If
+                outA(r, 1) = CStr(p)
+                c = 11: rr = 6 * (r - 1) + 4
+                For Each side In Array("max", "min")
+                    c = c + 1
+                    rr = rr + 1
+                    v = ForceOf(res, h, BR_ENV, CStr(side))
+                    out(r, c) = Round(-v(0), 2)            ' compression +: Min from (max), Mak from (min)
+                    rw(rr, 1) = h(0): rw(rr, 2) = BR_ENV & "(" & side & ")": rw(rr, 3) = v(6)
+                    rw(rr, 4) = v(0): rw(rr, 5) = v(1): rw(rr, 6) = v(2): rw(rr, 7) = v(3): rw(rr, 8) = v(4): rw(rr, 9) = v(5)
+                Next side
+            Next h
+            ' the pier's stamp in the StampSource form: this read covers ENV_DEP, the static columns name the read they came from
+            st = BR_MARK & stamp & " [" & BR_ENV & "]"
+            If same Then
+                Set srcs = CreateObject("Scripting.Dictionary")
+                kept = "": never = "": e = 0
+                For Each env In Split(ENV_LIST, "|")
+                    e = e + 1
+                    If CStr(env) <> BR_ENV Then
+                        If CellTxt(oldT(noOf("1"), 6 + 2 * e)) = "" Then
+                            never = never & IIf(never = "", "", ", ") & env
+                        Else
+                            kept = kept & IIf(kept = "", "", ", ") & env
+                            k = StampSource(prevSt, CStr(env))
+                            srcs(k) = srcs(k) & IIf(srcs(k) = "", "", ", ") & env
+                        End If
+                    End If
+                Next env
+                For Each k In srcs.keys
+                    st = st & STAMP_SEP & srcs(k) & STAMP_KEPT & k
+                Next k
+                note = note & p & ": Deprem from the bridge model, " & hc.Count & " piles matched by No" & IIf(kept = "", "", "; kept: " & kept) & IIf(never = "", "", "; still empty: " & never) & "." & vbCrLf
+                stOut(j, 3) = src
+                If oldSt.Exists(pk) Then stOut(j, 3) = oldSt(pk)(1)
+            ElseIf rowsOf.Exists(pk) Then
+                note = note & p & ": WARNING: " & rowsOf(pk).Count & " rows before, " & hc.Count & " piles in the bridge model (or the No column is not 1.." & hc.Count & "): rows written new from the bridge model (its Elem, node, x, y), Servis / Dayanim EMPTY until the foundation model of the group is read again." & vbCrLf
+                stOut(j, 3) = src
+            Else
+                note = note & p & ": no rows yet: rows written from the bridge model, Servis / Dayanim empty until the foundation model of the group is read." & vbCrLf
+                stOut(j, 3) = src
+            End If
+            stOut(j, 2) = st
+        Else
+            missL = missL & IIf(missL = "", "", ", ") & p
+            If rowsOf.Exists(pk) Then
+                For Each k In rowsOf(pk)
+                    oi = CLng(k)
+                    r = r + 1
+                    For c = 1 To 13: out(r, c) = oldT(oi, c): Next c
+                    outA(r, 1) = CStr(p)
+                    For e = 1 To 6
+                        For c = 1 To 9: rw(6 * (r - 1) + e, c) = oldR(6 * (oi - 1) + e, c): Next c
+                    Next e
+                Next k
+                note = note & p & ": not in the bridge model, its " & rowsOf(pk).Count & " rows are kept." & vbCrLf
+            Else
+                note = note & p & ": not in the bridge model, no rows yet." & vbCrLf
+            End If
+            If oldSt.Exists(pk) Then stOut(j, 2) = oldSt(pk)(0): stOut(j, 3) = oldSt(pk)(1)
+        End If
+    Next p
+    BrUcPrep = Array(ds, total, out, outA, rw, stOut, nRead & " / " & piers.Count & " ayak: " & readL & IIf(missL = "", "", " | eksik: " & missL) & " | " & stamp & " [" & BR_ENV & "]", _
+        ds.Name & ": " & total & " pile rows (" & nRead & " of " & piers.Count & " piers read from the bridge model: " & readL & "), " & 6 * total & " raw rows." & vbCrLf & note & _
+        IIf(drop = "", "", "Dropped (not a pier of the group): " & drop & "." & vbCrLf))
+End Function
+
+' writes what BrUcPrep made ready; M_KAZIK_KAYNAK (the pile list of the group-model reads) is not changed
+Private Function BrUcWrite(prep As Variant) As String
+    Dim ds As Worksheet, tbl As Range, raw As Range, ay As Range, pst As Range, total As Long
+    Set ds = prep(0)
+    total = prep(1)
+    GroupUcRanges ds, tbl, raw, ay, pst
+    Application.ScreenUpdating = False
+    tbl.ClearContents
+    raw.ClearContents
+    ay.ClearContents
+    tbl.Resize(total).Value = prep(2)
+    ay.Resize(total).Value = prep(3)
+    raw.Resize(6 * total).Value = prep(4)
+    pst.Value = prep(5)
+    SheetRangeOpt(ds, "M_KAZIK_ADET").Cells(1, 1).Value = total
+    SheetRangeOpt(ds, "M_KAZIK_DAMGA").Cells(1, 1).Value = prep(6)
+    Application.Calculate
+    BrUcWrite = prep(7)
+End Function
+
+' Kazik tesirleri (GSD) on a bridge model: the members of ENV_DEP for the chosen elements of the chosen groups' piers
+Private Function BrRunGsd(ByVal planOnly As Boolean, ByVal pileMode As Long, ByVal pileList As String, ByVal grp As Long, ByVal groups As String, ByVal pj As String) As String
+    Dim wb As Workbook, tag As String, lc As Object, gr As Object, ev As Object, nd As Object, mp As Object, elemPier As Object
+    Dim gs As Collection, g As Variant, k As Long, piers As Collection, ty As String, ds As Worksheet, blk As Range, pst As Range, r As Range
+    Dim combos As Collection, c As Variant, chosen As Object, elsOf As Object, combosOf As Object, p As Variant, pk As String, x As Variant
+    Dim hc As Collection, h As Variant, seen As Object, els As Object, e As Variant, a() As Long, i As Long, one As Object, skipL As String, nList As Long
+    Dim keyD As Object, keys As String, s As String, t As String, src As String, def As String, ans As Variant, res As Object, two As Object
+    Dim nNew As Long, nKept As Long, nPer As Long, nEl As Long, noEl As Collection
+    On Error GoTo Fail
+    Set wb = ThisWorkbook
+    tag = ModelTag(pj)
+    Logp "Civil NX: combinations"
+    Set lc = TableGet("LCOM-GEN")
+    BrEnvCheck lc, tag
+    Set combos = New Collection
+    For Each c In EnvMembers(lc)
+        If c(2) Then combos.Add c
+    Next c
+    If combos.Count = 0 Then Err.Raise vbObjectError + 44, , "The envelope " & BR_ENV & " of the bridge model (" & tag & ") lists no combination."
+    Logp "Civil NX: piles of the bridge model (" & BR_GROUP & ", elements, nodes)"
+    Set gr = TableGet("GRUP"): Set ev = TableGet("ELEM"): Set nd = TableGet("NODE")
+    If gr Is Nothing Or ev Is Nothing Or nd Is Nothing Then Err.Raise vbObjectError + 7, , "Structure groups, elements or nodes could not be read."
+    Set elemPier = CreateObject("Scripting.Dictionary")
+    Set mp = BrMap(wb, gr, ev, nd, elemPier)
+    If UiStopped() Then BrRunGsd = "STOPPED: by the user.": Exit Function
+    Set gs = BrGroups(wb, grp, groups)
+    If gs.Count = 0 Then BrRunGsd = "STOPPED: no group chosen, nothing was read.": Exit Function
+    ' the piers of the chosen groups that have piles in the model; the data sheets checked before anything is read
+    Set chosen = CreateObject("Scripting.Dictionary")
+    For Each g In gs
+        k = CLng(g)
+        Set piers = GroupPiers(wb, k, ty)
+        Set ds = GroupDataSheet(wb, k)
+        Set blk = NeedRange(ds, "M_TESIR_BLOK", 9, 1)
+        Set pst = NeedRange(ds, "M_TESIR_AYAK_DAMGA", 3, 1)
+        If piers.Count > pst.Rows.Count Then Err.Raise vbObjectError + 33, , "Group " & k & " has " & piers.Count & " piers, M_TESIR_AYAK_DAMGA of " & ds.Name & " holds " & pst.Rows.Count & "."
+        For Each p In piers
+            If mp.Exists(UCase$(CStr(p))) Then chosen(UCase$(CStr(p))) = k
+        Next p
+        If Len(def) = 0 Then
+            Set r = SheetRangeOpt(ds, "M_TESIR_SECIM")
+            If Not r Is Nothing Then def = CellTxt(r.Cells(1, 1).Value)
+        End If
+    Next g
+    If chosen.Count = 0 Then Err.Raise vbObjectError + 44, , "No pier of the chosen groups has piles in the bridge model: nothing was read."
+    ' elements per pier: 1 heads, 2 heads + the list, 3 only the list (each listed element at its upper end)
+    If pileMode < MODE_GROUP Or pileMode > MODE_ONLY Then pileMode = MODE_GROUP
+    If pileMode <> MODE_GROUP And Not mScripted Then
+        Logp "Civil NX: selected elements"
+        ans = AskPiles(def, pileMode, True)
+        If VarType(ans) = vbBoolean Then BrRunGsd = "STOPPED: nothing was read.": Exit Function
+        pileList = CStr(ans)
+    End If
+    Set elsOf = CreateObject("Scripting.Dictionary")
+    Set seen = CreateObject("Scripting.Dictionary")
+    For Each x In chosen.keys
+        elsOf.Add CStr(x), New Collection
+    Next x
+    If pileMode <> MODE_ONLY Then
+        For Each x In chosen.keys
+            Set hc = BrHeadsOf(mp, CStr(x))
+            For Each h In hc
+                elsOf(CStr(x)).Add Array(h(0), h(1), h(2), h(3), h(4))
+                seen(h(0) & h(4)) = True
+            Next h
+        Next x
+        src = "bridge model, heads of the piles (" & BR_GROUP & ")"
+    End If
+    If pileMode <> MODE_GROUP Then
+        Set els = ListElems(pileList, gr, ev)
+        If els.Count = 0 Then
+            If pileMode = MODE_ONLY Then Err.Raise vbObjectError + 7, , "No elements chosen: nothing was read."
+        Else
+            ReDim a(1 To els.Count)
+            i = 0
+            For Each e In els.keys
+                i = i + 1: a(i) = CLng(e)
+            Next e
+            SortLongs a
+            For i = 1 To UBound(a)
+                pk = ""
+                If elemPier.Exists(CStr(a(i))) Then pk = elemPier(CStr(a(i)))
+                If Len(pk) = 0 Then
+                    skipL = skipL & IIf(skipL = "", "", ", ") & a(i) & " (not a pile element of " & BR_GROUP & ")"
+                ElseIf Not chosen.Exists(pk) Then
+                    skipL = skipL & IIf(skipL = "", "", ", ") & a(i) & " (" & mp(pk)(0) & ", its group is not chosen)"
+                Else
+                    Set one = CreateObject("Scripting.Dictionary")
+                    one(CStr(a(i))) = True
+                    For Each h In ChainHeads(one, ev, nd, "the list", True)
+                        If Not seen.Exists(h(0) & h(4)) Then
+                            seen(h(0) & h(4)) = True
+                            elsOf(pk).Add h
+                            nList = nList + 1
+                        End If
+                    Next h
+                End If
+            Next i
+            src = src & IIf(src = "", "chosen elements [", " + added elements [") & ShortList(els) & "], " & nList & " elements, upper end"
+            If Len(skipL) > 0 Then mLog = mLog & "Not read (not a pile of a pier of the chosen groups): " & skipL & "." & vbCrLf
+        End If
+    End If
+    ' combinations per pier: ENV_DEP's for a pier with elements; a pier without any keeps its rows (PierKinds)
+    Set combosOf = CreateObject("Scripting.Dictionary")
+    Set keyD = CreateObject("Scripting.Dictionary")
+    For Each x In elsOf.keys
+        If elsOf(x).Count > 0 Then
+            combosOf.Add CStr(x), combos
+            For Each h In elsOf(x)
+                If Not keyD.Exists(CStr(h(0))) Then keyD(CStr(h(0))) = True: keys = keys & IIf(keys = "", "", ",") & h(0)
+            Next h
+        Else
+            mLog = mLog & mp(x)(0) & ": no element chosen, its rows are kept." & vbCrLf
+        End If
+    Next x
+    If Len(keys) = 0 Then Err.Raise vbObjectError + 7, , "No element of a pier of the chosen groups: nothing was read."
+    ' capacity of every group's block (at least one row per element and combination), before anything is read
+    s = "Model: " & tag & " (bridge model: seismic rows from " & BR_ENV & ", " & combos.Count & " combinations; static rows stay)" & vbCrLf & "Elements: " & keyD.Count & " (" & src & ")" & vbCrLf
+    For Each g In gs
+        k = CLng(g)
+        Set piers = GroupPiers(wb, k, ty)
+        Set ds = GroupDataSheet(wb, k)
+        Set blk = NeedRange(ds, "M_TESIR_BLOK", 9, 1)
+        nNew = 0: t = ""
+        For Each p In piers
+            pk = UCase$(CStr(p))
+            If combosOf.Exists(pk) Then
+                nEl = elsOf(pk).Count
+                nNew = nNew + nEl * combos.Count
+                t = t & "  " & p & ": " & nEl & " elements x " & combos.Count & " combinations" & vbCrLf
+                If planOnly Then
+                    For Each h In elsOf(pk)
+                        t = t & "    " & h(0) & " " & h(4) & "-end x " & Format$(h(2), "0.00") & " y " & Format$(h(3), "0.00") & vbCrLf
+                    Next h
+                End If
+            ElseIf mp.Exists(pk) Then
+                t = t & "  " & p & ": no element chosen, its rows are kept." & vbCrLf
+            Else
+                t = t & "  " & p & ": not in the bridge model, its rows are kept." & vbCrLf
+            End If
+        Next p
+        nKept = GsdKeptCount(blk, piers, combosOf)
+        If nNew + nKept > blk.Rows.Count Then Err.Raise vbObjectError + 13, , "Group " & k & " (" & ds.Name & "): " & nNew & " new rows + " & nKept & " kept rows, M_TESIR_BLOK holds " & blk.Rows.Count & ": choose fewer elements (nothing was read)."
+        s = s & "Group " & k & " (" & GroupName(wb, k) & "), data sheet " & ds.Name & ": " & nNew & " new rows (at least; a combination read as max / min gives two) + " & nKept & " kept of " & blk.Rows.Count & vbCrLf & t
+    Next g
+    If planOnly Then
+        s = "PLAN. " & s
+        For Each c In combos: s = s & "  " & c(1) & " (" & c(0) & ")" & vbCrLf: Next c
+        For Each x In mp.keys
+            If chosen.Exists(CStr(x)) Then s = s & mp(x)(7)
+        Next x
+        BrRunGsd = s & mLog
+        Exit Function
+    End If
+    If Not mScripted Then
+        s = s & vbCrLf & "The seismic rows of these piers are replaced by the rows of the bridge model, their static rows stay; cells of the block become values. Continue?"
+        If UiMsg(s, vbOKCancel + vbQuestion, MSG_TITLE) <> vbOK Then BrRunGsd = "STOPPED: nothing was read.": Exit Function
+    End If
+    Set res = CreateObject("Scripting.Dictionary")
+    Set two = GsdForces(keys, combos, res)
+    If UiStopped() Then BrRunGsd = "STOPPED: by the user (nothing was written).": Exit Function
+    ' exact rows of every group before the first write
+    For Each c In combos
+        nPer = nPer + IIf(two.Exists(CStr(c(1))), 2, 1)
+    Next c
+    For Each g In gs
+        k = CLng(g)
+        Set piers = GroupPiers(wb, k, ty)
+        Set ds = GroupDataSheet(wb, k)
+        Set blk = NeedRange(ds, "M_TESIR_BLOK", 9, 1)
+        nNew = 0
+        For Each p In piers
+            If combosOf.Exists(UCase$(CStr(p))) Then nNew = nNew + elsOf(UCase$(CStr(p))).Count * nPer
+        Next p
+        nKept = GsdKeptCount(blk, piers, combosOf)
+        If nNew + nKept > blk.Rows.Count Then Err.Raise vbObjectError + 13, , "Group " & k & " (" & ds.Name & "): " & nNew & " new rows + " & nKept & " kept rows, M_TESIR_BLOK holds " & blk.Rows.Count & ": choose fewer elements (nothing was written)."
+    Next g
+    Set noEl = New Collection
+    s = ""
+    For Each g In gs
+        k = CLng(g)
+        Set piers = GroupPiers(wb, k, ty)
+        Set ds = GroupDataSheet(wb, k)
+        Logp "Workbook: " & ds.Name
+        s = s & "Group " & k & " (" & ds.Name & ")." & vbCrLf & GsdWriteGroup(ds, piers, noEl, combosOf, two, res, BR_MARK & tag, src, elsOf)
+    Next g
+    BrRunGsd = "Done. Model: " & tag & vbCrLf & s & mLog
+    Exit Function
+Fail:
+    Application.ScreenUpdating = True
+    BrRunGsd = "STOPPED: " & Err.Description & IIf(Len(mLog) > 0, vbCrLf & mLog, "")
 End Function
 
 ' ---- names of the group mode -------------------------------------------------------------------------------------

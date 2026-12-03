@@ -1,6 +1,6 @@
 Attribute VB_Name = "TEMEL_GRUP"
 Option Explicit
-' Foundation report workbook (8'8_...) - 2026-11-27a
+' Foundation report workbook (8'8_...) - 2026-12-03a
 ' One set of sheets per foundation group (owner 2026-11-26, docs/global-input/foundation-plan.md), made and kept in step
 ' from very hidden templates the way ORTA_AYAK does it for the 8'7 pier groups. Every cell is found by a name of the
 ' contract in foundation-plan.md, never by an address.
@@ -67,10 +67,26 @@ Option Explicit
 ' TEMEL_GRUP_TEST_RUN report [, steps, 8'7 file]: scripted test, several entries in a row without dialogs; steps separated
 '   by | from SAYFA, SAYFA_TESIR, TESIR, YENILE, SABLON (list only), SABLON_YAZ, SABLON_ZORLA, VERI (list only), VERI_YAZ,
 '   VERI_ZORLA, GOSTER (show and hide again), VERI_GOSTER.
+' PY_AKTAR (window 'PY egrilerini ice aktar', owner 2026-11-30 Q2, 2026-12-03): the p-y curves (P-Y sheet: block k from
+'   column 2 + 13 (k - 1), its static y / p in the block's 3rd / 4th column from row 5), t-z layers (T-Z sheet: layer L from
+'   row 8 + 15 (L - 1), z m / t kN/m in columns E / F) and Q-z points (Q-Z sheet: z mm -> m / Q kN in columns B / C from
+'   row 7) of a file laid out like A1_Py-Tz-Qz.xlsx into the PY band of a group (the active sheet's group, else picked),
+'   as values; the file is opened read-only and hidden and closed without saving. Stops before writing when a count is above
+'   what a band holds (40 curves of 25 points, 10 layers of 12, 12 Q-z points) or a point is not a number or y / z does not
+'   increase. Asks once when the band holds points (yes = every point cell of the band's p-y, t-z and Q-z blocks emptied
+'   first, no = nothing written). Depth, top / bottom, y_ST / y_EQ, z_ST / z_EQ and Pm cells are never written; the report
+'   lists the ones still empty and typed curves / layers left without points.
+'   PY_AKTAR_SESSIZ group, file [, overwrite] / PY_AKTAR_RUN report, group, file [, overwrite]: no dialogs; 'OK: ...' or
+'   'STOPPED: ...' (points in the band and overwrite False = stopped, nothing written).
+' PY bands (owner Q6): the group run (TEMEL_GRUP_SAYFALARI and its _SESSIZ / _RUN / test entries) gives every group without
+'   a band on the PY sheet (workbook name M_PY_GRUP) an empty band in the first free band slot, and clears the 11 columns of
+'   the band of a group that is gone; when a typed cell of that band holds a value it asks first (no = band kept), scripted
+'   runs keep it and report it. No PY sheet = nothing done, one log line. TEMEL_GRUP_YENILE_SESSIZ does not touch the PY
+'   sheet. Band layout from tools/foundation_build/PY_SAYFA.bas, ported in PyWriteBand (change both together).
 
 Private Const SCRIPT_ID As String = "foundation-sheets"
-Private Const SCRIPT_VERSION As String = "2026-11-27a"
-Private Const SCRIPT_CHANGELOG As String = "fix: a template apply or list pass no longer changes the size of the template's text boxes and pictures (the cell-edge search moves a 1 x 1 point helper shape instead of the picture; before, TextBox 11 / 12 of SABLON_TEMEL grew or shrank with every pass and were listed as moved). 2026-11-26a: one report sheet, _Y sheet and MIDAS_ data sheet per foundation group from the templates, per-pile pages, GEO blocks, base forces from 8'7, template tools"
+Private Const SCRIPT_VERSION As String = "2026-12-03a"
+Private Const SCRIPT_CHANGELOG As String = "New tool PY egrilerini ice aktar: p-y / t-z / Q-z points of a file in the A1_Py-Tz-Qz layout into a group's PY band (asks before it overwrites points; depth, y, z and Pm stay the owner's typing, the report lists what is still empty); the group run gives a group without a PY band an empty one and asks before it clears the band of a removed group that holds values. 2026-11-27a fix: a template apply or list pass no longer changes the size of the template's text boxes and pictures (the cell-edge search moves a 1 x 1 point helper shape instead of the picture; before, TextBox 11 / 12 of SABLON_TEMEL grew or shrank with every pass and were listed as moved). 2026-11-26a: one report sheet, _Y sheet and MIDAS_ data sheet per foundation group from the templates, per-pile pages, GEO blocks, base forces from 8'7, template tools"
 ' macro-window row(s) of this module (PANEL reads them): order|group|title|macro|sheet|text|fields[|modules]
 '@TOOL 40|Girdiler|Temel grubu sayfalar\u0131|TEMEL_GRUP.TEMEL_GRUP_SAYFALARI||Ayak tablosundaki Grup No s\u00FCtununa (T_GRUP_NO) g\u00F6re her temel grubu i\u00E7in bir rapor sayfas\u0131, yatay sayfas\u0131 (_Y) ve veri sayfas\u0131 (MIDAS_) a\u00E7ar. Bir gruptaki ayaklar\u0131n temel tipi, kal\u0131nl\u0131\u011F\u0131, eni, boyu ve kaz\u0131k \u00E7ap\u0131 ayn\u0131 olmal\u0131. Sayfa ad\u0131 grup numaras\u0131 ve grubun ayaklar\u0131d\u0131r; ayaklar de\u011Fi\u015Fince ad da de\u011Fi\u015Fir, sayfadaki de\u011Ferlere dokunulmaz. Temel tipine g\u00F6re sayfalar\u0131 g\u00F6sterir / gizler, kaz\u0131k tablosunu kaz\u0131k say\u0131s\u0131na g\u00F6re b\u00FCy\u00FCt\u00FCr, GEO sayfas\u0131n\u0131, numaralar\u0131 ve listeleri yeniler. Temel tesirlerinin 8'7'den de \u00E7ekilip \u00E7ekilmeyece\u011Fini ba\u015Fta sorar.|
 '@TOOL 41|Girdiler|Temel \u015Fablonlar\u0131n\u0131 g\u00F6ster / gizle|TEMEL_GRUP.TEMEL_GRUP_SABLON_GOSTER||Gizli temel \u015Fablonlar\u0131n\u0131 (SABLON_TEMEL, SABLON_TEMEL_Y ve GEO bloklar\u0131) d\u00FCzenlemek i\u00E7in a\u00E7ar; tekrar bas\u0131l\u0131nca gizler. B\u00FCt\u00FCn grup sayfalar\u0131na gidecek bir d\u00FCzeltmeyi \u015Fablonda bir kez yap\u0131n, sonra 'Temel \u015Fablonlar\u0131n\u0131 grup sayfalar\u0131na uygula'. GEO sayfas\u0131 her \u00E7al\u0131\u015Fmada bloklar\u0131ndan yeniden kurulur.|
@@ -78,6 +94,7 @@ Private Const SCRIPT_CHANGELOG As String = "fix: a template apply or list pass n
 '@TOOL 43|Girdiler|Temel veri \u015Fablonunu g\u00F6ster / gizle|TEMEL_GRUP.TEMEL_GRUP_VERI_SABLON_GOSTER||Gizli veri \u015Fablonunu (SABLON_MIDAS: kaz\u0131k ba\u015F\u0131 y\u00FCkleri, GSD \u00E7\u0131kt\u0131s\u0131 ve temel tesirleri) d\u00FCzenlemek i\u00E7in a\u00E7ar; tekrar bas\u0131l\u0131nca gizler. B\u00FCt\u00FCn MIDAS_ veri sayfalar\u0131na gidecek bir d\u00FCzen de\u011Fi\u015Fikli\u011Fini burada bir kez yap\u0131n, sonra 'Temel veri \u015Fablonunu veri sayfalar\u0131na uygula'.|
 '@TOOL 44|Girdiler|Temel veri \u015Fablonunu veri sayfalar\u0131na uygula|TEMEL_GRUP.TEMEL_GRUP_VERI_SABLON_UYGULA||SABLON_MIDAS'ta son uygulamadan beri de\u011Fi\u015Fen h\u00FCcreleri, bi\u00E7imleri ve birle\u015Ftirilmi\u015F h\u00FCcreleri her MIDAS_ veri sayfas\u0131na ta\u015F\u0131r. Veri sayfas\u0131nda sizin de\u011Fi\u015Ftirdi\u011Finiz h\u00FCcreler listelenir ve yaln\u0131z siz evet derseniz yaz\u0131l\u0131r. Kaz\u0131k, GSD ve tesir bloklar\u0131na dokunulmaz. Yazmadan \u00F6nce sorar.|
 '@TOOL 45|Girdiler|Temel tesirleri (8'7)|TEMEL_GRUP.TEMEL_GRUP_TESIR||Bu dosyan\u0131n klas\u00F6r\u00FCndeki 8'7 orta ayak dosyas\u0131n\u0131 salt okunur a\u00E7ar ve her grubun ayaklar\u0131n\u0131n kolon taban\u0131 tesirlerini (8'7 veri sayfalar\u0131ndaki MIDAS_AYAK sat\u0131rlar\u0131) grubun MIDAS_ veri sayfas\u0131na yazar; dosyay\u0131 kaydetmeden kapat\u0131r. Klas\u00F6rde tek 8'7 dosyas\u0131 yoksa dosyay\u0131 sorar.|
+'@TOOL 46|Girdiler|PY e\u011Frilerini i\u00E7e aktar|TEMEL_GRUP.PY_AKTAR||A1_Py-Tz-Qz.xlsx d\u00FCzenindeki bir dosyan\u0131n p-y e\u011Frilerini (P-Y bloklar\u0131n\u0131n statik y / p s\u00FCtunlar\u0131), t-z tabakalar\u0131n\u0131 (T-Z, z m / t kN/m) ve Q-z noktalar\u0131n\u0131 (Q-Z, z mm -> m / Q kN) PY sayfas\u0131nda grubun band\u0131na yazar. Grup: etkin sayfan\u0131n grubu, de\u011Filse sorulur. Bantta nokta varsa \u00F6nce sorar (Evet: band\u0131n b\u00FCt\u00FCn noktalar\u0131 silinip yenileri yaz\u0131l\u0131r). Derinlik, \u00FCst / alt, y_ST / y_EQ, z_ST / z_EQ ve Pm h\u00FCcrelerine dokunulmaz; bo\u015F kalanlar\u0131 sonu\u00E7ta listeler.|
 
 Private Const TPL_G As String = "SABLON_TEMEL"          ' very hidden portrait template of a group sheet
 Private Const TPL_Y As String = "SABLON_TEMEL_Y"        ' very hidden landscape template of a group's _Y sheet
@@ -133,6 +150,34 @@ Private Const BASE_END As String = "J"                  ' column base = J end of
 Private Const KIND_G As Long = 1
 Private Const KIND_Y As Long = 2
 Private Const KIND_D As Long = 3
+' PY sheet (p-y / t-z / Q-z bands): copy of the constants of tools/foundation_build/PY_SAYFA.bas, THE ONE PLACE of the
+' layout (MIDAS_TEMEL reads the same cells); change them together
+Private Const N_PY As String = "M_PY_GRUP"            ' workbook name = the header row of the bands (group number at a band start)
+Private Const PY_BW As Long = 11                       ' band width: band b (0-based) starts at column 1 + PY_BW * b
+Private Const PY_A0 As Long = 4                        ' block A (group factors) title row
+Private Const PY_NC As Long = 40                       ' block B: p-y curves
+Private Const PY_CR As Long = 28                       ' rows per curve
+Private Const PY_NPT As Long = 25                      ' points per curve
+Private Const PY_B0 As Long = 15                       ' block B title row
+Private Const PY_NL As Long = 10                       ' block C: t-z layers
+Private Const PY_LR As Long = 15                       ' rows per layer
+Private Const PY_NTZ As Long = 12                      ' points per layer
+Private Const PY_C0 As Long = PY_B0 + 1 + PY_NC * PY_CR + 1   ' block C title row (1137)
+Private Const PY_D0 As Long = PY_C0 + 1 + PY_NL * PY_LR + 1   ' block D (Q-z) title row (1289)
+Private Const PY_NQZ As Long = 12                      ' Q-z points
+Private Const PY_LAST As Long = PY_D0 + 3 + PY_NQZ     ' last row of a band (1304)
+Private Const PY_PMAVG As Long = 6                     ' block A: band column of Pm ortalama (header A0+2, X A0+5, Y A0+7)
+' source file of the import (owner's A1_Py-Tz-Qz.xlsx layout)
+Private Const PY_SRC_C1 As Long = 2                    ' P-Y: first column of block 1
+Private Const PY_SRC_BW As Long = 13                   ' P-Y: columns per block
+Private Const PY_SRC_HDR As Long = 2                   ' P-Y: row of the block number (row below: headings)
+Private Const PY_SRC_Y As Long = 2                     ' P-Y: static y in block column + 2, static p in + 3
+Private Const PY_SRC_R1 As Long = 5                    ' P-Y: first point row
+Private Const TZ_SRC_R1 As Long = 8                    ' T-Z: first point row of layer 1
+Private Const TZ_SRC_LR As Long = 15                   ' T-Z: rows per layer
+Private Const TZ_SRC_CZ As Long = 5                    ' T-Z: z (m) column, t (kN/m) the next one
+Private Const QZ_SRC_R1 As Long = 7                    ' Q-Z: first point row
+Private Const QZ_SRC_CZ As Long = 2                    ' Q-Z: z (mm) column, Q (kN) the next one
 
 Private scripted As Boolean
 Private lg As String
@@ -225,6 +270,26 @@ Public Function TEMEL_GRUP_VERI_SABLON_UYGULA_SESSIZ(Optional ByVal doApply As B
     TEMEL_GRUP_VERI_SABLON_UYGULA_SESSIZ = RunDataApply(doApply, force)
 End Function
 
+' PY sheet: p-y / t-z / Q-z points of a file in the A1_Py-Tz-Qz layout into a group's band (window)
+Public Sub PY_AKTAR()
+    Dim s As String
+    scripted = False
+    s = PyImportTop(0, "", False)
+    If Left$(s, 4) = "OK: " Then ShowMsg Mid$(s, 5), vbInformation Else ShowMsg Replace(s, "STOPPED: ", "", 1, 1), vbExclamation
+End Sub
+
+' the same without dialogs: groupNo = the group, srcPath = the file; overwrite False stops (nothing written) when the band
+' holds points already, True empties them first; returns 'OK: ...' or 'STOPPED: ...'
+Public Function PY_AKTAR_SESSIZ(ByVal groupNo As Long, ByVal srcPath As String, Optional ByVal overwrite As Boolean = False) As String
+    scripted = True
+    PY_AKTAR_SESSIZ = PyImportTop(groupNo, srcPath, overwrite)
+End Function
+
+Public Sub PY_AKTAR_RUN(ByVal reportFile As String, ByVal groupNo As Long, ByVal srcPath As String, Optional ByVal overwrite As Boolean = False)
+    scripted = True
+    WriteReport reportFile, PyImportTop(groupNo, srcPath, overwrite)
+End Sub
+
 ' scripted test: steps separated by |, each step's log under its own heading in the report (UTF-8)
 Public Sub TEMEL_GRUP_TEST_RUN(ByVal reportFile As String, Optional ByVal steps As String = "SAYFA|YENILE|SABLON|VERI", Optional ByVal oaPath As String = "")
     Dim st As Variant, r As String, s As String
@@ -294,7 +359,7 @@ Private Function RunSync(ByVal doPull As Boolean, ByVal oaPath As String) As Str
     Dim wb As Workbook, groups As Collection, k As Variant, nG As Long, gs() As Worksheet, ys() As Worksheet, ds() As Worksheet
     Dim tps() As String, toDel As Collection, delList As String, s As Variant, madeG As String, madeY As String, madeD As String
     Dim t As String, n As Long, hasY As Boolean, hasD As Boolean, lastSh As Worksheet, pl As String, kk As Long
-    Dim t0 As Double, tm As String
+    Dim t0 As Double, tm As String, pyWs As Worksheet, pyHdr As Long, pyAdd As Collection, pyDel As Collection, pyLog As String
     On Error GoTo Fail
     Set wb = ThisWorkbook
     lg = ""
@@ -323,6 +388,8 @@ Private Function RunSync(ByVal doPull As Boolean, ByVal oaPath As String) As Str
         End If
         Application.ScreenUpdating = False
     End If
+    ' PY sheet bands (owner Q6): planned here, before any change, so its question comes right after the one above
+    pyLog = PyPlan(wb, groups, pyWs, pyHdr, pyAdd, pyDel)
 
     ' no recalculation while sheets are copied and their formulas re-pointed (thousands of single-cell writes)
     t0 = Timer
@@ -344,6 +411,8 @@ Private Function RunSync(ByVal doPull As Boolean, ByVal oaPath As String) As Str
         Application.DisplayAlerts = True
         lg = lg & U("Silinen sayfa:") & vbLf & delList
     End If
+    If Not pyWs Is Nothing Then pyLog = pyLog & PyApply(pyWs, pyHdr, pyAdd, pyDel)
+    lg = lg & pyLog
 
     t = RenameSheets(wb, groups, gs, KIND_G) & RenameSheets(wb, groups, ys, KIND_Y) & RenameSheets(wb, groups, ds, KIND_D)
     lg = lg & MadeList(U("Yeni grup sayfas\u0131:"), madeG, gs) & MadeList(U("Yeni _Y sayfas\u0131:"), madeY, ys) & MadeList(U("Yeni veri sayfas\u0131:"), madeD, ds)
@@ -2760,6 +2829,793 @@ Private Sub GrowCell(cl As Range, ByRef r1 As Long, ByRef r2 As Long, ByRef c1 A
     If m.Column < c1 Then c1 = m.Column: again = True
     If m.Row + m.Rows.Count - 1 > r2 Then r2 = m.Row + m.Rows.Count - 1: again = True
     If m.Column + m.Columns.Count - 1 > c2 Then c2 = m.Column + m.Columns.Count - 1: again = True
+End Sub
+
+' ==== PY sheet: p-y / t-z / Q-z bands (import tool, band upkeep) ======================================================
+' The band layout (constants PY_*, PyWriteBand and its helpers) is a copy of tools/foundation_build/PY_SAYFA.bas
+' (PS_INSTALL / WriteBand / PmAvgCells), THE ONE PLACE of that layout; MIDAS_TEMEL (ReadPY) reads the same cells. A change
+' of the layout is made in PY_SAYFA.bas, here and in MIDAS_TEMEL together.
+
+' window: points of a file in the A1_Py-Tz-Qz layout into a group's band; returns 'OK: ...' or 'STOPPED: ...'
+Private Function PyImportTop(ByVal groupNo As Long, ByVal srcPath As String, ByVal overwrite As Boolean) As String
+    Dim wb As Workbook, ws As Worksheet, hdrRow As Long, c As Long, why As String, k As Long, p As String, v As Variant
+    Dim ob As Workbook, wasOpen As Boolean, ev As Boolean, evSet As Boolean, w As Workbook, fn As String
+    Dim nC As Long, cPts() As Variant, cLab() As String, nL As Long, lPts() As Variant, lLab() As String, qPts As Variant, nQ As Long
+    Dim nOld As Long, i As Long, r0 As Long, np As Long, s As String, ptC As Long, ptL As Long, labs As String, eTx As String
+    On Error GoTo Bad
+    Set wb = ThisWorkbook
+    Set ws = PySheet(wb, hdrRow, why)
+    If ws Is Nothing Then Err.Raise vbObjectError + 80, , why
+    ' the group: given, else the active sheet's group, else picked from the bands
+    k = groupNo
+    If k <= 0 Then
+        If scripted Then Err.Raise vbObjectError + 80, , U("Grup numaras\u0131 verilmedi.")
+        k = ActiveGroupNo(wb, ws, hdrRow)
+        If k > 0 Then
+            If PyBandCol(ws, hdrRow, k) = 0 Then k = 0
+        End If
+        If k = 0 Then k = PickBand(ws, hdrRow)
+        If k = 0 Then Err.Raise vbObjectError + 80, , U("Grup se\u00E7ilmedi; hi\u00E7bir \u015Fey yaz\u0131lmad\u0131.")
+    End If
+    c = PyBandCol(ws, hdrRow, k)
+    If c = 0 Then Err.Raise vbObjectError + 80, , ws.Name & U(" sayfas\u0131nda grup ") & k & U(" i\u00E7in bant yok (") & hdrRow & U(". sat\u0131rda ") & k & U(" yok). Bant\u0131 'Temel grubu sayfalar\u0131' a\u00E7ar.")
+    ' the file
+    p = srcPath
+    If Len(p) = 0 Then
+        If scripted Then Err.Raise vbObjectError + 80, , U("Dosya verilmedi.")
+        On Error Resume Next
+        If Len(wb.Path) > 0 Then ChDrive wb.Path: ChDir wb.Path
+        On Error GoTo Bad
+        v = Application.GetOpenFilename(U("Excel (*.xlsx;*.xlsm),*.xlsx;*.xlsm"), , U("Grup ") & k & U(" i\u00E7in p-y / t-z / Q-z dosyas\u0131n\u0131 se\u00E7in"))
+        If VarType(v) = vbBoolean Then Err.Raise vbObjectError + 80, , U("Dosya se\u00E7ilmedi; hi\u00E7bir \u015Fey yaz\u0131lmad\u0131.")
+        p = CStr(v)
+    End If
+    If Not CreateObject("Scripting.FileSystemObject").FileExists(p) Then Err.Raise vbObjectError + 80, , U("Dosya yok: ") & p
+    fn = Mid$(p, InStrRev(p, Application.PathSeparator) + 1)
+    Application.ScreenUpdating = False
+    For Each w In Application.Workbooks
+        If StrComp(w.FullName, p, vbTextCompare) = 0 Then Set ob = w: wasOpen = True: Exit For
+    Next w
+    If ob Is Nothing Then
+        For Each w In Application.Workbooks
+            If StrComp(w.Name, fn, vbTextCompare) = 0 Then Err.Raise vbObjectError + 80, , U("Ayn\u0131 adl\u0131 bir dosya ba\u015Fka klas\u00F6rden a\u00E7\u0131k: ") & w.FullName
+        Next w
+        ev = Application.EnableEvents: evSet = True
+        Application.EnableEvents = False
+        Set ob = Workbooks.Open(Filename:=p, UpdateLinks:=0, ReadOnly:=True, AddToMru:=False)
+        Application.EnableEvents = ev: evSet = False
+        On Error Resume Next
+        ob.Windows(1).Visible = False
+        On Error GoTo Bad
+    End If
+    PyReadSource ob, nC, cPts, cLab, nL, lPts, lLab, qPts
+    nQ = UBound(qPts, 1)
+    If Not wasOpen Then ob.Close SaveChanges:=False
+    Set ob = Nothing
+    ' points already in the band: asked once (window), overwrite (scripted); depth / y / z / Pm cells are never touched
+    nOld = PyBandData(ws, c, True)
+    If nOld > 0 Then
+        If scripted Then
+            If Not overwrite Then Err.Raise vbObjectError + 80, , U("Grup ") & k & U(" band\u0131nda ") & nOld & U(" nokta h\u00FCcresi dolu; hi\u00E7bir \u015Fey yaz\u0131lmad\u0131 (overwrite = True ile de\u011Fi\u015Ftirilir).")
+        Else
+            Application.ScreenUpdating = True
+            If Ask(U("Grup ") & k & U(" band\u0131nda (") & ws.Name & U(", s\u00FCtun ") & PyColTx(ws, c) & ") " & nOld & U(" nokta h\u00FCcresi dolu.") & vbLf & vbLf & _
+                U("Evet: band\u0131n b\u00FCt\u00FCn p-y, t-z ve Q-z noktalar\u0131 silinir ve ") & fn & U(" dosyas\u0131ndakiler yaz\u0131l\u0131r (derinlik, \u00FCst / alt, y, z ve Pm h\u00FCcrelerine dokunulmaz).") & vbLf & _
+                U("Hay\u0131r: hi\u00E7bir \u015Fey yaz\u0131lmaz.")) <> vbYes Then Err.Raise vbObjectError + 80, , U("Hi\u00E7bir \u015Fey yaz\u0131lmad\u0131 (bantta noktalar var).")
+            Application.ScreenUpdating = False
+        End If
+        PyClearPoints ws, c
+    End If
+    ' points as values, one block at a time
+    For i = 1 To nC
+        r0 = PY_B0 + 1 + (i - 1) * PY_CR
+        np = UBound(cPts(i), 1)
+        ws.Cells(r0 + 3, c + 1).Resize(np, 2).Value = cPts(i)
+        ptC = ptC + np
+        labs = labs & ", " & i & "=" & IIf(Len(cLab(i)) > 0, cLab(i), "?")
+    Next i
+    For i = 1 To nL
+        r0 = PY_C0 + 1 + (i - 1) * PY_LR
+        np = UBound(lPts(i), 1)
+        ws.Cells(r0 + 3, c + 1).Resize(np, 2).Value = lPts(i)
+        ptL = ptL + np
+    Next i
+    ws.Cells(PY_D0 + 4, c + 1).Resize(nQ, 2).Value = qPts
+    ws.Calculate
+    s = U("Grup ") & k & U(" band\u0131na yaz\u0131ld\u0131 (") & ws.Name & U(", s\u00FCtun ") & PyColTx(ws, c) & U("), dosya ") & fn & vbLf
+    If nOld > 0 Then s = s & U("Bantta olan ") & nOld & U(" nokta h\u00FCcresi \u00F6nce silindi.") & vbLf
+    s = s & "p-y: " & nC & U(" e\u011Fri, ") & ptC & U(" nokta (statik y m / p kN/m). Kaynak blok numaralar\u0131 (P-Y, 2. sat\u0131r): ") & Mid$(labs, 3) & vbLf
+    s = s & "t-z: " & nL & U(" tabaka, ") & ptL & U(" nokta (z m / t kN/m):") & vbLf
+    For i = 1 To nL
+        s = s & "  " & i & ": " & IIf(Len(lLab(i)) > 0, lLab(i), "?") & vbLf
+    Next i
+    s = s & "Q-z: " & nQ & U(" nokta (z mm -> m / Q kN).") & vbLf
+    s = s & PyMissing(ws, c, nC, nL)
+    Application.ScreenUpdating = True
+    PyImportTop = "OK: " & s
+    Exit Function
+Bad:
+    eTx = Err.Description
+    On Error Resume Next
+    If evSet Then Application.EnableEvents = ev
+    If Not ob Is Nothing And Not wasOpen Then ob.Close SaveChanges:=False
+    Application.ScreenUpdating = True
+    PyImportTop = "STOPPED: " & eTx
+End Function
+
+' the three sheets of the source (names holding P-Y, T-Z, Q-Z) read into point arrays (1..n, 1..2) as m / kN; raises with
+' the reason when a count is above what a band holds, a point is not a number or y / z does not increase
+Private Sub PyReadSource(ob As Workbook, ByRef nC As Long, cPts() As Variant, cLab() As String, ByRef nL As Long, lPts() As Variant, lLab() As String, ByRef qPts As Variant)
+    Dim sh As Worksheet, sP As Worksheet, sT As Worksheet, sQ As Worksheet, t As String, v As Variant, sc As Long, sr As Long, lst As String, i As Long
+    For Each sh In ob.Worksheets
+        t = UCase$(sh.Name)
+        lst = lst & ", '" & sh.Name & "'"
+        If InStr(t, "P-Y") > 0 And sP Is Nothing Then Set sP = sh
+        If InStr(t, "T-Z") > 0 And sT Is Nothing Then Set sT = sh
+        If InStr(t, "Q-Z") > 0 And sQ Is Nothing Then Set sQ = sh
+    Next sh
+    If sP Is Nothing Or sT Is Nothing Or sQ Is Nothing Then Err.Raise vbObjectError + 81, , ob.Name & U(": adlar\u0131nda P-Y, T-Z ve Q-Z ge\u00E7en \u00FC\u00E7 sayfa olmal\u0131 (A1_Py-Tz-Qz.xlsx d\u00FCzeni). Sayfalar: ") & Mid$(lst, 3)
+    ' p-y: block k from column 2 + 13 (k - 1) while its number (row 2) or its static y heading (row 3) is filled
+    v = PySrcArr(sP)
+    nC = 0
+    Do
+        sc = PY_SRC_C1 + PY_SRC_BW * nC
+        If PyBlank(PySV(v, PY_SRC_HDR, sc)) And PyBlank(PySV(v, PY_SRC_HDR + 1, sc + PY_SRC_Y)) Then Exit Do
+        nC = nC + 1
+    Loop
+    If nC = 0 Then Err.Raise vbObjectError + 81, , sP.Name & U(": p-y blo\u011Fu yok (") & PY_SRC_HDR & U(". sat\u0131rda blok numaras\u0131 yok).")
+    If nC > PY_NC Then Err.Raise vbObjectError + 81, , sP.Name & ": " & nC & U(" p-y e\u011Frisi var; bant en \u00E7ok ") & PY_NC & U(" e\u011Fri al\u0131r. Hi\u00E7bir \u015Fey yaz\u0131lmad\u0131.")
+    ReDim cPts(1 To nC): ReDim cLab(1 To nC)
+    For i = 1 To nC
+        sc = PY_SRC_C1 + PY_SRC_BW * (i - 1)
+        cLab(i) = PyLabel(PySV(v, PY_SRC_HDR, sc))
+        cPts(i) = PySrcPoints(v, sP, PY_SRC_R1, sc + PY_SRC_Y, sc + PY_SRC_Y + 1, 1#, PY_NPT, U("p-y e\u011Fri ") & i)
+    Next i
+    ' t-z: layer L from row 8 + 15 (L - 1) while its first z cell is filled; title and depth text 6 / 5 rows above
+    v = PySrcArr(sT)
+    nL = 0
+    Do
+        sr = TZ_SRC_R1 + TZ_SRC_LR * nL
+        If PyBlank(PySV(v, sr, TZ_SRC_CZ)) Then Exit Do
+        nL = nL + 1
+    Loop
+    If nL = 0 Then Err.Raise vbObjectError + 81, , sT.Name & U(": t-z tabakas\u0131 yok (") & TZ_SRC_R1 & U(". sat\u0131rda z yok).")
+    If nL > PY_NL Then Err.Raise vbObjectError + 81, , sT.Name & ": " & nL & U(" t-z tabakas\u0131 var; bant en \u00E7ok ") & PY_NL & U(" tabaka al\u0131r. Hi\u00E7bir \u015Fey yaz\u0131lmad\u0131.")
+    ReDim lPts(1 To nL): ReDim lLab(1 To nL)
+    For i = 1 To nL
+        sr = TZ_SRC_R1 + TZ_SRC_LR * (i - 1)
+        lLab(i) = Trim$(PyLabel(PySV(v, sr - 6, TZ_SRC_CZ)) & " " & PyLabel(PySV(v, sr - 5, TZ_SRC_CZ)))
+        lPts(i) = PySrcPoints(v, sT, sr, TZ_SRC_CZ, TZ_SRC_CZ + 1, 1#, PY_NTZ, U("t-z tabaka ") & i)
+    Next i
+    ' Q-z: z in mm (to m) and Q in kN from row 7
+    v = PySrcArr(sQ)
+    qPts = PySrcPoints(v, sQ, QZ_SRC_R1, QZ_SRC_CZ, QZ_SRC_CZ + 1, 0.001, PY_NQZ, "Q-z")
+End Sub
+
+' the points of one curve: rows from r1 down while the z / y cell is filled, z times zScale; 2 to maxN points, numbers,
+' z / y increasing
+Private Function PySrcPoints(v As Variant, sh As Worksheet, ByVal r1 As Long, ByVal cz As Long, ByVal cv As Long, ByVal zScale As Double, ByVal maxN As Long, ByVal what As String) As Variant
+    Dim n As Long, r As Long, z As Variant, q As Variant, a() As Variant, prev As Double, zz As Double, where As String
+    Do While Not PyBlank(PySV(v, r1 + n, cz))
+        n = n + 1
+    Loop
+    where = sh.Name & "!" & sh.Range(sh.Cells(r1, cz), sh.Cells(r1 + IIf(n > 0, n - 1, 0), cv)).Address(False, False)
+    If n > maxN Then Err.Raise vbObjectError + 82, , what & ": " & n & U(" nokta (") & where & U("); bant en \u00E7ok ") & maxN & U(" nokta al\u0131r. Hi\u00E7bir \u015Fey yaz\u0131lmad\u0131.")
+    If n < 2 Then Err.Raise vbObjectError + 82, , what & ": " & n & U(" nokta (") & where & U("); en az 2 nokta gerekir. Hi\u00E7bir \u015Fey yaz\u0131lmad\u0131.")
+    ReDim a(1 To n, 1 To 2)
+    For r = r1 To r1 + n - 1
+        z = PySV(v, r, cz): q = PySV(v, r, cv)
+        If VarType(z) <> vbDouble Or VarType(q) <> vbDouble Then Err.Raise vbObjectError + 82, , what & ": " & sh.Name & "!" & sh.Cells(r, cz).Address(False, False) & " / " & sh.Cells(r, cv).Address(False, False) & U(" say\u0131 de\u011Fil. Hi\u00E7bir \u015Fey yaz\u0131lmad\u0131.")
+        zz = CDbl(z) * zScale
+        If r > r1 And zz <= prev Then Err.Raise vbObjectError + 82, , what & ": " & sh.Name & "!" & sh.Cells(r, cz).Address(False, False) & U(" bir \u00F6ncekinden b\u00FCy\u00FCk de\u011Fil (y / z artmal\u0131). Hi\u00E7bir \u015Fey yaz\u0131lmad\u0131.")
+        prev = zz
+        a(r - r1 + 1, 1) = zz
+        a(r - r1 + 1, 2) = CDbl(q)
+    Next r
+    PySrcPoints = a
+End Function
+
+' values of a source sheet from A1 to the end of its used range (1-based, always 2-D)
+Private Function PySrcArr(sh As Worksheet) As Variant
+    Dim lr As Long, lc As Long, a As Variant
+    With sh.UsedRange
+        lr = .Row + .Rows.Count - 1
+        lc = .Column + .Columns.Count - 1
+    End With
+    If lr = 1 And lc = 1 Then
+        ReDim a(1 To 1, 1 To 1)
+        a(1, 1) = sh.Cells(1, 1).Value2
+        PySrcArr = a
+    Else
+        PySrcArr = sh.Range(sh.Cells(1, 1), sh.Cells(lr, lc)).Value2
+    End If
+End Function
+
+Private Function PySV(v As Variant, ByVal r As Long, ByVal c As Long) As Variant
+    If r < 1 Or c < 1 Then Exit Function
+    If r > UBound(v, 1) Or c > UBound(v, 2) Then Exit Function
+    PySV = v(r, c)
+End Function
+
+Private Function PyBlank(ByVal x As Variant) As Boolean
+    If IsEmpty(x) Then
+        PyBlank = True
+    ElseIf VarType(x) = vbString Then
+        PyBlank = (Len(Trim$(x)) = 0)
+    End If
+End Function
+
+Private Function PyLabel(ByVal x As Variant) As String
+    If IsError(x) Or IsEmpty(x) Then Exit Function
+    If VarType(x) = vbDouble Then PyLabel = Trim$(Str$(x)) Else PyLabel = Trim$(CStr(x))
+End Function
+
+' typed cells of the band that are still empty after an import, and typed curves / layers left without points
+Private Function PyMissing(ws As Worksheet, ByVal c As Long, ByVal nC As Long, ByVal nL As Long) As String
+    Dim f As Variant, i As Long, j As Long, r0 As Long, miss(1 To 4) As Collection, st As Collection, s As String, w As String, nm As Variant
+    f = ws.Range(ws.Cells(1, c), ws.Cells(PY_LAST, c + 9)).Formula
+    ' p-y: depth, y_ST, y_EQ
+    nm = Array(U("Derinlik (m)"), "y_ST (m)", "y_EQ (m)")
+    For j = 1 To 3
+        Set miss(j) = New Collection
+    Next j
+    Set st = New Collection
+    For i = 1 To PY_NC
+        r0 = PY_B0 + 1 + (i - 1) * PY_CR
+        If i <= nC Then
+            For j = 1 To 3
+                If Len(f(r0 + 1, j + 1)) = 0 Then miss(j).Add i
+            Next j
+        ElseIf PyCnt(f, r0 + 1, r0 + 1, 1, 3) > 0 Then
+            st.Add i
+        End If
+    Next i
+    For j = 1 To 3
+        If miss(j).Count > 0 Then s = s & "  p-y " & nm(j - 1) & U(": e\u011Fri ") & RunsTx(miss(j)) & vbLf
+    Next j
+    If st.Count > 0 Then w = w & U("  p-y e\u011Fri ") & RunsTx(st) & U(": noktas\u0131 yok ama derinlik / y yaz\u0131l\u0131 (silin veya nokta ekleyin).") & vbLf
+    ' t-z: top, bottom, z_ST, z_EQ
+    nm = Array(U("\u00DCst (m)"), "Alt (m)", "z_ST (m)", "z_EQ (m)")
+    For j = 1 To 4
+        Set miss(j) = New Collection
+    Next j
+    Set st = New Collection
+    For i = 1 To PY_NL
+        r0 = PY_C0 + 1 + (i - 1) * PY_LR
+        If i <= nL Then
+            For j = 1 To 4
+                If Len(f(r0 + 1, j + 1)) = 0 Then miss(j).Add i
+            Next j
+        ElseIf PyCnt(f, r0 + 1, r0 + 1, 1, 4) > 0 Then
+            st.Add i
+        End If
+    Next i
+    For j = 1 To 4
+        If miss(j).Count > 0 Then s = s & "  t-z " & nm(j - 1) & ": tabaka " & RunsTx(miss(j)) & vbLf
+    Next j
+    If st.Count > 0 Then w = w & "  t-z tabaka " & RunsTx(st) & U(": noktas\u0131 yok ama \u00FCst / alt / z yaz\u0131l\u0131 (silin veya nokta ekleyin).") & vbLf
+    ' Q-z: z_ST, z_EQ
+    nm = Array("z_ST (m)", "z_EQ (m)")
+    For j = 1 To 2
+        If Len(f(PY_D0 + 2, j + 1)) = 0 Then s = s & "  Q-z " & nm(j - 1) & vbLf
+    Next j
+    If Len(s) > 0 Then
+        PyMissing = U("Sizin yazaca\u011F\u0131n\u0131z bo\u015F h\u00FCcreler:") & vbLf & s
+    Else
+        PyMissing = U("Derinlik, \u00FCst / alt, y ve z h\u00FCcrelerinin hepsi dolu.") & vbLf
+    End If
+    If Len(w) > 0 Then PyMissing = PyMissing & U("Uyar\u0131:") & vbLf & w
+End Function
+
+' 1, 2, 3, 5 -> "1-3, 5"
+Private Function RunsTx(cl As Collection) As String
+    Dim x As Variant, a As Long, b As Long, s As String
+    For Each x In cl
+        If a = 0 Then
+            a = CLng(x): b = a
+        ElseIf CLng(x) = b + 1 Then
+            b = CLng(x)
+        Else
+            s = s & ", " & a & IIf(b > a, "-" & b, "")
+            a = CLng(x): b = a
+        End If
+    Next x
+    If a > 0 Then s = s & ", " & a & IIf(b > a, "-" & b, "")
+    RunsTx = Mid$(s, 3)
+End Function
+
+' group of the active sheet of this workbook: a group sheet, _Y sheet or data sheet by its number name, or the PY band
+' under the active cell; 0 = none
+Private Function ActiveGroupNo(wb As Workbook, pyWs As Worksheet, ByVal hdrRow As Long) As Long
+    Dim o As Object, w As Worksheet, keep As String, v As Variant, c As Long, kd As Variant
+    On Error Resume Next
+    Set o = wb.ActiveSheet
+    On Error GoTo 0
+    If o Is Nothing Then Exit Function
+    If Not TypeOf o Is Worksheet Then Exit Function
+    Set w = o
+    If StrComp(w.Name, pyWs.Name, vbTextCompare) = 0 Then
+        If Not ActiveWorkbook Is wb Then Exit Function
+        On Error Resume Next
+        c = ActiveCell.Column
+        On Error GoTo 0
+        If c < 1 Then Exit Function
+        v = pyWs.Cells(hdrRow, 1 + PY_BW * ((c - 1) \ PY_BW)).Value
+        If PyIsNum(v) Then
+            If CDbl(v) = Int(CDbl(v)) And CDbl(v) >= 1 And CDbl(v) <= 100000 Then ActiveGroupNo = CLng(v)
+        End If
+        Exit Function
+    End If
+    If IsTemplateSheet(w.Name) Then Exit Function
+    keep = lg
+    For Each kd In Array(KIND_G, KIND_Y, KIND_D)
+        ActiveGroupNo = GroupOf(w, CLng(kd))
+        If ActiveGroupNo > 0 Then Exit For
+    Next kd
+    lg = keep
+End Function
+
+' window: the group picked from the bands of the PY sheet; 0 = cancelled
+Private Function PickBand(ws As Worksheet, ByVal hdrRow As Long) As Long
+    Dim c As Long, v As Variant, items() As String, nums() As Long, n As Long, r As Variant, title As String, msg As String, lst As String, i As Long
+    For c = 1 To PyLastCol(ws) Step PY_BW
+        v = ws.Cells(hdrRow, c).Value
+        If PyIsNum(v) Then
+            If CDbl(v) = Int(CDbl(v)) And CDbl(v) >= 1 And CDbl(v) <= 100000 Then
+                n = n + 1
+                ReDim Preserve items(0 To n - 1): ReDim Preserve nums(1 To n)
+                nums(n) = CLng(v)
+                items(n - 1) = CellText(ws.Cells(hdrRow, c + 1).Value)
+                If Len(items(n - 1)) = 0 Then items(n - 1) = U("Grup ") & nums(n)
+                lst = lst & "  " & items(n - 1) & vbLf
+            End If
+        End If
+    Next c
+    If n = 0 Then Err.Raise vbObjectError + 80, , ws.Name & U(" sayfas\u0131nda bant yok (") & hdrRow & U(". sat\u0131rda grup numaras\u0131 yok).")
+    title = U("PY e\u011Frileri")
+    msg = U("Dosyadaki p-y / t-z / Q-z noktalar\u0131 hangi grubun band\u0131na yaz\u0131ls\u0131n? (Etkin sayfa bir temel grubunun sayfas\u0131 de\u011Fil.)")
+    On Error Resume Next
+    r = Application.Run("'" & Replace(ThisWorkbook.Name, "'", "''") & "'!PANEL.UiChoice", msg, items, title, 1)
+    If Err.Number = 0 Then
+        On Error GoTo 0
+        If IsNumeric(r) Then
+            If CLng(r) >= 1 And CLng(r) <= n Then PickBand = nums(CLng(r))
+        End If
+        Exit Function
+    End If
+    Err.Clear
+    On Error GoTo 0
+    ' no macro window: the group number typed
+    r = InputBox(msg & vbLf & lst & U("Grup numaras\u0131:"), title, CStr(nums(1)))
+    If Len(Trim$(CStr(r))) = 0 Or Not IsNumeric(r) Then Exit Function
+    For i = 1 To n
+        If nums(i) = Val(r) Then PickBand = nums(i): Exit Function
+    Next i
+End Function
+
+' ---- band upkeep (owner Q6): planned before the group run changes anything, applied after its sheets are made / deleted
+' groups without a band -> addK; bands whose number is no group -> delB (Array(column, number)) when no typed cell holds a
+' value, else asked once (window; yes = delB, no = kept) or kept (scripted); returns the log lines; ws = Nothing when the
+' workbook has no PY sheet / M_PY_GRUP (nothing done, one log line)
+Private Function PyPlan(wb As Workbook, groups As Collection, ByRef ws As Worksheet, ByRef hdrRow As Long, ByRef addK As Collection, ByRef delB As Collection) As String
+    Dim c As Long, v As Variant, k As Variant, n As Long, seen As Object, askB As Collection, b As Variant, s As String, why As String
+    Dim inG As Boolean, key As String, msg As String
+    Set addK = New Collection: Set delB = New Collection: Set askB = New Collection
+    On Error GoTo Bad
+    Set ws = PySheet(wb, hdrRow, why)
+    If ws Is Nothing Then PyPlan = U("PY: ") & why & U(" p-y bantlar\u0131na dokunulmad\u0131.") & vbLf: Exit Function
+    Set seen = CreateObject("Scripting.Dictionary")
+    For c = 1 To PyLastCol(ws) Step PY_BW
+        v = ws.Cells(hdrRow, c).Value
+        If PyIsNum(v) Then
+            key = PyNumTx(v)
+            If seen.Exists(key) Then
+                s = s & U("PY: uyar\u0131: grup ") & key & U(" i\u00E7in iki bant (s\u00FCtun ") & PyColTx(ws, CLng(seen(key))) & " / " & PyColTx(ws, c) & U("); MIDAS_TEMEL ilkini okur.") & vbLf
+            Else
+                seen.Add key, c
+            End If
+            inG = False
+            If CDbl(v) = Int(CDbl(v)) And CDbl(v) >= 1 And CDbl(v) <= 100000 Then inG = InColl(groups, CLng(v))
+            If Not inG Then
+                n = PyBandData(ws, c, False)
+                If n = 0 Then
+                    delB.Add Array(c, key)
+                Else
+                    askB.Add Array(c, key, n)
+                End If
+            End If
+        End If
+    Next c
+    For Each k In groups
+        If Not seen.Exists(CStr(CLng(k))) Then addK.Add CLng(k)
+    Next k
+    If askB.Count > 0 And Not scripted Then
+        For Each b In askB
+            msg = msg & U("  grup ") & b(1) & U(" (s\u00FCtun ") & PyColTx(ws, CLng(b(0))) & "): " & b(2) & U(" dolu h\u00FCcre") & vbLf
+        Next b
+        Application.ScreenUpdating = True
+        If Ask(U("PY sayfas\u0131nda bu gruplar\u0131n bantlar\u0131nda yaz\u0131lm\u0131\u015F de\u011Ferler var, ama gruplar art\u0131k ayak tablosunda yok:") & vbLf & msg & vbLf & _
+            U("Bantlar silinsin mi? Evet: band\u0131n 11 s\u00FCtunu temizlenir. Hay\u0131r: bantlar kal\u0131r (grup sayfalar\u0131 yine de g\u00FCncellenir).")) = vbYes Then
+            For Each b In askB
+                delB.Add Array(b(0), b(1))
+            Next b
+            Set askB = New Collection
+        End If
+        Application.ScreenUpdating = False
+    End If
+    For Each b In askB
+        s = s & U("PY: grup ") & b(1) & U(" art\u0131k yok ama band\u0131nda (s\u00FCtun ") & PyColTx(ws, CLng(b(0))) & ") " & b(2) & U(" yaz\u0131lm\u0131\u015F h\u00FCcre var; bant b\u0131rak\u0131ld\u0131.") & vbLf
+    Next b
+    PyPlan = s
+    Exit Function
+Bad:
+    Set ws = Nothing
+    PyPlan = s & U("PY bantlar\u0131 okunamad\u0131; dokunulmad\u0131: ") & Err.Description & vbLf
+End Function
+
+' the plan of PyPlan: bands of removed groups cleared, then an empty band for each group without one; returns the log
+Private Function PyApply(ws As Worksheet, ByVal hdrRow As Long, addK As Collection, delB As Collection) As String
+    Dim b As Variant, k As Variant, c As Long, s As String
+    On Error GoTo Bad
+    For Each b In delB
+        PyClearBand ws, CLng(b(0)), hdrRow
+        s = s & U("PY: grup ") & b(1) & U(" band\u0131 silindi (s\u00FCtun ") & PyColTx(ws, CLng(b(0))) & ")" & vbLf
+    Next b
+    For Each k In addK
+        c = PyFreeSlot(ws, hdrRow)
+        PyWriteBand ws, c, CLng(k), hdrRow
+        s = s & U("PY: grup ") & k & U(" i\u00E7in bo\u015F bant (s\u00FCtun ") & PyColTx(ws, c) & ")" & vbLf
+    Next k
+    PyApply = s
+    Exit Function
+Bad:
+    PyApply = s & U("PY bantlar\u0131 g\u00FCncellenemedi: ") & Err.Description & vbLf
+End Function
+
+' ---- band cells
+Private Function PySheet(wb As Workbook, ByRef hdrRow As Long, ByRef why As String) As Worksheet
+    Dim nm As Name, r As Range
+    Set nm = WbName(wb, N_PY)
+    If nm Is Nothing Then why = U("Bu dosyada PY sayfas\u0131 yok (ad ") & N_PY & ").": Exit Function
+    On Error Resume Next
+    Set r = nm.RefersToRange
+    On Error GoTo 0
+    If r Is Nothing Then why = N_PY & U(" bir sat\u0131r g\u00F6stermiyor: ") & nm.RefersTo: Exit Function
+    If r.Row >= PY_A0 Then why = N_PY & " = " & nm.RefersTo & U(": bant ba\u015Fl\u0131k sat\u0131r\u0131 ") & PY_A0 & U(". sat\u0131rdan \u00F6nce olmal\u0131 (PY_SAYFA d\u00FCzeni)."): Exit Function
+    hdrRow = r.Row
+    Set PySheet = r.Worksheet
+End Function
+
+Private Function PyLastCol(ws As Worksheet) As Long
+    With ws.UsedRange
+        PyLastCol = .Column + .Columns.Count - 1
+    End With
+End Function
+
+' first column of the band of group k (its number in the header row at a band start), 0 = none
+Private Function PyBandCol(ws As Worksheet, ByVal hdrRow As Long, ByVal k As Long) As Long
+    Dim c As Long, v As Variant
+    For c = 1 To PyLastCol(ws) Step PY_BW
+        v = ws.Cells(hdrRow, c).Value
+        If PyIsNum(v) Then
+            If CDbl(v) = k Then PyBandCol = c: Exit Function
+        End If
+    Next c
+End Function
+
+' first band start whose header cell is empty and whose band cells are all empty, else the one after the last band
+Private Function PyFreeSlot(ws As Worksheet, ByVal hdrRow As Long) As Long
+    Dim c As Long, last As Long
+    last = PyLastCol(ws)
+    For c = 1 To last + PY_BW Step PY_BW
+        If Len(ws.Cells(hdrRow, c).Formula) = 0 Then
+            If Application.WorksheetFunction.CountA(ws.Range(ws.Cells(hdrRow, c), ws.Cells(PY_LAST, c + PY_BW - 1))) = 0 Then PyFreeSlot = c: Exit Function
+        End If
+    Next c
+    PyFreeSlot = c
+End Function
+
+' typed cells of the band at column c that hold something: the points of blocks B / C / D, and unless pointsOnly also
+' depth / y / z / top / bottom, Pm X / Pm Y typed over their formula and the Pm ortalama cells
+Private Function PyBandData(ws As Worksheet, ByVal c As Long, ByVal pointsOnly As Boolean) As Long
+    Dim f As Variant, i As Long, j As Long, r0 As Long, n As Long, r As Variant, x As String
+    f = ws.Range(ws.Cells(1, c), ws.Cells(PY_LAST, c + 9)).Formula
+    If Not pointsOnly Then
+        For Each r In Array(PY_A0 + 5, PY_A0 + 7)
+            For j = 1 To 4
+                x = CStr(f(CLng(r), j + 1))
+                If Len(x) > 0 And Left$(x, 1) <> "=" Then n = n + 1
+            Next j
+            If Len(f(CLng(r), PY_PMAVG + 1)) > 0 Then n = n + 1
+        Next r
+    End If
+    For i = 1 To PY_NC
+        r0 = PY_B0 + 1 + (i - 1) * PY_CR
+        If Not pointsOnly Then n = n + PyCnt(f, r0 + 1, r0 + 1, 1, 3)
+        n = n + PyCnt(f, r0 + 3, r0 + 2 + PY_NPT, 1, 2)
+    Next i
+    For i = 1 To PY_NL
+        r0 = PY_C0 + 1 + (i - 1) * PY_LR
+        If Not pointsOnly Then n = n + PyCnt(f, r0 + 1, r0 + 1, 1, 4)
+        n = n + PyCnt(f, r0 + 3, r0 + 2 + PY_NTZ, 1, 2)
+    Next i
+    r0 = PY_D0 + 1
+    If Not pointsOnly Then n = n + PyCnt(f, r0 + 1, r0 + 1, 1, 2)
+    n = n + PyCnt(f, r0 + 3, r0 + 2 + PY_NQZ, 1, 2)
+    PyBandData = n
+End Function
+
+' filled cells of f (formula array of a band from row 1) in rows r1..r2, band offsets o1..o2
+Private Function PyCnt(f As Variant, ByVal r1 As Long, ByVal r2 As Long, ByVal o1 As Long, ByVal o2 As Long) As Long
+    Dim r As Long, o As Long
+    For r = r1 To r2
+        For o = o1 To o2
+            If Len(f(r, o + 1)) > 0 Then PyCnt = PyCnt + 1
+        Next o
+    Next r
+End Function
+
+' every point cell of the band's p-y, t-z and Q-z blocks emptied (formats stay)
+Private Sub PyClearPoints(ws As Worksheet, ByVal c As Long)
+    Dim i As Long, r0 As Long
+    For i = 1 To PY_NC
+        r0 = PY_B0 + 1 + (i - 1) * PY_CR
+        ws.Range(ws.Cells(r0 + 3, c + 1), ws.Cells(r0 + 2 + PY_NPT, c + 2)).ClearContents
+    Next i
+    For i = 1 To PY_NL
+        r0 = PY_C0 + 1 + (i - 1) * PY_LR
+        ws.Range(ws.Cells(r0 + 3, c + 1), ws.Cells(r0 + 2 + PY_NTZ, c + 2)).ClearContents
+    Next i
+    r0 = PY_D0 + 1
+    ws.Range(ws.Cells(r0 + 3, c + 1), ws.Cells(r0 + 2 + PY_NQZ, c + 2)).ClearContents
+End Sub
+
+' a removed group's band: contents and formats of its 11 columns from the header row down cleared (the sheet title in row 1
+' stays), font back to the sheet's
+Private Sub PyClearBand(ws As Worksheet, ByVal c As Long, ByVal hdrRow As Long)
+    Dim rg As Range
+    Set rg = ws.Range(ws.Cells(hdrRow, c), ws.Cells(PY_LAST, c + PY_BW - 1))
+    rg.Clear
+    PyFont ws, rg, hdrRow
+End Sub
+
+' font and vertical alignment of the sheet (PS_INSTALL sets them on every cell) taken from a cell no band uses
+Private Sub PyFont(ws As Worksheet, rg As Range, ByVal hdrRow As Long)
+    With ws.Cells(hdrRow + 1, ws.Columns.Count)
+        rg.Font.Name = .Font.Name
+        rg.Font.Size = .Font.Size
+    End With
+    rg.VerticalAlignment = -4108
+End Sub
+
+Private Function PyIsNum(ByVal v As Variant) As Boolean
+    If IsError(v) Then Exit Function
+    Select Case VarType(v)
+        Case vbDouble, vbLong, vbInteger, vbCurrency, vbSingle: PyIsNum = True
+    End Select
+End Function
+
+Private Function PyNumTx(ByVal v As Variant) As String
+    If CDbl(v) = Int(CDbl(v)) And Abs(CDbl(v)) < 1000000000# Then PyNumTx = CStr(CLng(v)) Else PyNumTx = Trim$(Str$(CDbl(v)))
+End Function
+
+Private Function PyColTx(ws As Worksheet, ByVal c As Long) As String
+    PyColTx = Split(ws.Cells(1, c).Address(True, False), "$")(0)
+End Function
+
+' ---- band builder: a port of PY_SAYFA.bas WriteBand and its helpers (keep them equal)
+Private Function PyA(ByVal ws As Worksheet, ByVal r As Long, ByVal c As Long) As String
+    PyA = ws.Cells(r, c).Address(True, True)
+End Function
+
+Private Function PyRg(ByVal ws As Worksheet, ByVal r1 As Long, ByVal c As Long, ByVal r2 As Long) As String
+    PyRg = ws.Range(ws.Cells(r1, c), ws.Cells(r2, c)).Address(True, True)
+End Function
+
+Private Sub PyLab(ByVal ws As Worksheet, ByVal r As Long, ByVal c As Long, ByVal s As String)
+    With ws.Cells(r, c)
+        .Value = U(s)
+        .Font.Bold = True
+        .HorizontalAlignment = -4108
+        .WrapText = True
+    End With
+End Sub
+
+Private Sub PyBox(ByVal rng As Range)
+    Dim b As Variant
+    For Each b In Array(7, 8, 9, 10, 11, 12)
+        rng.Borders(b).LineStyle = 1
+        rng.Borders(b).Weight = 2
+    Next b
+End Sub
+
+Private Sub PyTyped(ByVal rng As Range)
+    rng.Interior.Color = RGB(255, 255, 204)
+End Sub
+
+' p at q on the curve whose points are yR / pR (full ranges, points from the top, increasing y): straight line between
+' points; at or beyond the last point the last p; below the first point or no curve: empty
+Private Function PyInterpF(ByVal q As String, ByVal yR As String, ByVal pR As String) As String
+    Dim n As String, yc As String, m As String
+    n = "COUNT(" & yR & ")"
+    yc = Split(yR, ":")(0) & ":INDEX(" & yR & "," & n & ")"
+    m = "MATCH(" & q & "," & yc & ",1)"
+    PyInterpF = "=IF(OR(N(" & q & ")<=0," & n & "<2),"""",IF(" & q & ">=INDEX(" & yR & "," & n & "),INDEX(" & pR & "," & n & ")," & _
+        "IF(" & q & "<INDEX(" & yR & ",1),"""",INDEX(" & pR & "," & m & ")+(INDEX(" & pR & "," & m & "+1)-INDEX(" & pR & "," & m & "))*(" & _
+        q & "-INDEX(" & yR & "," & m & "))/(INDEX(" & yR & "," & m & "+1)-INDEX(" & yR & "," & m & ")))))"
+End Function
+
+Private Function PyFlagF(ByVal q1 As String, ByVal q2 As String, ByVal yR As String, ByVal lead As String, ByVal word As String) As String
+    Dim n As String
+    n = "COUNT(" & yR & ")"
+    PyFlagF = "=IF(" & n & "<2,IF(N(" & lead & ")>0,""" & U("nokta yok") & ""","""")," & _
+        "IF(OR(N(" & q1 & ")>INDEX(" & yR & "," & n & "),N(" & q2 & ")>INDEX(" & yR & "," & n & "))," & _
+        """" & U(word & " son noktan\u0131n \u00F6tesinde: son de\u011Fer") & """," & _
+        "IF(OR(AND(N(" & q1 & ")>0,N(" & q1 & ")<INDEX(" & yR & ",1)),AND(N(" & q2 & ")>0,N(" & q2 & ")<INDEX(" & yR & ",1)))," & _
+        """" & U(word & " ilk noktan\u0131n alt\u0131nda") & ""","""")))"
+End Function
+
+Private Function PySecF(ByVal pCell As String, ByVal q As String) As String
+    PySecF = "=IF(" & pCell & "="""",""""," & pCell & "/" & q & ")"
+End Function
+
+Private Sub PyWriteBand(ByVal ws As Worksheet, ByVal c As Long, ByVal g As Long, ByVal hdrRow As Long)
+    Dim gC As String, dC As String, sx As String, sy As String, k As Long, r As Long, n As Long, yR As String, pR As String
+    Dim t As Variant, bg1 As Variant
+    PyFont ws, ws.Range(ws.Cells(hdrRow, c), ws.Cells(PY_LAST, c + PY_BW - 1)), hdrRow
+    ' header
+    With ws.Cells(hdrRow, c)
+        .Value = g
+        .Font.Bold = True
+        .HorizontalAlignment = -4108
+        .Interior.Color = RGB(217, 225, 242)
+    End With
+    gC = PyA(ws, hdrRow, c)
+    ws.Cells(hdrRow, c + 1).Formula = "=IFERROR(""" & U("Grup ") & """&" & gC & "&"": ""&INDEX(T_GRUP_ADI,MATCH(" & gC & ",INDEX(T_GRUP_TABLO,0,1),0)),"""")"
+    ws.Cells(hdrRow, c + 1).Font.Bold = True
+    ws.Range(ws.Cells(hdrRow, c), ws.Cells(hdrRow, c + 9)).Interior.Color = RGB(217, 225, 242)
+    ws.Columns(c).ColumnWidth = 9
+    For k = 1 To 9
+        ws.Columns(c + k).ColumnWidth = 11
+    Next k
+    ws.Columns(c + 10).ColumnWidth = 2
+
+    ' block A: group factors (TKDY 7.2.3.4 Eq. 7.1)
+    ws.Cells(PY_A0, c).Value = U("Grup etkisi (TKDY 7.2.3.4, Denk. 7.1): \u03B2G = 0.2[(1-\u03B2G1) s - (1-6\u03B2G1)], s >= 6 i\u00E7in 1. \u00D6n s\u0131ra = en b\u00FCy\u00FCk X / Y (tek y\u00FCk y\u00F6n\u00FC).")
+    ws.Cells(PY_A0, c).Font.Bold = True
+    PyLab ws, PY_A0 + 1, c, "D (m)"
+    ws.Cells(PY_A0 + 1, c + 1).Formula = "=IFERROR(INDEX(INDEX(G_AYAK_TABLOSU,0,11),MATCH(" & gC & ",T_GRUP_NO,0)),"""")"
+    PyLab ws, PY_A0 + 1, c + 2, "sX (m)"
+    ws.Cells(PY_A0 + 1, c + 3).Formula = "=IFERROR(INDEX(T_KAZIK_ARALIK_X,MATCH(" & gC & ",INDEX(T_GRUP_TABLO,0,1),0)),"""")"
+    PyLab ws, PY_A0 + 1, c + 4, "sY (m)"
+    ws.Cells(PY_A0 + 1, c + 5).Formula = "=IFERROR(INDEX(T_KAZIK_ARALIK_Y,MATCH(" & gC & ",INDEX(T_GRUP_TABLO,0,1),0)),"""")"
+    PyLab ws, PY_A0 + 1, c + 6, "s/D X"
+    ws.Cells(PY_A0 + 1, c + 7).Formula = "=IFERROR(" & PyA(ws, PY_A0 + 1, c + 3) & "/" & PyA(ws, PY_A0 + 1, c + 1) & ","""")"
+    PyLab ws, PY_A0 + 1, c + 8, "s/D Y"
+    ws.Cells(PY_A0 + 1, c + 9).Formula = "=IFERROR(" & PyA(ws, PY_A0 + 1, c + 5) & "/" & PyA(ws, PY_A0 + 1, c + 1) & ","""")"
+    t = Array("S\u0131ra 1 (\u00F6n)", "S\u0131ra 2", "S\u0131ra 3", "S\u0131ra 4+")
+    bg1 = Array(0.7, 0.45, 0.3, 0.2)
+    PyLab ws, PY_A0 + 2, c, ""
+    PyLab ws, PY_A0 + 3, c, "\u03B2G1"
+    PyLab ws, PY_A0 + 4, c, "\u03B2G X"
+    PyLab ws, PY_A0 + 5, c, "Pm X"
+    PyLab ws, PY_A0 + 6, c, "\u03B2G Y"
+    PyLab ws, PY_A0 + 7, c, "Pm Y"
+    sx = PyA(ws, PY_A0 + 1, c + 7): sy = PyA(ws, PY_A0 + 1, c + 9)
+    For k = 0 To 3
+        PyLab ws, PY_A0 + 2, c + 1 + k, CStr(t(k))
+        ws.Cells(PY_A0 + 3, c + 1 + k).Value = bg1(k)
+        ws.Cells(PY_A0 + 4, c + 1 + k).Formula = "=IF(N(" & sx & ")<=0,"""",IF(" & sx & ">=6,1,0.2*((1-" & PyA(ws, PY_A0 + 3, c + 1 + k) & ")*" & sx & "-(1-6*" & PyA(ws, PY_A0 + 3, c + 1 + k) & "))))"
+        ws.Cells(PY_A0 + 5, c + 1 + k).Formula = "=" & PyA(ws, PY_A0 + 4, c + 1 + k)
+        ws.Cells(PY_A0 + 6, c + 1 + k).Formula = "=IF(N(" & sy & ")<=0,"""",IF(" & sy & ">=6,1,0.2*((1-" & PyA(ws, PY_A0 + 3, c + 1 + k) & ")*" & sy & "-(1-6*" & PyA(ws, PY_A0 + 3, c + 1 + k) & "))))"
+        ws.Cells(PY_A0 + 7, c + 1 + k).Formula = "=" & PyA(ws, PY_A0 + 6, c + 1 + k)
+    Next k
+    ws.Cells(PY_A0 + 8, c).Value = U("Pm X / Pm Y: form\u00FCl = \u03B2G; farkl\u0131 bir de\u011Fer yaz\u0131labilir. Yanal p-y yaylar\u0131na uygulan\u0131r (t-z / Q-z'ye de\u011Fil). Ort.: pencerede Pm = Ortalama se\u00E7ilirse t\u00FCm kaz\u0131klara bu X / Y de\u011Ferleri uygulan\u0131r (bo\u015Fsa model durur).")
+    ws.Range(ws.Cells(PY_A0 + 1, c + 1), ws.Cells(PY_A0 + 1, c + 9)).NumberFormat = "0.000"
+    ws.Range(ws.Cells(PY_A0 + 3, c + 1), ws.Cells(PY_A0 + 7, c + 4)).NumberFormat = "0.000"
+    PyTyped ws.Range(ws.Cells(PY_A0 + 5, c + 1), ws.Cells(PY_A0 + 5, c + 4))
+    PyTyped ws.Range(ws.Cells(PY_A0 + 7, c + 1), ws.Cells(PY_A0 + 7, c + 4))
+    PyBox ws.Range(ws.Cells(PY_A0 + 1, c), ws.Cells(PY_A0 + 1, c + 9))
+    PyBox ws.Range(ws.Cells(PY_A0 + 2, c), ws.Cells(PY_A0 + 7, c + 4))
+    PyPmAvgCells ws, c
+
+    ' block B: p-y curves (static)
+    ws.Cells(PY_B0, c).Value = U("p-y e\u011Frileri (statik). Derinlik temel alt\u0131ndan (kaz\u0131k ba\u015F\u0131); y m, p kN/m; k = p(y) / y kN/m\u00B2 (kaz\u0131k boyu ba\u015F\u0131na).")
+    ws.Cells(PY_B0, c).Font.Bold = True
+    For n = 1 To PY_NC
+        r = PY_B0 + 1 + (n - 1) * PY_CR
+        t = Array("E\u011Fri", "Derinlik (m)", "y_ST (m)", "y_EQ (m)", "p(y_ST) (kN/m)", "p(y_EQ) (kN/m)", "k_ST (kN/m\u00B2)", "k_EQ (kN/m\u00B2)", "Not")
+        For k = 0 To 8
+            PyLab ws, r, c + k, CStr(t(k))
+        Next k
+        ws.Cells(r + 1, c).Value = n
+        yR = PyRg(ws, r + 3, c + 1, r + 2 + PY_NPT): pR = PyRg(ws, r + 3, c + 2, r + 2 + PY_NPT)
+        ws.Cells(r + 1, c + 4).Formula = PyInterpF(PyA(ws, r + 1, c + 2), yR, pR)
+        ws.Cells(r + 1, c + 5).Formula = PyInterpF(PyA(ws, r + 1, c + 3), yR, pR)
+        ws.Cells(r + 1, c + 6).Formula = PySecF(PyA(ws, r + 1, c + 4), PyA(ws, r + 1, c + 2))
+        ws.Cells(r + 1, c + 7).Formula = PySecF(PyA(ws, r + 1, c + 5), PyA(ws, r + 1, c + 3))
+        ws.Cells(r + 1, c + 8).Formula = PyFlagF(PyA(ws, r + 1, c + 2), PyA(ws, r + 1, c + 3), yR, PyA(ws, r + 1, c + 1), "y")
+        PyLab ws, r + 2, c + 1, "y (m)"
+        PyLab ws, r + 2, c + 2, "p (kN/m)"
+        ws.Range(ws.Cells(r + 1, c + 1), ws.Cells(r + 1, c + 1)).NumberFormat = "0.00"
+        ws.Range(ws.Cells(r + 1, c + 2), ws.Cells(r + 1, c + 3)).NumberFormat = "0.00000"
+        ws.Range(ws.Cells(r + 1, c + 4), ws.Cells(r + 1, c + 5)).NumberFormat = "0.00"
+        ws.Range(ws.Cells(r + 1, c + 6), ws.Cells(r + 1, c + 7)).NumberFormat = "#,##0"
+        ws.Range(ws.Cells(r + 3, c + 1), ws.Cells(r + 2 + PY_NPT, c + 1)).NumberFormat = "0.00000"
+        ws.Range(ws.Cells(r + 3, c + 2), ws.Cells(r + 2 + PY_NPT, c + 2)).NumberFormat = "0.000"
+        PyTyped ws.Range(ws.Cells(r + 1, c + 1), ws.Cells(r + 1, c + 3))
+        PyTyped ws.Range(ws.Cells(r + 3, c + 1), ws.Cells(r + 2 + PY_NPT, c + 2))
+        PyBox ws.Range(ws.Cells(r, c), ws.Cells(r + 1, c + 8))
+        PyBox ws.Range(ws.Cells(r + 2, c + 1), ws.Cells(r + 2 + PY_NPT, c + 2))
+    Next n
+
+    ' block C: t-z layers
+    ws.Cells(PY_C0, c).Value = U("t-z tabakalar\u0131. \u00DCst / Alt temel alt\u0131ndan (m); z m, t kN/m (kaz\u0131k boyu ba\u015F\u0131na); kz = t(z) / z kN/m\u00B2.")
+    ws.Cells(PY_C0, c).Font.Bold = True
+    For n = 1 To PY_NL
+        r = PY_C0 + 1 + (n - 1) * PY_LR
+        t = Array("Tabaka", "\u00DCst (m)", "Alt (m)", "z_ST (m)", "z_EQ (m)", "t(z_ST) (kN/m)", "t(z_EQ) (kN/m)", "kz_ST (kN/m\u00B2)", "kz_EQ (kN/m\u00B2)", "Not")
+        For k = 0 To 9
+            PyLab ws, r, c + k, CStr(t(k))
+        Next k
+        ws.Cells(r + 1, c).Value = n
+        yR = PyRg(ws, r + 3, c + 1, r + 2 + PY_NTZ): pR = PyRg(ws, r + 3, c + 2, r + 2 + PY_NTZ)
+        ws.Cells(r + 1, c + 5).Formula = PyInterpF(PyA(ws, r + 1, c + 3), yR, pR)
+        ws.Cells(r + 1, c + 6).Formula = PyInterpF(PyA(ws, r + 1, c + 4), yR, pR)
+        ws.Cells(r + 1, c + 7).Formula = PySecF(PyA(ws, r + 1, c + 5), PyA(ws, r + 1, c + 3))
+        ws.Cells(r + 1, c + 8).Formula = PySecF(PyA(ws, r + 1, c + 6), PyA(ws, r + 1, c + 4))
+        ws.Cells(r + 1, c + 9).Formula = PyFlagF(PyA(ws, r + 1, c + 3), PyA(ws, r + 1, c + 4), yR, PyA(ws, r + 1, c + 2), "z")
+        PyLab ws, r + 2, c + 1, "z (m)"
+        PyLab ws, r + 2, c + 2, "t (kN/m)"
+        ws.Range(ws.Cells(r + 1, c + 1), ws.Cells(r + 1, c + 2)).NumberFormat = "0.00"
+        ws.Range(ws.Cells(r + 1, c + 3), ws.Cells(r + 1, c + 4)).NumberFormat = "0.00000"
+        ws.Range(ws.Cells(r + 1, c + 5), ws.Cells(r + 1, c + 6)).NumberFormat = "0.00"
+        ws.Range(ws.Cells(r + 1, c + 7), ws.Cells(r + 1, c + 8)).NumberFormat = "#,##0"
+        ws.Range(ws.Cells(r + 3, c + 1), ws.Cells(r + 2 + PY_NTZ, c + 1)).NumberFormat = "0.00000"
+        ws.Range(ws.Cells(r + 3, c + 2), ws.Cells(r + 2 + PY_NTZ, c + 2)).NumberFormat = "0.000"
+        PyTyped ws.Range(ws.Cells(r + 1, c + 1), ws.Cells(r + 1, c + 4))
+        PyTyped ws.Range(ws.Cells(r + 3, c + 1), ws.Cells(r + 2 + PY_NTZ, c + 2))
+        PyBox ws.Range(ws.Cells(r, c), ws.Cells(r + 1, c + 9))
+        PyBox ws.Range(ws.Cells(r + 2, c + 1), ws.Cells(r + 2 + PY_NTZ, c + 2))
+    Next n
+
+    ' block D: Q-z at the tip
+    ws.Cells(PY_D0, c).Value = U("Q-z (kaz\u0131k ucu). z m, Q kN; K = Q(z) / z kN/m.")
+    ws.Cells(PY_D0, c).Font.Bold = True
+    r = PY_D0 + 1
+    t = Array("", "z_ST (m)", "z_EQ (m)", "Q(z_ST) (kN)", "Q(z_EQ) (kN)", "K_ST (kN/m)", "K_EQ (kN/m)", "Not")
+    For k = 0 To 7
+        PyLab ws, r, c + k, CStr(t(k))
+    Next k
+    ws.Cells(r + 1, c).Value = U("U\u00E7")
+    yR = PyRg(ws, r + 3, c + 1, r + 2 + PY_NQZ): pR = PyRg(ws, r + 3, c + 2, r + 2 + PY_NQZ)
+    ws.Cells(r + 1, c + 3).Formula = PyInterpF(PyA(ws, r + 1, c + 1), yR, pR)
+    ws.Cells(r + 1, c + 4).Formula = PyInterpF(PyA(ws, r + 1, c + 2), yR, pR)
+    ws.Cells(r + 1, c + 5).Formula = PySecF(PyA(ws, r + 1, c + 3), PyA(ws, r + 1, c + 1))
+    ws.Cells(r + 1, c + 6).Formula = PySecF(PyA(ws, r + 1, c + 4), PyA(ws, r + 1, c + 2))
+    ws.Cells(r + 1, c + 7).Formula = PyFlagF(PyA(ws, r + 1, c + 1), PyA(ws, r + 1, c + 2), yR, PyA(ws, r + 1, c + 1), "z")
+    PyLab ws, r + 2, c + 1, "z (m)"
+    PyLab ws, r + 2, c + 2, "Q (kN)"
+    ws.Range(ws.Cells(r + 1, c + 1), ws.Cells(r + 1, c + 2)).NumberFormat = "0.00000"
+    ws.Range(ws.Cells(r + 1, c + 3), ws.Cells(r + 1, c + 4)).NumberFormat = "0.0"
+    ws.Range(ws.Cells(r + 1, c + 5), ws.Cells(r + 1, c + 6)).NumberFormat = "#,##0"
+    ws.Range(ws.Cells(r + 3, c + 1), ws.Cells(r + 2 + PY_NQZ, c + 1)).NumberFormat = "0.00000"
+    ws.Range(ws.Cells(r + 3, c + 2), ws.Cells(r + 2 + PY_NQZ, c + 2)).NumberFormat = "0.0"
+    PyTyped ws.Range(ws.Cells(r + 1, c + 1), ws.Cells(r + 1, c + 2))
+    PyTyped ws.Range(ws.Cells(r + 3, c + 1), ws.Cells(r + 2 + PY_NQZ, c + 2))
+    PyBox ws.Range(ws.Cells(r, c), ws.Cells(r + 1, c + 7))
+    PyBox ws.Range(ws.Cells(r + 2, c + 1), ws.Cells(r + 2 + PY_NQZ, c + 2))
+End Sub
+
+Private Sub PyPmAvgCells(ByVal ws As Worksheet, ByVal c As Long)
+    Dim r As Long
+    PyLab ws, PY_A0 + 2, c + PY_PMAVG, "Ort."
+    PyBox ws.Cells(PY_A0 + 2, c + PY_PMAVG)
+    For r = PY_A0 + 5 To PY_A0 + 7 Step 2
+        ws.Cells(r, c + PY_PMAVG).NumberFormat = "0.000"
+        PyTyped ws.Cells(r, c + PY_PMAVG)
+        PyBox ws.Cells(r, c + PY_PMAVG)
+    Next r
 End Sub
 
 ' ==== names and small helpers =========================================================================================
