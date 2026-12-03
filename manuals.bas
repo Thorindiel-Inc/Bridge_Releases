@@ -8,8 +8,8 @@ Option Explicit
 ' ============================================================================
 
 Private Const SCRIPT_ID As String = "manuals"
-Private Const SCRIPT_VERSION As String = "2026-11-19a"
-Private Const SCRIPT_CHANGELOG As String = "Builders: the confirm box is Yes = build, No = stop (no payload-only choice); MIDAS_KOPRU: LL_KUTLE on one track at most, earthquake level DD1 / DD2 / DD2a / DD3 in the window, P-Delta in the seismic model, piers with several columns; Skew per span in MIDAS_KOPRU, TKDY seismic warnings; Macros read the span sheets, no 4-7 file; manuals inside the workbook: MIDAS_KOPRU and MIDAS_USTYAPI, button opens them in the browser"
+Private Const SCRIPT_VERSION As String = "2026-12-03a"
+Private Const SCRIPT_CHANGELOG As String = "MIDAS_KOPRU: pile foundation gate (Temel, Yay tipi, Temel ag boyu, Pm) and the pull tool TEMEL_YAY_CEK; Builders: the confirm box is Yes = build, No = stop (no payload-only choice); MIDAS_KOPRU: LL_KUTLE on one track at most, earthquake level DD1 / DD2 / DD2a / DD3 in the window, P-Delta in the seismic model, piers with several columns; Skew per span in MIDAS_KOPRU, TKDY seismic warnings; Macros read the span sheets, no 4-7 file; manuals inside the workbook: MIDAS_KOPRU and MIDAS_USTYAPI, button opens them in the browser"
 
 Public Sub KILAVUZ_AC()
     Dim d As String
@@ -28,7 +28,7 @@ End Sub
 
 Private Sub WriteAll(ByVal d As String)
     If Dir$(d, vbDirectory) = "" Then MkDir d
-    WriteText d & "\midas-kopru-manual.html", P1_1() & P1_2() & P1_3() & P1_4() & P1_5()
+    WriteText d & "\midas-kopru-manual.html", P1_1() & P1_2() & P1_3() & P1_4() & P1_5() & P1_6()
     WriteText d & "\midas-ustyapi-manual.html", P2_1() & P2_2() & P2_3() & P2_4() & P2_5()
     WriteText d & "\index.html", P3_1()
 End Sub
@@ -97,12 +97,13 @@ Private Function P1_1() As String
     s = s & "<li><a href=""#9-combinations"">9. Combinations</a></li>" & vbLf
     s = s & "<li><a href=""#10-what-the-build-does"">10. What the build does</a></li>" & vbLf
     s = s & "<li><a href=""#10a-rti-live-load-gate"">10a. RTI live load gate</a></li>" & vbLf
+    s = s & "<li><a href=""#10b-pile-foundation-gate-temel"">10b. Pile foundation gate (Temel)</a></li>" & vbLf
     s = s & "<li><a href=""#11-not-built"">11. Not built</a></li>" & vbLf
     s = s & "</ul>" & vbLf
     s = s & "</nav>" & vbLf
     s = s & "<main>" & vbLf
     s = s & "<h1 id=""midas_kopru-reference-manual"">MIDAS_KOPRU - reference manual</h1>" & vbLf
-    s = s & "<p>Macro <code>scripts/midas/MIDAS_KOPRU.bas</code>, version <strong>2026-11-09a</strong> (SCRIPT_ID <code>midas-bridge-build</code>)." & vbLf
+    s = s & "<p>Macro <code>scripts/midas/MIDAS_KOPRU.bas</code>, version <strong>2026-12-01a</strong> (SCRIPT_ID <code>midas-bridge-build</code>)." & vbLf
     s = s & "It builds the whole-bridge model (deck, bearings, caps, piers) in <strong>MIDAS Civil NX</strong> through the" & vbLf
     s = s & "MAPI REST API. You run it from <code>global/1-7_YHT_XXXXX_INT-LDS-DYN-RTI-KDME.xlsm</code>. The layout follows" & vbLf
     s = s & "<code>models/ALTYAPI.mct</code>, but every value comes from the workbooks, not from that file.</p>" & vbLf
@@ -163,12 +164,12 @@ Private Function P1_1() As String
     s = s & "<td>The button: all the steps above</td>" & vbLf
     s = s & "</tr>" & vbLf
     s = s & "<tr>" & vbLf
-    s = s & "<td><code>MIDAS_KOPRU_PAYLOAD path47, outDir, [seismicModel]</code></td>" & vbLf
+    s = s & "<td><code>MIDAS_KOPRU_PAYLOAD outDir, [seismicModel], [rtiModel], [rtiNonlinear], [eqLvl], [temel], [yayTip], [tMesh], [pmMode]</code></td>" & vbLf
     s = s & "<td>Dry run: no dialogs, no HTTP. Writes the JSON files, the deck MCT and <code>summary.txt</code></td>" & vbLf
     s = s & "</tr>" & vbLf
     s = s & "<tr>" & vbLf
-    s = s & "<td><code>MIDAS_KOPRU_BUILD path47, reportFile, key, [save], [seismicModel]</code></td>" & vbLf
-    s = s & "<td>Scripted build, no dialogs. Uses the default pop-up values</td>" & vbLf
+    s = s & "<td><code>MIDAS_KOPRU_BUILD reportFile, key, [save], [seismicModel], [rtiModel], [rtiNonlinear], [eqLvl], [temel], [yayTip], [tMesh], [pmMode]</code></td>" & vbLf
+    s = s & "<td>Scripted build, no dialogs. Uses the default window values; the last four are the pile foundation gate (&#167;10b)</td>" & vbLf
     s = s & "</tr>" & vbLf
     s = s & "</tbody>" & vbLf
     s = s & "</table></div>" & vbLf
@@ -222,12 +223,12 @@ Private Function P1_1() As String
     s = s & "<td><code>SEISMIC</code></td>" & vbLf
     s = s & "</tr>" & vbLf
     s = s & "</tbody>" & vbLf
-    s = s & "</table></div>" & vbLf
     P1_1 = s
 End Function
 
 Private Function P1_2() As String
     Dim s As String
+    s = s & "</table></div>" & vbLf
     s = s & "<p>The stiffness factors have no boundary group, because a boundary group with <code>db/BCCT</code> did not reach the" & vbLf
     s = s & "eigenvalue analysis. So dead-load results in the seismic model are also at reduced stiffness. Use that" & vbLf
     s = s & "model only for the seismic combinations.</p>" & vbLf
@@ -399,7 +400,19 @@ Private Function P1_2() As String
     s = s & "  cap at y / cos&#952;. Bearing link axes stay along the girders, as the deck moves along them (<code>LINK_ON_SKEW</code>" & vbLf
     s = s & "  False, owner 2026-11-09). The cap checks use the distance e&#183;cos&#952; from the cap axis. Lane ends are not skewed." & vbLf
     s = s & "  Skew 0 gives exactly the payloads of the square build.</li>" & vbLf
+    s = s & "<li><strong>Node local axes</strong> (<code>db/SKEW</code>, owner 2026-11-19): the joints turn with the geometry, like the column beta." & vbLf
+    s = s & "  Cap nodes and every pier node (pier bases included) take the cap frame of their axis, skew included: local" & vbLf
+    s = s & "  x normal to the cap, y along it. Bearing top and bottom nodes (the fixed abutment bearing bottoms included)" & vbLf
+    s = s & "  and the fixed RTI ground nodes take their span chord: local x along the girders, no skew. Deck and rail" & vbLf
+    s = s & "  nodes are not turned. The angle goes about global Z, + counter-clockwise (measured 2026-11-19). A straight," & vbLf
+    s = s & "  square bridge sends no <code>db/SKEW</code> table. Supports and the local result tables (<code>REACTIONL</code>," & vbLf
+    s = s & "  <code>DISPLACEMENTL</code>) follow the node axes; forces, links, nodal loads and the global tables do not change.</li>" & vbLf
     s = s & "</ul>" & vbLf
+    P1_2 = s
+End Function
+
+Private Function P1_3() As String
+    Dim s As String
     s = s & "<hr />" & vbLf
     s = s & "<h2 id=""5-geometry"">5. Geometry</h2>" & vbLf
     s = s & "<p><strong>Levels</strong></p>" & vbLf
@@ -408,11 +421,6 @@ Private Function P1_2() As String
     s = s & "<tr>" & vbLf
     s = s & "<th>Level</th>" & vbLf
     s = s & "<th>Z</th>" & vbLf
-    P1_2 = s
-End Function
-
-Private Function P1_3() As String
-    Dim s As String
     s = s & "</tr>" & vbLf
     s = s & "</thead>" & vbLf
     s = s & "<tbody>" & vbLf
@@ -585,6 +593,11 @@ Private Function P1_3() As String
     s = s & "<td>Solid rectangle</td>" & vbLf
     s = s & "<td>En, Boy</td>" & vbLf
     s = s & "</tr>" & vbLf
+    P1_3 = s
+End Function
+
+Private Function P1_4() As String
+    Dim s As String
     s = s & "<tr>" & vbLf
     s = s & "<td><code>KUTU</code></td>" & vbLf
     s = s & "<td>Box</td>" & vbLf
@@ -593,11 +606,6 @@ Private Function P1_3() As String
     s = s & "<tr>" & vbLf
     s = s & "<td><code>DAIRESEL</code></td>" & vbLf
     s = s & "<td>Solid circle</td>" & vbLf
-    P1_3 = s
-End Function
-
-Private Function P1_4() As String
-    Dim s As String
     s = s & "<td>En = diameter, empty Kal&#305;nl&#305;k</td>" & vbLf
     s = s & "</tr>" & vbLf
     s = s & "<tr>" & vbLf
@@ -762,7 +770,7 @@ Private Function P1_4() As String
     s = s & "</tr>" & vbLf
     s = s & "<tr>" & vbLf
     s = s & "<td>P-Delta (<code>db/PDEL</code>, seismic model only)</td>" & vbLf
-    s = s & "<td>DC, DW_1, DW_2 &#215; Tablo 14 TKDY DC factor and LL_KUTLE &#215; its TKDY LL factor, 5 iterations, tolerance 1e-5; Civil NX applies it to the static cases, the eigenvalue and every spectrum run. The static model has none</td>" & vbLf
+    s = s & "<td>DC, DW_1, DW_2 &#215; Tablo 14 TKDY DC factor and LL_KUTLE &#215; its TKDY LL factor, 5 iterations, tolerance 1e-5; with Temel = Kaz&#305;k grubu also EV &#215; its TKDY EV factor (&#167;10b). Civil NX applies it to the static cases, the eigenvalue and every spectrum run. The static model has none</td>" & vbLf
     s = s & "</tr>" & vbLf
     s = s & "</tbody>" & vbLf
     s = s & "</table></div>" & vbLf
@@ -770,6 +778,11 @@ Private Function P1_4() As String
     s = s & "<p>If <code>G_KOPRU_ONEM_SINIFI</code> is not 1, the summary warns; the EQ cases use the picked level.</p>" & vbLf
     s = s & "<p>The summary also warns for TKDY 4.2.1.3 (a span over 80 m with KOS 1 or 2: vertical earthquake when DTS is 1 or 2," & vbLf
     s = s & "the model has no Z case) and TKDY 4.3.2.4 (span / deck width of 2 or less: the deck as one bar line is not allowed).</p>" & vbLf
+    P1_4 = s
+End Function
+
+Private Function P1_5() As String
+    Dim s As String
     s = s & "<p><strong>Measured on the 33-span bridge</strong> (test copy of the module, same cases and factors):</p>" & vbLf
     s = s & "<div class=""tw""><table>" & vbLf
     s = s & "<thead>" & vbLf
@@ -778,11 +791,6 @@ Private Function P1_4() As String
     s = s & "<th>Result</th>" & vbLf
     s = s & "</tr>" & vbLf
     s = s & "</thead>" & vbLf
-    P1_4 = s
-End Function
-
-Private Function P1_5() As String
-    Dim s As String
     s = s & "<tbody>" & vbLf
     s = s & "<tr>" & vbLf
     s = s & "<td>Mode 1</td>" & vbLf
@@ -903,6 +911,142 @@ Private Function P1_5() As String
     s = s & "peaks it stays lower, because the trains end at axes, so it checks peaks and is not a full envelope. On that bridge" & vbLf
     s = s & "the full nonlinear study moved the peaks by at most 1.3 MPa, which is why the moving load is the default.</p>" & vbLf
     s = s & "<p>There are 189 extra stages on a 33-span bridge. Read their results in MIDAS stage by stage: no results tool exists yet.</p>" & vbLf
+    s = s & "<h2 id=""10b-pile-foundation-gate-temel"">10b. Pile foundation gate (Temel)</h2>" & vbLf
+    s = s & "<p>Since 2026-12-01a (owner 2026-12-01, plan <code>docs/global-input/bridge-py-gate-plan.md</code> &#167;13-14) the static and the" & vbLf
+    s = s & "seismic model can stand the piled piers on their real pile groups instead of fixed bases. The RTI model is always fixed.</p>" & vbLf
+    s = s & "<p><strong>Window fields</strong> (used only when Temel = Kaz&#305;k grubu):</p>" & vbLf
+    s = s & "<div class=""tw""><table>" & vbLf
+    s = s & "<thead>" & vbLf
+    s = s & "<tr>" & vbLf
+    s = s & "<th>Field</th>" & vbLf
+    s = s & "<th>Choices</th>" & vbLf
+    s = s & "<th>Meaning</th>" & vbLf
+    s = s & "</tr>" & vbLf
+    s = s & "</thead>" & vbLf
+    s = s & "<tbody>" & vbLf
+    s = s & "<tr>" & vbLf
+    s = s & "<td>Temel (Statik/Sismik)</td>" & vbLf
+    s = s & "<td><strong>Sabit</strong> (default) / Kaz&#305;k grubu</td>" & vbLf
+    s = s & "<td>Sabit = fixed pier bases, payloads exactly as 2026-11-19b</td>" & vbLf
+    s = s & "</tr>" & vbLf
+    s = s & "<tr>" & vbLf
+    s = s & "<td>Yay tipi (Kaz&#305;k)</td>" & vbLf
+    s = s & "<td>p-y ba&#351;lang&#305;&#231; / <strong>Sekant</strong> / Lineer kh</td>" & vbLf
+    s = s & "<td>p-y ba&#351;lang&#305;&#231; = first slope p1 / y1 of each curve; Sekant = p(y) / y at y_ST in the static model, at y_EQ in the seismic model; Lineer kh = <code>T_ZEMIN_TABAKA</code> layers &#215; D &#215; segment, tip <code>T_KAZIK_UC_KV</code>. t-z / Q-z follow the choice</td>" & vbLf
+    s = s & "</tr>" & vbLf
+    s = s & "<tr>" & vbLf
+    s = s & "<td>Temel a&#287; boyu (m)</td>" & vbLf
+    s = s & "<td>1</td>" & vbLf
+    s = s & "<td>Footing plate mesh, typed on every build</td>" & vbLf
+    s = s & "</tr>" & vbLf
+    s = s & "<tr>" & vbLf
+    s = s & "<td>Pm (Kaz&#305;k)</td>" & vbLf
+    s = s & "<td><strong>Sat&#305;r (ger&#231;ek)</strong> / Ortalama</td>" & vbLf
+    s = s & "<td>Sat&#305;r = TKDY Eq. 7.1 factor per row from the front (row 1 = largest local x / y, row 4 and further take the row-4 factor); Ortalama = one typed Pm X / Pm Y per group on every pile (a response spectrum has no sign). Lineer kh uses no Pm</td>" & vbLf
+    s = s & "</tr>" & vbLf
+    s = s & "</tbody>" & vbLf
+    s = s & "</table></div>" & vbLf
+    s = s & "<p><strong>Where the springs come from.</strong> The pile inputs live in the foundation workbook 8'8. The main workbook reads" & vbLf
+    s = s & "them from its hidden sheet <strong>TEMEL_YAY</strong>, which the window tool <strong>Temel yaylar&#305; (8'8'den &#231;ek)</strong> (<code>TEMEL_YAY_CEK</code>)" & vbLf
+    s = s & "fills:</p>" & vbLf
+    s = s & "<ol>" & vbLf
+    s = s & "<li>Type or change the p-y / t-z / Q-z curves in the 8'8 sheet <code>PY</code> (one band per foundation group), and for" & vbLf
+    s = s & "   Ortalama the two cells under <strong>Ort.</strong> of each band (row 9 = Pm X, row 11 = Pm Y). Save 8'8.</li>" & vbLf
+    s = s & "<li>In the main workbook run <strong>Temel yaylar&#305; (8'8'den &#231;ek)</strong>. It opens 8'8 read-only (default = the 8'8 file next" & vbLf
+    s = s & "   to the main workbook), copies the PY bands, the group inputs (<code>T_</code> names) and the pier table into TEMEL_YAY," & vbLf
+    s = s & "   and closes 8'8 without saving. Every pull rewrites the whole sheet. The stamp row holds the 8'8 path and its" & vbLf
+    s = s & "   save time.</li>" & vbLf
+    s = s & "<li>Build the bridge model with Temel = Kaz&#305;k grubu.</li>" & vbLf
+    s = s & "</ol>" & vbLf
+    s = s & "<p>Every later save of 8'8 makes the stamp stale, and the build stops until you pull again.</p>" & vbLf
+    s = s & "<p><strong>What is built per KAZIKLI pier</strong> (<code>G_AYAK_TABLOSU</code> column 7; P1 &#8230; last pier):</p>" & vbLf
+    s = s & "<div class=""tw""><table>" & vbLf
+    s = s & "<thead>" & vbLf
+    s = s & "<tr>" & vbLf
+    P1_5 = s
+End Function
+
+Private Function P1_6() As String
+    Dim s As String
+    s = s & "<th>Part</th>" & vbLf
+    s = s & "<th>How</th>" & vbLf
+    s = s & "</tr>" & vbLf
+    s = s & "</thead>" & vbLf
+    s = s & "<tbody>" & vbLf
+    s = s & "<tr>" & vbLf
+    s = s & "<td>Footing</td>" & vbLf
+    s = s & "<td>Thick plates, thickness = column 8, En = column 9 along the cap, Boy = column 10 along the bridge, pier concrete. The footing top is the pier base level; the mid-plane is half the thickness below it. Mesh lines: outline, pile axes, the pile squares (&#177; D / (2&#8730;2)) and the column outline, gaps split by the typed mesh (a line closer than 0.2 &#215; mesh to another is snapped onto it)</td>" & vbLf
+    s = s & "</tr>" & vbLf
+    s = s & "<tr>" & vbLf
+    s = s & "<td>Piles</td>" & vbLf
+    s = s & "<td>Grid of the pier's foundation group (<code>T_GRUP_NO</code> in 8'8): counts and spacings, length, element length, D = column 11; centred on the pier axis; weightless (the footing carries the weight); seismic model: Iyy = Izz &#215; <code>T_RIJITLIK_KAZIK</code></td>" & vbLf
+    s = s & "</tr>" & vbLf
+    s = s & "<tr>" & vbLf
+    s = s & "<td>Links</td>" & vbLf
+    s = s & "<td>Column base = master of the footing nodes inside the column outline (the wall ring of a hollow section); each pile head is rigid to the footing node above it</td>" & vbLf
+    s = s & "</tr>" & vbLf
+    s = s & "<tr>" & vbLf
+    s = s & "<td>Springs</td>" & vbLf
+    s = s & "<td>LINEAR node springs on every pile node, in the pier's own frame (<code>db/SKEW</code>: local x along the bridge at that pier, y along the cap, skew included; measured 2026-12-03: the springs follow the node axes). Every node, head and tip included, takes the full segment length. Tip: Q-z (or the tip kv) alone</td>" & vbLf
+    s = s & "</tr>" & vbLf
+    s = s & "<tr>" & vbLf
+    s = s & "<td>Loads</td>" & vbLf
+    s = s & "<td>Footing self weight in DC (and in the mass). New case <strong>EV</strong> = fill height &#215; fill unit weight on the plates outside the column, in every Servis / STR / TKDY / H-TKDY combination at the <code>T_YUK_KATSAYI</code> EV factor of its class, and in the seismic P-Delta at the TKDY EV factor. EV is not a mass</td>" & vbLf
+    s = s & "</tr>" & vbLf
+    s = s & "</tbody>" & vbLf
+    s = s & "</table></div>" & vbLf
+    s = s & "<p>Abutments, YUZEYSEL piers and the RTI model stay fixed. The project comment gets <code>; Kazik &lt;type&gt; Pm &lt;mode&gt;</code>.</p>" & vbLf
+    s = s & "<p><strong>The build stops before anything is sent when:</strong></p>" & vbLf
+    s = s & "<ul>" & vbLf
+    s = s & "<li>TEMEL_YAY or one of its names is missing (run the pull tool), or 8'8 was saved after the pull;</li>" & vbLf
+    s = s & "<li>the 8'8 pier table differs from the main one (run DEGER CAGIR in 8'8 and pull again);</li>" & vbLf
+    s = s & "<li>a KAZIKLI pier has no foundation group, or a group input is not usable (counts, spacings, lengths, factors);</li>" & vbLf
+    s = s & "<li>p-y ba&#351;lang&#305;&#231; or Sekant is picked and a group's PY band is empty; or Ortalama is picked and a group's Pm average is empty;</li>" & vbLf
+    s = s & "<li>the EV factors differ between foundation groups;</li>" & vbLf
+    s = s & "<li>a pier is OVAL or a hollow DAIRESEL (footing not built yet, as in MIDAS_TEMEL).</li>" & vbLf
+    s = s & "</ul>" & vbLf
+    s = s & "<p>After a live build the read-back also compares every spring value and the fill pressures.</p>" & vbLf
+    s = s & "<p><strong>Measured</strong> (2026-12-03, scratch models, seismic DD2a, A1 test curves in every band, Sekant, mesh 2.0 m):</p>" & vbLf
+    s = s & "<div class=""tw""><table>" & vbLf
+    s = s & "<thead>" & vbLf
+    s = s & "<tr>" & vbLf
+    s = s & "<th></th>" & vbLf
+    s = s & "<th>Sabit</th>" & vbLf
+    s = s & "<th>Kaz&#305;k grubu</th>" & vbLf
+    s = s & "</tr>" & vbLf
+    s = s & "</thead>" & vbLf
+    s = s & "<tbody>" & vbLf
+    s = s & "<tr>" & vbLf
+    s = s & "<td>Model</td>" & vbLf
+    s = s & "<td>2,751 nodes</td>" & vbLf
+    s = s & "<td>20,987 nodes, 18,098 elements, 10,248 pile springs</td>" & vbLf
+    s = s & "</tr>" & vbLf
+    s = s & "<tr>" & vbLf
+    s = s & "<td>Build / analysis</td>" & vbLf
+    s = s & "<td>100 s / 76 s</td>" & vbLf
+    s = s & "<td>396 s / 1,210 s</td>" & vbLf
+    s = s & "</tr>" & vbLf
+    s = s & "<tr>" & vbLf
+    s = s & "<td>Warnings</td>" & vbLf
+    s = s & "<td>0</td>" & vbLf
+    s = s & "<td>0</td>" & vbLf
+    s = s & "</tr>" & vbLf
+    s = s & "<tr>" & vbLf
+    s = s & "<td>T1 / Tb / Te</td>" & vbLf
+    s = s & "<td>0.544 / 0.540 / 0.430 s</td>" & vbLf
+    s = s & "<td>1.002 / 0.900 / 0.806 s (test curves: indicative only)</td>" & vbLf
+    s = s & "</tr>" & vbLf
+    s = s & "<tr>" & vbLf
+    s = s & "<td>Mass sum, 100 modes</td>" & vbLf
+    s = s & "<td>X 99.2 / Y 98.8 / Z 97.5 %</td>" & vbLf
+    s = s & "<td>100 / 100 / 100 % (Ritz 35 / 35 / 30 kept, owner 2026-12-03)</td>" & vbLf
+    s = s & "</tr>" & vbLf
+    s = s & "</tbody>" & vbLf
+    s = s & "</table></div>" & vbLf
+    s = s & "<p>Reaction checks of that run: DC difference = footing weight (515,466 kN), EV reaction = applied, DW and LL equal" & vbLf
+    s = s & "to the fixed model.</p>" & vbLf
+    s = s & "<p><strong>Not run yet:</strong> the window path on screen, the static model with piles live, p-y ba&#351;lang&#305;&#231; / Lineer kh / Ortalama" & vbLf
+    s = s & "live, real curves.</p>" & vbLf
     s = s & "<hr />" & vbLf
     s = s & "<h2 id=""11-not-built"">11. Not built</h2>" & vbLf
     s = s & "<div class=""tw""><table>" & vbLf
@@ -918,8 +1062,12 @@ Private Function P1_5() As String
     s = s & "<td>Wait for chapter 4</td>" & vbLf
     s = s & "</tr>" & vbLf
     s = s & "<tr>" & vbLf
-    s = s & "<td>Foundation stiffness, abutment structure</td>" & vbLf
-    s = s & "<td>Fixed for now</td>" & vbLf
+    s = s & "<td>Foundation stiffness</td>" & vbLf
+    s = s & "<td>Piers on piles with Temel = Kaz&#305;k grubu (&#167;10b); YUZEYSEL piers, abutments and the RTI model stay fixed</td>" & vbLf
+    s = s & "</tr>" & vbLf
+    s = s & "<tr>" & vbLf
+    s = s & "<td>Abutment structure</td>" & vbLf
+    s = s & "<td>Fixed bearing bottoms</td>" & vbLf
     s = s & "</tr>" & vbLf
     s = s & "<tr>" & vbLf
     s = s & "<td>Vertical alignment</td>" & vbLf
@@ -939,7 +1087,7 @@ Private Function P1_5() As String
     s = s & "</div>" & vbLf
     s = s & "</body>" & vbLf
     s = s & "</html>" & vbLf
-    P1_5 = s
+    P1_6 = s
 End Function
 
 Private Function P2_1() As String
