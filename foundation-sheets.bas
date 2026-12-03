@@ -73,11 +73,14 @@ Option Explicit
 '   row 7) of a file laid out like A1_Py-Tz-Qz.xlsx into the PY band of a group (the active sheet's group, else picked),
 '   as values; the file is opened read-only and hidden and closed without saving. Stops before writing when a count is above
 '   what a band holds (40 curves of 25 points, 10 layers of 12, 12 Q-z points) or a point is not a number or y / z does not
-'   increase. Asks once when the band holds points (yes = every point cell of the band's p-y, t-z and Q-z blocks emptied
-'   first, no = nothing written). Depth, top / bottom, y_ST / y_EQ, z_ST / z_EQ and Pm cells are never written; the report
-'   lists the ones still empty and typed curves / layers left without points.
+'   increase. 2026-12-03b (owner poll): also the depth of each p-y curve (P-Y row 2 above the block, m from the footing
+'   bottom) and the top / bottom of each t-z layer (the 'a - b m arasi' text 5 rows above its first point); a depth that is
+'   not a number or a text that does not parse leaves the cell empty, and the report names it and warns when depths do not
+'   increase or layers do not join. Asks once when the band holds points, depths or tops / bottoms (yes = those cells of the
+'   band's p-y, t-z and Q-z blocks emptied first, no = nothing written). y_ST / y_EQ, z_ST / z_EQ and Pm cells are never
+'   written; the report lists the ones still empty and typed curves / layers left without points.
 '   PY_AKTAR_SESSIZ group, file [, overwrite] / PY_AKTAR_RUN report, group, file [, overwrite]: no dialogs; 'OK: ...' or
-'   'STOPPED: ...' (points in the band and overwrite False = stopped, nothing written).
+'   'STOPPED: ...' (points, depths or tops / bottoms in the band and overwrite False = stopped, nothing written).
 ' PY bands (owner Q6): the group run (TEMEL_GRUP_SAYFALARI and its _SESSIZ / _RUN / test entries) gives every group without
 '   a band on the PY sheet (workbook name M_PY_GRUP) an empty band in the first free band slot, and clears the 11 columns of
 '   the band of a group that is gone; when a typed cell of that band holds a value it asks first (no = band kept), scripted
@@ -85,8 +88,8 @@ Option Explicit
 '   sheet. Band layout from tools/foundation_build/PY_SAYFA.bas, ported in PyWriteBand (change both together).
 
 Private Const SCRIPT_ID As String = "foundation-sheets"
-Private Const SCRIPT_VERSION As String = "2026-12-03a"
-Private Const SCRIPT_CHANGELOG As String = "New tool PY egrilerini ice aktar: p-y / t-z / Q-z points of a file in the A1_Py-Tz-Qz layout into a group's PY band (asks before it overwrites points; depth, y, z and Pm stay the owner's typing, the report lists what is still empty); the group run gives a group without a PY band an empty one and asks before it clears the band of a removed group that holds values. 2026-11-27a fix: a template apply or list pass no longer changes the size of the template's text boxes and pictures (the cell-edge search moves a 1 x 1 point helper shape instead of the picture; before, TextBox 11 / 12 of SABLON_TEMEL grew or shrank with every pass and were listed as moved). 2026-11-26a: one report sheet, _Y sheet and MIDAS_ data sheet per foundation group from the templates, per-pile pages, GEO blocks, base forces from 8'7, template tools"
+Private Const SCRIPT_VERSION As String = "2026-12-03b"
+Private Const SCRIPT_CHANGELOG As String = "PY egrilerini ice aktar also writes the depth of each p-y curve (P-Y row 2) and the top / bottom of each t-z layer (its 'a - b m arasi' text); y, z and Pm stay the owner's typing. 2026-12-03a: new tool PY egrilerini ice aktar (points of a file in the A1_Py-Tz-Qz layout into a group's PY band); the group run keeps the PY bands. 2026-11-27a: template apply no longer changes picture sizes. 2026-11-26a: one report sheet, _Y sheet and MIDAS_ data sheet per foundation group from the templates, per-pile pages, GEO blocks, base forces from 8'7, template tools"
 ' macro-window row(s) of this module (PANEL reads them): order|group|title|macro|sheet|text|fields[|modules]
 '@TOOL 40|Girdiler|Temel grubu sayfalar\u0131|TEMEL_GRUP.TEMEL_GRUP_SAYFALARI||Ayak tablosundaki Grup No s\u00FCtununa (T_GRUP_NO) g\u00F6re her temel grubu i\u00E7in bir rapor sayfas\u0131, yatay sayfas\u0131 (_Y) ve veri sayfas\u0131 (MIDAS_) a\u00E7ar. Bir gruptaki ayaklar\u0131n temel tipi, kal\u0131nl\u0131\u011F\u0131, eni, boyu ve kaz\u0131k \u00E7ap\u0131 ayn\u0131 olmal\u0131. Sayfa ad\u0131 grup numaras\u0131 ve grubun ayaklar\u0131d\u0131r; ayaklar de\u011Fi\u015Fince ad da de\u011Fi\u015Fir, sayfadaki de\u011Ferlere dokunulmaz. Temel tipine g\u00F6re sayfalar\u0131 g\u00F6sterir / gizler, kaz\u0131k tablosunu kaz\u0131k say\u0131s\u0131na g\u00F6re b\u00FCy\u00FCt\u00FCr, GEO sayfas\u0131n\u0131, numaralar\u0131 ve listeleri yeniler. Temel tesirlerinin 8'7'den de \u00E7ekilip \u00E7ekilmeyece\u011Fini ba\u015Fta sorar.|
 '@TOOL 41|Girdiler|Temel \u015Fablonlar\u0131n\u0131 g\u00F6ster / gizle|TEMEL_GRUP.TEMEL_GRUP_SABLON_GOSTER||Gizli temel \u015Fablonlar\u0131n\u0131 (SABLON_TEMEL, SABLON_TEMEL_Y ve GEO bloklar\u0131) d\u00FCzenlemek i\u00E7in a\u00E7ar; tekrar bas\u0131l\u0131nca gizler. B\u00FCt\u00FCn grup sayfalar\u0131na gidecek bir d\u00FCzeltmeyi \u015Fablonda bir kez yap\u0131n, sonra 'Temel \u015Fablonlar\u0131n\u0131 grup sayfalar\u0131na uygula'. GEO sayfas\u0131 her \u00E7al\u0131\u015Fmada bloklar\u0131ndan yeniden kurulur.|
@@ -94,7 +97,7 @@ Private Const SCRIPT_CHANGELOG As String = "New tool PY egrilerini ice aktar: p-
 '@TOOL 43|Girdiler|Temel veri \u015Fablonunu g\u00F6ster / gizle|TEMEL_GRUP.TEMEL_GRUP_VERI_SABLON_GOSTER||Gizli veri \u015Fablonunu (SABLON_MIDAS: kaz\u0131k ba\u015F\u0131 y\u00FCkleri, GSD \u00E7\u0131kt\u0131s\u0131 ve temel tesirleri) d\u00FCzenlemek i\u00E7in a\u00E7ar; tekrar bas\u0131l\u0131nca gizler. B\u00FCt\u00FCn MIDAS_ veri sayfalar\u0131na gidecek bir d\u00FCzen de\u011Fi\u015Fikli\u011Fini burada bir kez yap\u0131n, sonra 'Temel veri \u015Fablonunu veri sayfalar\u0131na uygula'.|
 '@TOOL 44|Girdiler|Temel veri \u015Fablonunu veri sayfalar\u0131na uygula|TEMEL_GRUP.TEMEL_GRUP_VERI_SABLON_UYGULA||SABLON_MIDAS'ta son uygulamadan beri de\u011Fi\u015Fen h\u00FCcreleri, bi\u00E7imleri ve birle\u015Ftirilmi\u015F h\u00FCcreleri her MIDAS_ veri sayfas\u0131na ta\u015F\u0131r. Veri sayfas\u0131nda sizin de\u011Fi\u015Ftirdi\u011Finiz h\u00FCcreler listelenir ve yaln\u0131z siz evet derseniz yaz\u0131l\u0131r. Kaz\u0131k, GSD ve tesir bloklar\u0131na dokunulmaz. Yazmadan \u00F6nce sorar.|
 '@TOOL 45|Girdiler|Temel tesirleri (8'7)|TEMEL_GRUP.TEMEL_GRUP_TESIR||Bu dosyan\u0131n klas\u00F6r\u00FCndeki 8'7 orta ayak dosyas\u0131n\u0131 salt okunur a\u00E7ar ve her grubun ayaklar\u0131n\u0131n kolon taban\u0131 tesirlerini (8'7 veri sayfalar\u0131ndaki MIDAS_AYAK sat\u0131rlar\u0131) grubun MIDAS_ veri sayfas\u0131na yazar; dosyay\u0131 kaydetmeden kapat\u0131r. Klas\u00F6rde tek 8'7 dosyas\u0131 yoksa dosyay\u0131 sorar.|
-'@TOOL 46|Girdiler|PY e\u011Frilerini i\u00E7e aktar|TEMEL_GRUP.PY_AKTAR||A1_Py-Tz-Qz.xlsx d\u00FCzenindeki bir dosyan\u0131n p-y e\u011Frilerini (P-Y bloklar\u0131n\u0131n statik y / p s\u00FCtunlar\u0131), t-z tabakalar\u0131n\u0131 (T-Z, z m / t kN/m) ve Q-z noktalar\u0131n\u0131 (Q-Z, z mm -> m / Q kN) PY sayfas\u0131nda grubun band\u0131na yazar. Grup: etkin sayfan\u0131n grubu, de\u011Filse sorulur. Bantta nokta varsa \u00F6nce sorar (Evet: band\u0131n b\u00FCt\u00FCn noktalar\u0131 silinip yenileri yaz\u0131l\u0131r). Derinlik, \u00FCst / alt, y_ST / y_EQ, z_ST / z_EQ ve Pm h\u00FCcrelerine dokunulmaz; bo\u015F kalanlar\u0131 sonu\u00E7ta listeler.|
+'@TOOL 46|Girdiler|PY e\u011Frilerini i\u00E7e aktar|TEMEL_GRUP.PY_AKTAR||A1_Py-Tz-Qz.xlsx d\u00FCzenindeki bir dosyan\u0131n p-y e\u011Frilerini (P-Y bloklar\u0131n\u0131n statik y / p s\u00FCtunlar\u0131), t-z tabakalar\u0131n\u0131 (T-Z, z m / t kN/m) ve Q-z noktalar\u0131n\u0131 (Q-Z, z mm -> m / Q kN) PY sayfas\u0131nda grubun band\u0131na yazar. Grup: etkin sayfan\u0131n grubu, de\u011Filse sorulur. E\u011Fri derinliklerini (P-Y 2. sat\u0131r) ve t-z tabakalar\u0131n\u0131n \u00FCst / alt\u0131n\u0131 ('0 - 4 m aras\u0131' yaz\u0131s\u0131) da yazar. Bantta nokta, derinlik veya \u00FCst / alt varsa \u00F6nce sorar (Evet: bunlar silinip yenileri yaz\u0131l\u0131r). y_ST / y_EQ, z_ST / z_EQ ve Pm h\u00FCcrelerine dokunulmaz; bo\u015F kalanlar\u0131 sonu\u00E7ta listeler.|
 
 Private Const TPL_G As String = "SABLON_TEMEL"          ' very hidden portrait template of a group sheet
 Private Const TPL_Y As String = "SABLON_TEMEL_Y"        ' very hidden landscape template of a group's _Y sheet
@@ -170,12 +173,13 @@ Private Const PY_PMAVG As Long = 6                     ' block A: band column of
 ' source file of the import (owner's A1_Py-Tz-Qz.xlsx layout)
 Private Const PY_SRC_C1 As Long = 2                    ' P-Y: first column of block 1
 Private Const PY_SRC_BW As Long = 13                   ' P-Y: columns per block
-Private Const PY_SRC_HDR As Long = 2                   ' P-Y: row of the block number (row below: headings)
+Private Const PY_SRC_HDR As Long = 2                   ' P-Y: row of the curve depth (m from the footing bottom; row below: headings)
 Private Const PY_SRC_Y As Long = 2                     ' P-Y: static y in block column + 2, static p in + 3
 Private Const PY_SRC_R1 As Long = 5                    ' P-Y: first point row
 Private Const TZ_SRC_R1 As Long = 8                    ' T-Z: first point row of layer 1
 Private Const TZ_SRC_LR As Long = 15                   ' T-Z: rows per layer
 Private Const TZ_SRC_CZ As Long = 5                    ' T-Z: z (m) column, t (kN/m) the next one
+Private Const TZ_SRC_RNG As Long = 5                   ' T-Z: the 'a - b m arasi' text this many rows above a layer's first point
 Private Const QZ_SRC_R1 As Long = 7                    ' Q-Z: first point row
 Private Const QZ_SRC_CZ As Long = 2                    ' Q-Z: z (mm) column, Q (kN) the next one
 
@@ -2842,6 +2846,7 @@ Private Function PyImportTop(ByVal groupNo As Long, ByVal srcPath As String, ByV
     Dim ob As Workbook, wasOpen As Boolean, ev As Boolean, evSet As Boolean, w As Workbook, fn As String
     Dim nC As Long, cPts() As Variant, cLab() As String, nL As Long, lPts() As Variant, lLab() As String, qPts As Variant, nQ As Long
     Dim nOld As Long, i As Long, r0 As Long, np As Long, s As String, ptC As Long, ptL As Long, labs As String, eTx As String
+    Dim cDep() As Variant, lTop() As Variant, lBot() As Variant, warn As String
     On Error GoTo Bad
     Set wb = ThisWorkbook
     Set ws = PySheet(wb, hdrRow, why)
@@ -2888,23 +2893,25 @@ Private Function PyImportTop(ByVal groupNo As Long, ByVal srcPath As String, ByV
         ob.Windows(1).Visible = False
         On Error GoTo Bad
     End If
-    PyReadSource ob, nC, cPts, cLab, nL, lPts, lLab, qPts
+    PyReadSource ob, nC, cPts, cLab, cDep, nL, lPts, lLab, lTop, lBot, qPts
     nQ = UBound(qPts, 1)
     If Not wasOpen Then ob.Close SaveChanges:=False
     Set ob = Nothing
-    ' points already in the band: asked once (window), overwrite (scripted); depth / y / z / Pm cells are never touched
-    nOld = PyBandData(ws, c, True)
+    ' points, depths and tops / bottoms already in the band: asked once (window), overwrite (scripted); y / z / Pm cells are
+    ' never touched
+    nOld = PyBandData(ws, c, True) + PyDepthCnt(ws, c)
     If nOld > 0 Then
         If scripted Then
-            If Not overwrite Then Err.Raise vbObjectError + 80, , U("Grup ") & k & U(" band\u0131nda ") & nOld & U(" nokta h\u00FCcresi dolu; hi\u00E7bir \u015Fey yaz\u0131lmad\u0131 (overwrite = True ile de\u011Fi\u015Ftirilir).")
+            If Not overwrite Then Err.Raise vbObjectError + 80, , U("Grup ") & k & U(" band\u0131nda ") & nOld & U(" nokta / derinlik / \u00FCst / alt h\u00FCcresi dolu; hi\u00E7bir \u015Fey yaz\u0131lmad\u0131 (overwrite = True ile de\u011Fi\u015Ftirilir).")
         Else
             Application.ScreenUpdating = True
-            If Ask(U("Grup ") & k & U(" band\u0131nda (") & ws.Name & U(", s\u00FCtun ") & PyColTx(ws, c) & ") " & nOld & U(" nokta h\u00FCcresi dolu.") & vbLf & vbLf & _
-                U("Evet: band\u0131n b\u00FCt\u00FCn p-y, t-z ve Q-z noktalar\u0131 silinir ve ") & fn & U(" dosyas\u0131ndakiler yaz\u0131l\u0131r (derinlik, \u00FCst / alt, y, z ve Pm h\u00FCcrelerine dokunulmaz).") & vbLf & _
-                U("Hay\u0131r: hi\u00E7bir \u015Fey yaz\u0131lmaz.")) <> vbYes Then Err.Raise vbObjectError + 80, , U("Hi\u00E7bir \u015Fey yaz\u0131lmad\u0131 (bantta noktalar var).")
+            If Ask(U("Grup ") & k & U(" band\u0131nda (") & ws.Name & U(", s\u00FCtun ") & PyColTx(ws, c) & ") " & nOld & U(" nokta / derinlik / \u00FCst / alt h\u00FCcresi dolu.") & vbLf & vbLf & _
+                U("Evet: band\u0131n b\u00FCt\u00FCn p-y, t-z ve Q-z noktalar\u0131, e\u011Fri derinlikleri ve tabaka \u00FCst / alt\u0131 silinir ve ") & fn & U(" dosyas\u0131ndakiler yaz\u0131l\u0131r (y, z ve Pm h\u00FCcrelerine dokunulmaz).") & vbLf & _
+                U("Hay\u0131r: hi\u00E7bir \u015Fey yaz\u0131lmaz.")) <> vbYes Then Err.Raise vbObjectError + 80, , U("Hi\u00E7bir \u015Fey yaz\u0131lmad\u0131 (bantta noktalar / derinlikler var).")
             Application.ScreenUpdating = False
         End If
         PyClearPoints ws, c
+        PyClearDepths ws, c
     End If
     ' points as values, one block at a time
     For i = 1 To nC
@@ -2912,24 +2919,48 @@ Private Function PyImportTop(ByVal groupNo As Long, ByVal srcPath As String, ByV
         np = UBound(cPts(i), 1)
         ws.Cells(r0 + 3, c + 1).Resize(np, 2).Value = cPts(i)
         ptC = ptC + np
-        labs = labs & ", " & i & "=" & IIf(Len(cLab(i)) > 0, cLab(i), "?")
+        If IsEmpty(cDep(i)) Then
+            labs = labs & ", " & i & "=?"
+            warn = warn & U("  p-y e\u011Fri ") & i & U(": kaynakta derinlik say\u0131 de\u011Fil (") & IIf(Len(cLab(i)) > 0, "'" & cLab(i) & "'", U("bo\u015F")) & U("); h\u00FCcre bo\u015F b\u0131rak\u0131ld\u0131.") & vbLf
+        Else
+            ws.Cells(r0 + 1, c + 1).Value = cDep(i)
+            labs = labs & ", " & i & "=" & PyLabel(cDep(i))
+            If i > 1 Then
+                If Not IsEmpty(cDep(i - 1)) Then
+                    If cDep(i) <= cDep(i - 1) Then warn = warn & U("  p-y e\u011Fri ") & i & U(": derinlik bir \u00F6ncekinden b\u00FCy\u00FCk de\u011Fil (model durur).") & vbLf
+                End If
+            End If
+            If cDep(i) <= 0 Then warn = warn & U("  p-y e\u011Fri ") & i & U(": derinlik 0'dan b\u00FCy\u00FCk de\u011Fil (model durur).") & vbLf
+        End If
     Next i
     For i = 1 To nL
         r0 = PY_C0 + 1 + (i - 1) * PY_LR
         np = UBound(lPts(i), 1)
         ws.Cells(r0 + 3, c + 1).Resize(np, 2).Value = lPts(i)
         ptL = ptL + np
+        If IsEmpty(lTop(i)) Then
+            warn = warn & "  t-z tabaka " & i & U(": '") & lLab(i) & U("' yaz\u0131s\u0131ndan \u00FCst / alt okunamad\u0131; h\u00FCcreler bo\u015F b\u0131rak\u0131ld\u0131.") & vbLf
+        Else
+            ws.Cells(r0 + 1, c + 1).Value = lTop(i)
+            ws.Cells(r0 + 1, c + 2).Value = lBot(i)
+            If i > 1 Then
+                If Not IsEmpty(lBot(i - 1)) Then
+                    If lTop(i) <> lBot(i - 1) Then warn = warn & "  t-z tabaka " & i & U(": \u00FCst ") & PyLabel(lTop(i)) & U(" m, bir \u00F6nceki tabakan\u0131n alt\u0131 ") & PyLabel(lBot(i - 1)) & U(" m (model durur).") & vbLf
+                End If
+            End If
+        End If
     Next i
     ws.Cells(PY_D0 + 4, c + 1).Resize(nQ, 2).Value = qPts
     ws.Calculate
     s = U("Grup ") & k & U(" band\u0131na yaz\u0131ld\u0131 (") & ws.Name & U(", s\u00FCtun ") & PyColTx(ws, c) & U("), dosya ") & fn & vbLf
-    If nOld > 0 Then s = s & U("Bantta olan ") & nOld & U(" nokta h\u00FCcresi \u00F6nce silindi.") & vbLf
-    s = s & "p-y: " & nC & U(" e\u011Fri, ") & ptC & U(" nokta (statik y m / p kN/m). Kaynak blok numaralar\u0131 (P-Y, 2. sat\u0131r): ") & Mid$(labs, 3) & vbLf
-    s = s & "t-z: " & nL & U(" tabaka, ") & ptL & U(" nokta (z m / t kN/m):") & vbLf
+    If nOld > 0 Then s = s & U("Bantta olan ") & nOld & U(" nokta / derinlik / \u00FCst / alt h\u00FCcresi \u00F6nce silindi.") & vbLf
+    s = s & "p-y: " & nC & U(" e\u011Fri, ") & ptC & U(" nokta (statik y m / p kN/m). Derinlikler (m, P-Y 2. sat\u0131r): ") & Mid$(labs, 3) & vbLf
+    s = s & "t-z: " & nL & U(" tabaka, ") & ptL & U(" nokta (z m / t kN/m), \u00FCst - alt (m):") & vbLf
     For i = 1 To nL
-        s = s & "  " & i & ": " & IIf(Len(lLab(i)) > 0, lLab(i), "?") & vbLf
+        s = s & "  " & i & ": " & IIf(IsEmpty(lTop(i)), "? - ?", PyLabel(lTop(i)) & " - " & PyLabel(lBot(i))) & "  (" & IIf(Len(lLab(i)) > 0, lLab(i), "?") & ")" & vbLf
     Next i
     s = s & "Q-z: " & nQ & U(" nokta (z mm -> m / Q kN).") & vbLf
+    If Len(warn) > 0 Then s = s & U("Kaynak uyar\u0131lar\u0131:") & vbLf & warn
     s = s & PyMissing(ws, c, nC, nL)
     Application.ScreenUpdating = True
     PyImportTop = "OK: " & s
@@ -2945,8 +2976,9 @@ End Function
 
 ' the three sheets of the source (names holding P-Y, T-Z, Q-Z) read into point arrays (1..n, 1..2) as m / kN; raises with
 ' the reason when a count is above what a band holds, a point is not a number or y / z does not increase
-Private Sub PyReadSource(ob As Workbook, ByRef nC As Long, cPts() As Variant, cLab() As String, ByRef nL As Long, lPts() As Variant, lLab() As String, ByRef qPts As Variant)
+Private Sub PyReadSource(ob As Workbook, ByRef nC As Long, cPts() As Variant, cLab() As String, cDep() As Variant, ByRef nL As Long, lPts() As Variant, lLab() As String, lTop() As Variant, lBot() As Variant, ByRef qPts As Variant)
     Dim sh As Worksheet, sP As Worksheet, sT As Worksheet, sQ As Worksheet, t As String, v As Variant, sc As Long, sr As Long, lst As String, i As Long
+    Dim x As Variant, a As Double, b As Double
     For Each sh In ob.Worksheets
         t = UCase$(sh.Name)
         lst = lst & ", '" & sh.Name & "'"
@@ -2955,7 +2987,7 @@ Private Sub PyReadSource(ob As Workbook, ByRef nC As Long, cPts() As Variant, cL
         If InStr(t, "Q-Z") > 0 And sQ Is Nothing Then Set sQ = sh
     Next sh
     If sP Is Nothing Or sT Is Nothing Or sQ Is Nothing Then Err.Raise vbObjectError + 81, , ob.Name & U(": adlar\u0131nda P-Y, T-Z ve Q-Z ge\u00E7en \u00FC\u00E7 sayfa olmal\u0131 (A1_Py-Tz-Qz.xlsx d\u00FCzeni). Sayfalar: ") & Mid$(lst, 3)
-    ' p-y: block k from column 2 + 13 (k - 1) while its number (row 2) or its static y heading (row 3) is filled
+    ' p-y: block k from column 2 + 13 (k - 1) while its depth (row 2) or its static y heading (row 3) is filled
     v = PySrcArr(sP)
     nC = 0
     Do
@@ -2965,10 +2997,14 @@ Private Sub PyReadSource(ob As Workbook, ByRef nC As Long, cPts() As Variant, cL
     Loop
     If nC = 0 Then Err.Raise vbObjectError + 81, , sP.Name & U(": p-y blo\u011Fu yok (") & PY_SRC_HDR & U(". sat\u0131rda blok numaras\u0131 yok).")
     If nC > PY_NC Then Err.Raise vbObjectError + 81, , sP.Name & ": " & nC & U(" p-y e\u011Frisi var; bant en \u00E7ok ") & PY_NC & U(" e\u011Fri al\u0131r. Hi\u00E7bir \u015Fey yaz\u0131lmad\u0131.")
-    ReDim cPts(1 To nC): ReDim cLab(1 To nC)
+    ReDim cPts(1 To nC): ReDim cLab(1 To nC): ReDim cDep(1 To nC)
     For i = 1 To nC
         sc = PY_SRC_C1 + PY_SRC_BW * (i - 1)
-        cLab(i) = PyLabel(PySV(v, PY_SRC_HDR, sc))
+        x = PySV(v, PY_SRC_HDR, sc)
+        cLab(i) = PyLabel(x)
+        If Not IsError(x) Then
+            If VarType(x) = vbDouble Then cDep(i) = CDbl(x)
+        End If
         cPts(i) = PySrcPoints(v, sP, PY_SRC_R1, sc + PY_SRC_Y, sc + PY_SRC_Y + 1, 1#, PY_NPT, U("p-y e\u011Fri ") & i)
     Next i
     ' t-z: layer L from row 8 + 15 (L - 1) while its first z cell is filled; title and depth text 6 / 5 rows above
@@ -2981,10 +3017,11 @@ Private Sub PyReadSource(ob As Workbook, ByRef nC As Long, cPts() As Variant, cL
     Loop
     If nL = 0 Then Err.Raise vbObjectError + 81, , sT.Name & U(": t-z tabakas\u0131 yok (") & TZ_SRC_R1 & U(". sat\u0131rda z yok).")
     If nL > PY_NL Then Err.Raise vbObjectError + 81, , sT.Name & ": " & nL & U(" t-z tabakas\u0131 var; bant en \u00E7ok ") & PY_NL & U(" tabaka al\u0131r. Hi\u00E7bir \u015Fey yaz\u0131lmad\u0131.")
-    ReDim lPts(1 To nL): ReDim lLab(1 To nL)
+    ReDim lPts(1 To nL): ReDim lLab(1 To nL): ReDim lTop(1 To nL): ReDim lBot(1 To nL)
     For i = 1 To nL
         sr = TZ_SRC_R1 + TZ_SRC_LR * (i - 1)
-        lLab(i) = Trim$(PyLabel(PySV(v, sr - 6, TZ_SRC_CZ)) & " " & PyLabel(PySV(v, sr - 5, TZ_SRC_CZ)))
+        lLab(i) = Trim$(PyLabel(PySV(v, sr - 6, TZ_SRC_CZ)) & " " & PyLabel(PySV(v, sr - TZ_SRC_RNG, TZ_SRC_CZ)))
+        If PyRangeTx(PyLabel(PySV(v, sr - TZ_SRC_RNG, TZ_SRC_CZ)), a, b) Then lTop(i) = a: lBot(i) = b
         lPts(i) = PySrcPoints(v, sT, sr, TZ_SRC_CZ, TZ_SRC_CZ + 1, 1#, PY_NTZ, U("t-z tabaka ") & i)
     Next i
     ' Q-z: z in mm (to m) and Q in kN from row 7
@@ -3049,6 +3086,45 @@ Private Function PyLabel(ByVal x As Variant) As String
     If IsError(x) Or IsEmpty(x) Then Exit Function
     If VarType(x) = vbDouble Then PyLabel = Trim$(Str$(x)) Else PyLabel = Trim$(CStr(x))
 End Function
+
+' 'a - b m arasi' (a, b with a decimal point or comma) -> a, b; False unless two numbers with a < b
+Private Function PyRangeTx(ByVal t As String, ByRef a As Double, ByRef b As Double) As Boolean
+    Dim re As Object, m As Object
+    Set re = CreateObject("VBScript.RegExp")
+    re.Pattern = "(\d+(?:[.,]\d+)?)\s*[-" & ChrW(8211) & "]\s*(\d+(?:[.,]\d+)?)"
+    If Not re.Test(t) Then Exit Function
+    Set m = re.Execute(t)(0)
+    a = Val(Replace(m.SubMatches(0), ",", "."))
+    b = Val(Replace(m.SubMatches(1), ",", "."))
+    PyRangeTx = (b > a)
+End Function
+
+' filled depth cells of the band's p-y curves and top / bottom cells of its t-z layers
+Private Function PyDepthCnt(ws As Worksheet, ByVal c As Long) As Long
+    Dim f As Variant, i As Long, r0 As Long
+    f = ws.Range(ws.Cells(1, c), ws.Cells(PY_LAST, c + 9)).Formula
+    For i = 1 To PY_NC
+        r0 = PY_B0 + 1 + (i - 1) * PY_CR
+        PyDepthCnt = PyDepthCnt + PyCnt(f, r0 + 1, r0 + 1, 1, 1)
+    Next i
+    For i = 1 To PY_NL
+        r0 = PY_C0 + 1 + (i - 1) * PY_LR
+        PyDepthCnt = PyDepthCnt + PyCnt(f, r0 + 1, r0 + 1, 1, 2)
+    Next i
+End Function
+
+' depth cells of every p-y curve and top / bottom cells of every t-z layer of the band emptied (formats stay)
+Private Sub PyClearDepths(ws As Worksheet, ByVal c As Long)
+    Dim i As Long, r0 As Long
+    For i = 1 To PY_NC
+        r0 = PY_B0 + 1 + (i - 1) * PY_CR
+        ws.Cells(r0 + 1, c + 1).ClearContents
+    Next i
+    For i = 1 To PY_NL
+        r0 = PY_C0 + 1 + (i - 1) * PY_LR
+        ws.Range(ws.Cells(r0 + 1, c + 1), ws.Cells(r0 + 1, c + 2)).ClearContents
+    Next i
+End Sub
 
 ' typed cells of the band that are still empty after an import, and typed curves / layers left without points
 Private Function PyMissing(ws As Worksheet, ByVal c As Long, ByVal nC As Long, ByVal nL As Long) As String
