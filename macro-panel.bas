@@ -28,6 +28,11 @@ Private Declare PtrSafe Function ApiSetFocus Lib "user32" Alias "SetFocus" (ByVa
 '     Order: sorts the list (10 DXF ... 140 updater; the group headings follow the order)
 '     Sheet: empty, or the sheet the macro runs on; ? = span letter (4?_KILIF)
 '     type: n number, c list (default = a/b/c, first entry is the default), s filled spans
+'     optional 5th part of a field, key~label~type~default~ctl=1,2 (2026-12-03a): the field shows only
+'     while the list field ctl is shown and has its entry 1 or 2 picked (1 = first entry); & joins parts
+'     that must all hold, / separates alternatives (yay=3/yay=2&model=1,3); the window
+'     re-lays the fields when such a list changes. A hidden field still hands its value to the macro
+'     (a hidden number that is not a valid number is left out). Older PANEL versions ignore the part.
 '     Module2..: more modules the macro runs; their versions are shown next to its own
 '  Fields are drawn when the tool is picked, the last values are remembered in the workbook.
 '  The window opens at a share of the monitor Excel is on and can be resized: Layout scales fonts and
@@ -41,9 +46,9 @@ Private Declare PtrSafe Function ApiSetFocus Lib "user32" Alias "SetFocus" (ByVa
 ' ============================================================================
 
 Private Const SCRIPT_ID As String = "macro-panel"
-Private Const SCRIPT_VERSION As String = "2026-11-30b"
-Private Const SCRIPT_CHANGELOG As String = "Window laid out like the Theme A picture: white header with a version pill, compact tool list that scrolls, labels above the fields in a PARAMETRELER box, step text and percent under the bar, SONUCLAR box; the first window after an UPDATE builds (the form is cleared and reused, not removed and added again); New question box with tick boxes (UiTicks), first used by GSD_OKU; Its macro-window row is declared in this module ('@TOOL line), so a changed or new tool needs no PANEL release; New tool Kenar ayak modeli (MIDAS_KENARAYAK); New tool Temel tipine gore sayfalar (abutment workbooks, module KENAR_AYAK); Tools also start in workbooks whose file name has an apostrophe (8'6_...); Modal analiz sonuclari: one module (MIDAS_SEKIL merged into MIDAS_MOD); Versions: the picked tool shows its macro module and version (as installed in this workbook) beside its name, and the start line of a run in the log names them"
-Private Const FORM_VERSION As String = "2026-11-30b"
+Private Const SCRIPT_VERSION As String = "2026-12-03a"
+Private Const SCRIPT_CHANGELOG As String = "A field can show only for some choices of a list field of its tool (5th part of its @TOOL field: ctl=1,2, & for and, / for or); the fields are laid out again when that list changes. 2026-11-30b: window laid out like the Theme A picture (version pill, scrolling tool list, PARAMETRELER and SONUCLAR boxes); the first window after an UPDATE builds; question box with tick boxes (UiTicks); tool rows come from the @TOOL lines of the modules; tools start in workbooks whose file name has an apostrophe; the picked tool shows its modules and versions"
+Private Const FORM_VERSION As String = "2026-12-03a"
 Private Const ASK_VERSION As String = "2026-11-06d"
 Private Const F_PANEL As String = "frmPanel"
 Private Const F_ASK As String = "frmAsk"
@@ -90,12 +95,14 @@ Private Const L_BAD As Long = 3
 Private Const L_HEAD As Long = 4
 Private Const L_PICK As Long = 5
 Private Const FIELD_ROW As Double = 44
+Private Const FIELD_SLOTS As Long = 16   ' list fields whose Change the form passes on (fc0 .. fc15)
 
 Private pForm As Object
 Private listW As Double, rxNow As Double
 Private toolList As Variant, rowTool() As Long, curTool As Long, curRow As Long, hovRow As Long
 Private inLayout As Boolean, closed As Boolean, barPct As Double, zoomNow As Double, logW As Double
 Private fKey() As String, fTyp() As String, fCnt As Long
+Private fCond() As String, fSlots As Long, drawing As Boolean   ' field conditions (ctl=1,2), list fields hooked, DrawFields busy
 Private vals As Object
 Private uiBtn As Long, uiText As String, uiPick As Long, pickDef As Long, running As Boolean
 Private tickItems As Variant, tickDef As String, tickRes As String   ' UiTicks: captions, 1/0 defaults, 1/0 answer
@@ -401,6 +408,32 @@ Public Function PANEL_PROBE(ByVal row As Long, ByVal run As Boolean) As String
     PANEL_PROBE = s
 End Function
 
+' test: picks the row of a macro, sets list fields (key=entry,key=entry or ; between, 1 = first entry) one by one as a user would, and
+' returns the shown fields in their order with their place (key@left,top) and the hidden ones
+Public Function PANEL_FIELDTEST(ByVal macro As String, ByVal picks As String) As String
+    Dim i As Long, s As String, h As String, x As Variant, kv As Variant, k As Long
+    PANEL_AC
+    For k = 0 To ROWS_MAX - 1
+        If rowTool(k) >= 0 Then
+            If StrComp(CStr(Split(toolList(rowTool(k)), "|")(2)), macro, vbTextCompare) = 0 Then Exit For
+        End If
+    Next k
+    If k >= ROWS_MAX Then PANEL_FIELDTEST = "no row for " & macro: Exit Function
+    EvRow k
+    If Len(picks) > 0 Then
+        For Each x In Split(Replace(picks, ",", ";"), ";")
+            kv = Split(x, "=")
+            pForm.Controls("p_" & kv(0)).ListIndex = Val(kv(1)) - 1
+        Next x
+    End If
+    For i = 0 To fCnt - 1
+        With pForm.Controls("p_" & fKey(i))
+            If .Visible Then s = s & fKey(i) & "@" & Format(.Left, "0") & "," & Format(.top, "0") & " " Else h = h & fKey(i) & " "
+        End With
+    Next i
+    PANEL_FIELDTEST = "shown: " & Trim$(s) & " | hidden: " & Trim$(h) & " | slots " & fSlots
+End Function
+
 ' test: every tool row this workbook shows, decoded, one per line (A/B check of the '@TOOL rows)
 Public Function PANEL_TOOLROWS() As String
     Dim v As Variant, i As Long, s As String
@@ -583,26 +616,35 @@ End Sub
 ' returns the height of the box (0 = no fields, box hidden)
 Private Function PlaceFields(ByVal topY As Double, ByVal rw As Double) As Double
     Dim i As Long, cols As Long, pad As Double, gap As Double, colW As Double
-    Dim l As Double, t As Double, rows As Long, boxH As Double
-    pForm.Controls("lblParamBox").Visible = (fCnt > 0)
-    pForm.Controls("lblParamCap").Visible = (fCnt > 0)
-    If fCnt = 0 Then Exit Function
+    Dim l As Double, t As Double, rows As Long, boxH As Double, nv As Long, v As Long, shown As Boolean
+    For i = 0 To fCnt - 1
+        shown = FieldShown(i, 0)
+        pForm.Controls("q_" & fKey(i)).Visible = shown
+        pForm.Controls("p_" & fKey(i)).Visible = shown
+        If shown Then nv = nv + 1
+    Next i
+    pForm.Controls("lblParamBox").Visible = (nv > 0)
+    pForm.Controls("lblParamCap").Visible = (nv > 0)
+    If nv = 0 Then Exit Function
     pad = 12: gap = 18
     cols = IIf(rw - 2 * pad >= 400, 2, 1)
     colW = (rw - 2 * pad - gap * (cols - 1)) / cols
-    rows = (fCnt + cols - 1) \ cols
+    rows = (nv + cols - 1) \ cols
     boxH = 16 + rows * FIELD_ROW + 4
     With pForm.Controls("lblParamBox"): .top = topY + 6: .Width = rw: .Height = boxH - 6: End With
     pForm.Controls("lblParamCap").top = topY
     For i = 0 To fCnt - 1
-        l = rxNow + pad + (i Mod cols) * (colW + gap)
-        t = topY + 18 + (i \ cols) * FIELD_ROW
-        With pForm.Controls("q_" & fKey(i))
-            .Left = l: .top = t: .Width = colW: .Height = 15
-        End With
-        With pForm.Controls("p_" & fKey(i))
-            .Left = l: .top = t + 16: .Width = colW: .Height = 22
-        End With
+        If pForm.Controls("p_" & fKey(i)).Visible Then
+            l = rxNow + pad + (v Mod cols) * (colW + gap)
+            t = topY + 18 + (v \ cols) * FIELD_ROW
+            With pForm.Controls("q_" & fKey(i))
+                .Left = l: .top = t: .Width = colW: .Height = 15
+            End With
+            With pForm.Controls("p_" & fKey(i))
+                .Left = l: .top = t + 16: .Width = colW: .Height = 22
+            End With
+            v = v + 1
+        End If
     Next i
     PlaceFields = boxH
 End Function
@@ -743,16 +785,19 @@ End Sub
 ' input fields of the tool, in the PARAMETRELER box
 Private Sub DrawFields(ByVal spec As String)
     Dim i As Long, a As Variant, q As Variant, c As Object, o As Variant, keep As String
+    drawing = True
+    UnhookFields
     For i = pForm.Controls.Count - 1 To 0 Step -1
         If Left$(pForm.Controls(i).Name, 2) = "p_" Or Left$(pForm.Controls(i).Name, 2) = "q_" Then pForm.Controls.Remove pForm.Controls(i).Name
     Next i
     fCnt = 0
     If spec <> "" Then
         a = Split(spec, ";")
-        ReDim fKey(0 To UBound(a)): ReDim fTyp(0 To UBound(a))
+        ReDim fKey(0 To UBound(a)): ReDim fTyp(0 To UBound(a)): ReDim fCond(0 To UBound(a))
         For i = 0 To UBound(a)
             q = Split(a(i), "~")
             fKey(i) = q(0): fTyp(i) = q(2): fCnt = fCnt + 1
+            If UBound(q) >= 4 Then fCond(i) = Trim$(CStr(q(4)))
             Set c = pForm.Controls.Add("Forms.Label.1", "q_" & q(0), True)
             c.BackStyle = 0: c.ForeColor = C_TEXT: c.WordWrap = False
             c.Font.Name = "Segoe UI": c.Font.Size = 9.5: c.Caption = U(CStr(q(1)))
@@ -770,13 +815,77 @@ Private Sub DrawFields(ByVal spec As String)
                 End If
                 keep = Remembered(CStr(q(0)), "0")
                 If c.ListCount > 0 Then c.ListIndex = IIf(Val(keep) < c.ListCount, Val(keep), 0)
+                HookField c
             End If
             c.Font.Name = "Segoe UI": c.Font.Size = FONT_BASE: c.ForeColor = C_TEXT: c.BackColor = C_WHITE
             c.SpecialEffect = 0: c.BorderStyle = 1: c.BorderColor = C_LINE
         Next i
     End If
+    drawing = False
     If zoomNow > 0 Then Layout
 End Sub
+
+' a list field of the tool: its Change goes through the form's next free fc slot to EvField (a field added at
+' run time has no event procedure of its own); without the slot (more than FIELD_SLOTS lists, or a form older
+' than FORM_VERSION 2026-12-03a) the fields are laid out only when the tool is picked
+Private Sub HookField(c As Object)
+    If fSlots >= FIELD_SLOTS Then Exit Sub
+    On Error Resume Next
+    CallByName pForm, "fc" & fSlots, VbSet, c
+    If Err.Number = 0 Then fSlots = fSlots + 1
+End Sub
+
+Private Sub UnhookFields()
+    Dim k As Long
+    On Error Resume Next
+    For k = 0 To fSlots - 1
+        CallByName pForm, "fc" & k, VbSet, Nothing
+    Next k
+    fSlots = 0
+End Sub
+
+' a list field changed: the fields that depend on it show or hide
+Public Sub EvField(ByVal k As Long)
+    If pForm Is Nothing Or drawing Or running Then Exit Sub
+    If zoomNow > 0 Then Layout
+End Sub
+
+' field i is shown: no condition, or one of its alternatives (split by /) holds, an alternative holding when all its
+' parts (split by &) hold, a part ctl=1,2 holding when list field ctl is shown and has entry 1 or 2 picked (1 = first);
+' a part naming an unknown key or a field that is not a list, or that does not parse, counts as holding
+Private Function FieldShown(ByVal i As Long, ByVal depth As Long) As Boolean
+    Dim alt As Variant, part As Variant, ok As Boolean
+    FieldShown = True
+    If depth > fCnt Then Exit Function
+    If Len(fCond(i)) = 0 Then Exit Function
+    For Each alt In Split(fCond(i), "/")
+        ok = True
+        For Each part In Split(alt, "&")
+            If Not CondHolds(Trim$(CStr(part)), i, depth) Then ok = False: Exit For
+        Next part
+        If ok Then Exit Function
+    Next alt
+    FieldShown = False
+End Function
+
+Private Function CondHolds(ByVal c As String, ByVal i As Long, ByVal depth As Long) As Boolean
+    Dim p As Long, ctl As String, j As Long, pick As Long, o As Variant
+    CondHolds = True
+    p = InStr(c, "=")
+    If p < 2 Then Exit Function
+    ctl = Trim$(Left$(c, p - 1))
+    For j = 0 To fCnt - 1
+        If fKey(j) = ctl And j <> i Then Exit For
+    Next j
+    If j >= fCnt Then Exit Function
+    If fTyp(j) <> "c" Then Exit Function
+    CondHolds = False
+    If Not FieldShown(j, depth + 1) Then Exit Function
+    pick = pForm.Controls("p_" & fKey(j)).ListIndex + 1
+    For Each o In Split(mid$(c, p + 1), ",")
+        If Val(o) = pick Then CondHolds = True: Exit Function
+    Next o
+End Function
 
 Private Sub FillSpans(c As Object)
     Dim r As Range, i As Long
@@ -819,6 +928,7 @@ Private Function ReadFields() As Boolean
         If fTyp(i) = "n" Then
             t = Replace(Trim$(c.Text), ",", ".")
             If Len(t) = 0 Or Val(t) <= 0 Or Not IsNumeric(Replace(t, ".", "0")) Then
+                If Not FieldShown(i, 0) Then GoTo NextField
                 UiMsg U("Say\u0131 girin: ") & pForm.Controls("q_" & fKey(i)).Caption, vbExclamation, U("Makrolar")
                 Exit Function
             End If
@@ -829,6 +939,7 @@ Private Function ReadFields() As Boolean
             If fTyp(i) = "s" Then vals(fKey(i)) = SpanNo(CStr(c.Text))
             Remember fKey(i), CStr(c.ListIndex)
         End If
+NextField:
     Next i
     ReadFields = True
 End Function
@@ -1127,7 +1238,7 @@ Private Function FieldText() As String
     Dim i As Long, s As String
     On Error Resume Next
     For i = 0 To fCnt - 1
-        s = s & IIf(s = "", "", ", ") & pForm.Controls("q_" & fKey(i)).Caption & " " & pForm.Controls("p_" & fKey(i)).Text
+        If FieldShown(i, 0) Then s = s & IIf(s = "", "", ", ") & pForm.Controls("q_" & fKey(i)).Caption & " " & pForm.Controls("p_" & fKey(i)).Text
     Next i
     If s <> "" Then FieldText = "  (" & s & ")"
 End Function
@@ -1798,7 +1909,14 @@ Private Sub BuildPanel()
     x.BackColor = C_BACK: x.ForeColor = C_TEXT: x.Font.Size = 9.5: x.Cancel = True
     d.Controls("cmdRun").TabIndex = 0
 
-    s = "' " & FORM_VERSION & vbCrLf & _
+    s = "' " & FORM_VERSION & vbCrLf
+    For i = 0 To FIELD_SLOTS - 1
+        s = s & "Public WithEvents fc" & i & " As MSForms.ComboBox" & vbCrLf
+    Next i
+    For i = 0 To FIELD_SLOTS - 1
+        s = s & "Private Sub fc" & i & "_Change(): PANEL.EvField " & i & ": End Sub" & vbCrLf
+    Next i
+    s = s & _
         "Private Sub cmdRun_Click(): PANEL.EvRun: End Sub" & vbCrLf & _
         "Private Sub cmdCopy_Click(): PANEL.EvCopy: End Sub" & vbCrLf & _
         "Private Sub cmdSave_Click(): PANEL.EvSave: End Sub" & vbCrLf & _
