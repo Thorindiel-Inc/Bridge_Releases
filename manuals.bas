@@ -8,8 +8,8 @@ Option Explicit
 ' ============================================================================
 
 Private Const SCRIPT_ID As String = "manuals"
-Private Const SCRIPT_VERSION As String = "2026-12-03b"
-Private Const SCRIPT_CHANGELOG As String = "New pages: MAKROLAR window (fields by choice), MIDAS_TEMEL, MIDAS_KAZIK, TEMEL_GRUP and the PY import, TDTH; MIDAS_KOPRU and MIDAS_USTYAPI run from the window; MIDAS_KOPRU: pile foundation gate (Temel, Yay tipi, Temel ag boyu, Pm) and the pull tool TEMEL_YAY_CEK; Builders: the confirm box is Yes = build, No = stop (no payload-only choice); MIDAS_KOPRU: LL_KUTLE on one track at most, earthquake level DD1 / DD2 / DD2a / DD3 in the window, P-Delta in the seismic model, piers with several columns; Skew per span in MIDAS_KOPRU, TKDY seismic warnings; Macros read the span sheets, no 4-7 file; manuals inside the workbook: MIDAS_KOPRU and MIDAS_USTYAPI, button opens them in the browser"
+Private Const SCRIPT_VERSION As String = "2026-12-04a"
+Private Const SCRIPT_CHANGELOG As String = "MIDAS_TEMEL: Zemin yaylari 4 = p-y initial (one set for every model). 2026-12-03b: New pages: MAKROLAR window (fields by choice), MIDAS_TEMEL, MIDAS_KAZIK, TEMEL_GRUP and the PY import, TDTH; MIDAS_KOPRU and MIDAS_USTYAPI run from the window; MIDAS_KOPRU: pile foundation gate (Temel, Yay tipi, Temel ag boyu, Pm) and the pull tool TEMEL_YAY_CEK; Builders: the confirm box is Yes = build, No = stop (no payload-only choice); MIDAS_KOPRU: LL_KUTLE on one track at most, earthquake level DD1 / DD2 / DD2a / DD3 in the window, P-Delta in the seismic model, piers with several columns; Skew per span in MIDAS_KOPRU, TKDY seismic warnings; Macros read the span sheets, no 4-7 file; manuals inside the workbook: MIDAS_KOPRU and MIDAS_USTYAPI, button opens them in the browser"
 
 Public Sub KILAVUZ_AC()
     Dim d As String
@@ -1911,7 +1911,7 @@ Private Function P4_1() As String
     s = s & "</tr>" & vbLf
     s = s & "<tr>" & vbLf
     s = s & "<td><strong>Zemin yaylar&#305;</strong></td>" & vbLf
-    s = s & "<td><code>Do&#287;rusal (kh tablosu)</code> / <code>p-y: statik do&#287;rusal, deprem sekant</code> / <code>p-y: statik ve deprem sekant</code></td>" & vbLf
+    s = s & "<td><code>Do&#287;rusal (kh tablosu)</code> / <code>p-y: statik do&#287;rusal, deprem sekant</code> / <code>p-y: statik ve deprem sekant</code> / <code>p-y: ba&#351;lang&#305;&#231; (statik ve deprem)</code></td>" & vbLf
     s = s & "<td>Pile spring gate, below</td>" & vbLf
     s = s & "</tr>" & vbLf
     s = s & "<tr>" & vbLf
@@ -1995,12 +1995,16 @@ Private Function P4_2() As String
     s = s & "<td>3 <code>p-y: statik ve deprem sekant</code></td>" & vbLf
     s = s & "<td>Static model the secant at y_ST (z_ST), seismic model at y_EQ (z_EQ)</td>" & vbLf
     s = s & "</tr>" & vbLf
+    s = s & "<tr>" & vbLf
+    s = s & "<td>4 <code>p-y: ba&#351;lang&#305;&#231; (statik ve deprem)</code></td>" & vbLf
+    s = s & "<td>One set for every model: the first slope p1 / y1 of each p-y, t-z and Q-z curve (the first point with y &gt; 0), as <code>Yay tipi</code> p-y ba&#351;lang&#305;&#231; of MIDAS_KOPRU; needs no y / z</td>" & vbLf
+    s = s & "</tr>" & vbLf
     s = s & "</tbody>" & vbLf
     s = s & "</table></div>" & vbLf
     s = s & "<p>With a p-y gate, a node at depth d takes the nearest curve (halfway = the upper one) x segment length x" & vbLf
     s = s & "Pm of the pile's row. Shaft vertical springs come from the t-z layer, the tip from the Q-z K only. The" & vbLf
     s = s & "macro computes every secant from the curve points and stops when the value shown on the <code>PY</code> sheet" & vbLf
-    s = s & "differs. In a <code>Karma</code> model with gate 2 or 3 every pile node carries two spring items: set 1 in boundary" & vbLf
+    s = s & "differs (gates 2 and 3; gate 4 uses no secant). In a <code>Karma</code> model with gate 2 or 3 every pile node carries two spring items: set 1 in boundary" & vbLf
     s = s & "group <code>YAY_ST</code> and set 2 in <code>YAY_EQ</code>; each load case sees only its own set.</p>" & vbLf
     s = s & "<h3 id=""pm-kazk"">Pm (Kaz&#305;k)</h3>" & vbLf
     s = s & "<ul>" & vbLf
@@ -2008,7 +2012,7 @@ Private Function P4_2() As String
     s = s & "  X or Y), rows 1, 2, 3 and 4 onward.</li>" & vbLf
     s = s & "<li><code>Ortalama</code>: one typed Pm per direction on every pile, from the <code>Ort.</code> cells of block A.</li>" & vbLf
     s = s & "</ul>" & vbLf
-    s = s & "<p>The field shows only when a p-y set is in the model (gate 2 with <code>Karma</code> or <code>Deprem</code>, or gate 3). The kh springs" & vbLf
+    s = s & "<p>The field shows only when a p-y set is in the model (gate 2 with <code>Karma</code> or <code>Deprem</code>, gate 3 or gate 4). The kh springs" & vbLf
     s = s & "never take a Pm. A value above 1 is warned.</p>" & vbLf
     s = s & "<hr />" & vbLf
     s = s & "<h2 id=""4-inputs"">4. Inputs</h2>" & vbLf
@@ -2085,7 +2089,7 @@ Private Function P4_2() As String
     s = s & "<li>t-z layers have a gap, or a top that does not equal the previous bottom (the first starts at 0), or a bottom" & vbLf
     s = s & "  not below the top;</li>" & vbLf
     s = s & "<li>the Q-z tip curve has fewer than 2 points;</li>" & vbLf
-    s = s & "<li>a needed y_ST, y_EQ or Pm value is empty or not above 0.</li>" & vbLf
+    s = s & "<li>a needed y_ST, y_EQ or Pm value is empty or not above 0 (gate 4 needs Pm only).</li>" & vbLf
     s = s & "</ul>" & vbLf
     s = s & "<p>Warnings (the build goes on):</p>" & vbLf
     s = s & "<ul>" & vbLf
@@ -2134,15 +2138,15 @@ Private Function P4_2() As String
     s = s & "</tbody>" & vbLf
     s = s & "</table></div>" & vbLf
     s = s & "<p>Measured with the sign test on an empty model, with the column turned and not turned.</p>" & vbLf
-    s = s & "<hr />" & vbLf
-    s = s & "<h2 id=""8-not-run-yet"">8. Not run yet</h2>" & vbLf
-    s = s & "<p>The window path (button click and question boxes), load setup 3 live, a GSD read in setup 2 (more head" & vbLf
-    s = s & "rows than the GSD load table takes, so elements must be chosen), setup 1 for a group of 7 piers (too slow" & vbLf
     P4_2 = s
 End Function
 
 Private Function P4_3() As String
     Dim s As String
+    s = s & "<hr />" & vbLf
+    s = s & "<h2 id=""8-not-run-yet"">8. Not run yet</h2>" & vbLf
+    s = s & "<p>The window path (button click and question boxes), load setup 3 live, a GSD read in setup 2 (more head" & vbLf
+    s = s & "rows than the GSD load table takes, so elements must be chosen), setup 1 for a group of 7 piers (too slow" & vbLf
     s = s & "live, retest pending), p-y springs live with real curves, and the shapes OVAL and round with a wall (the" & vbLf
     s = s & "build stops with ""not built yet"").</p>" & vbLf
     s = s & "</main>" & vbLf
