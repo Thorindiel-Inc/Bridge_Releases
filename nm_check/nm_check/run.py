@@ -16,7 +16,7 @@ from .calc import (compare_pm, gsd_point_ratios, key_points, load_strength_cache
                    section_key)
 from .reader import ExportData, GroupData, find_export, read_export, read_workbook
 from .section import SectionError, build
-from . import report_table, stale
+from . import report_table, service, stale
 
 AXIAL_LIMIT = 0.2      # Pu / (Ag fck) limit shown in the window (owner 2026-12-01)
 
@@ -128,6 +128,13 @@ def analyse(g: GroupData, exp: ExportData | None = None, do_ratios: bool = True,
         top_n = max(res["loads"], key=lambda r: r["n_ratio"])
         sm.update({"n_ratio_max": top_n["n_ratio"], "n_ratio_max_name": top_n["name"], "n_limit": AXIAL_LIMIT,
                    "n_over": sum(1 for r in res["loads"] if r["n_ratio"] > AXIAL_LIMIT)})
+    # service stresses, Servis 1 (owner D10-D14): a separate elastic section; the strength results above stay as they are
+    if g.loads:
+        try:
+            res["service"] = service.check(bs, prop, g.loads)
+            sm.update(service.summary(res["service"]))
+        except Exception as e:      # shown as a note, the strength check stands
+            res["service"] = {"rows": [], "notes": [f"servis gerilmeleri hesaplanamadı: {type(e).__name__}: {e}"]}
     res["summary"] = sm
     save_strength_cache(bs)
     res["seconds"] = round(time.perf_counter() - t0, 1)

@@ -20,7 +20,7 @@ import traceback
 from concurrent.futures import ProcessPoolExecutor, ThreadPoolExecutor
 from concurrent.futures.process import BrokenProcessPool
 
-from . import __version__
+from . import __version__, service
 from .calc import (Surface, design_domain, domain_points, gsd_load_curve, gsd_points_surface,
                    gsd_points_surface_nominal, nominal_domain)
 from .reader import find_export, read_export, read_workbook
@@ -64,7 +64,7 @@ def _job(g, ep):
 
 class Api:
     def __init__(self, books=None, gsd_dirs=None):
-        self._settings = {"gsd_dirs": [], "books": []}
+        self._settings = {"gsd_dirs": [], "books": [], "gamma_e": 1.0}     # γe: AASHTO 5.6.7, typed in the window (D11)
         try:
             with open(SETTINGS, encoding="utf-8") as fh:
                 self._settings.update(json.load(fh))
@@ -139,7 +139,26 @@ class Api:
                            "stamp": g.stamp, "has_gsd": g.has_gsd, "loads": len(g.loads), "piers": piers,
                            "done": (b, g.sheet) in self._results})
             books.append({"path": b, "name": os.path.basename(b), "groups": gs, "error": self._errors.get(b)})
-        return _clean({"version": __version__, "books": books, "gsd_dirs": self._settings["gsd_dirs"]})
+        return _clean({"version": __version__, "books": books, "gsd_dirs": self._settings["gsd_dirs"],
+                       "gamma_e": self._gamma()})
+
+    def _gamma(self) -> float:
+        try:
+            v = float(self._settings.get("gamma_e", 1.0))
+            return v if 0 < v <= 2 else 1.0
+        except (TypeError, ValueError):
+            return 1.0
+
+    def set_gamma_e(self, value):
+        """γe typed in the window ('0,75' or '0.75'); kept in the window settings, never in a workbook (D11)."""
+        try:
+            v = float(str(value).replace(",", "."))
+        except ValueError:
+            return self.state()
+        if 0 < v <= 2:
+            self._settings["gamma_e"] = v
+            self._save()
+        return self.state()
 
     # ------------------------------------------------------------ actions (called from the page)
     def add_workbook(self):
@@ -224,7 +243,7 @@ class Api:
                 keep = fut is None or self._jobs.get(k) is fut     # False: the workbook was reloaded meanwhile
                 self._jobs.pop(k, None) if keep else None
                 ctx = {"bs": build(prop, g.emf, g.pm), "prop": prop, "key": key, "exp": exp} if prop is not None else {}
-                for r in res.get("loads") or []:
+                for r in (res.get("loads") or []) + ((res.get("service") or {}).get("rows") or []):
                     r["pier"] = pier_of(r["name"])
                 if ctx:
                     ctx["lib"] = Surface(design_domain(ctx["bs"], ctx["key"]))
@@ -293,11 +312,14 @@ class Api:
         if not r:
             return ""
         path = r[0] if isinstance(r, (list, tuple)) else r
-        write_csv(res, path)
+        write_csv(res, path, self._gamma())
         return path
 
 
-def write_csv(res: dict, path: str):
+SVC_TXT = {"hata": "çözülemedi", "gerekmez": "gerekmez", "saglar": "sağlıyor", "fss": "fss > 0,6 fy", "s": "s > s sınırı"}
+
+
+def write_csv(res: dict, path: str, gamma_e: float = 1.0):
     """Turkish Excel: ';' separator, ',' decimals."""
     f = lambda v: "" if v is None else (f"{v:.6g}".replace(".", ",") if isinstance(v, float) else str(v))
     with open(path, "w", newline="", encoding="utf-8-sig") as fh:
@@ -323,6 +345,18 @@ def write_csv(res: dict, path: str):
             for L in res["loads"]:
                 w.writerow([L["name"], L.get("pier", ""), L["kind"], f(L["Pu"]), f(L["My"]), f(L["Mz"]), f(L["r_gsd"]),
                             f(L["r_lib"]), f(L.get("r_gsd_pts")), f(L["diff"]), f(L.get("n_ratio"))])
+        sv = res.get("service") or {}
+        if sv.get("rows"):
+            w.writerow([]); w.writerow(["Servis gerilmeleri, Servis 1 (AASHTO 2020 5.6.7)", f"γe {f(float(gamma_e))}",
+                                        f"Ec {f(sv.get('Ec'))} MPa", f"Es {f(sv.get('Es'))} MPa",
+                                        f"fr {f(sv.get('fr'))} MPa", f"0,6 fy {f(sv.get('fss_limit'))} MPa"])
+            w.writerow(["Yük", "Ayak/eleman", "Pu", "My", "Mz", "σc en büyük basınç (MPa)", "fss (MPa)", "fss / 0,6 fy",
+                        "Brüt çekme (MPa)", "Çekme / 0,8 fr", "dc (mm)", "h (mm)", "βs", "s (mm)", "s sınırı (mm)", "5.6.7"])
+            for r in sv["rows"]:
+                v, sl = service.verdict(r, gamma_e, sv["fss_limit"])
+                w.writerow([r["name"], r.get("pier", ""), f(r["Pu"]), f(r["My"]), f(r["Mz"]), f(r.get("sc")), f(r.get("fss")),
+                            f(r.get("fss_ratio")), f(r.get("ft_gross")), f(r.get("trig")), f(r.get("dc")), f(r.get("h")),
+                            f(r.get("beta_s")), f(r.get("s")), f(sl), r.get("error") or SVC_TXT[v]])
 
 
 def static_page(api: Api, out: str, views_per_group: int = 3):

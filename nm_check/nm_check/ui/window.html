@@ -20,10 +20,6 @@ label.f{font-size:12px;display:flex;flex-direction:column;gap:3px;color:var(--mu
 .bar{padding:10px 12px;display:flex;gap:10px;align-items:flex-end;flex-wrap:wrap;border-bottom:1px solid var(--line);background:var(--panel)}
 main{flex:1;min-height:0;overflow:auto;padding:12px;display:flex;flex-direction:column;gap:12px}
 .box{border:1px solid var(--line);border-radius:6px;overflow:hidden;background:#fff}
-.tiles{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:8px}
-@media (max-width:1100px){.tiles{grid-template-columns:repeat(2,minmax(0,1fr))}}
-.tile{border:1px solid var(--line);border-radius:6px;padding:8px 10px;display:flex;flex-direction:column;gap:2px}
-.tile .k{font-size:11px;color:var(--muted)}.tile .v{font-size:15px;font-weight:600;font-variant-numeric:tabular-nums}.tile .n{font-size:11px;color:var(--muted)}
 .row{display:flex;gap:12px;align-items:flex-start;flex-wrap:wrap}
 table{border-collapse:collapse;width:100%;font-size:12px}
 th{font-weight:600;color:var(--muted);background:var(--panel);padding:6px 8px;text-align:right;position:sticky;top:0;z-index:1}
@@ -53,8 +49,60 @@ tr.pick td{background:#efe6fa}
 .pill.cg{border-color:#b7dfc2;color:#1a7f37}.pill.ca{border-color:#f2d08a;color:#7a4b00}.pill.cr{border-color:#f5b5ad}.pill.cn{background:var(--panel);color:var(--muted);border-color:var(--line)}
 .checks{display:flex;gap:10px;flex-wrap:wrap;align-items:center;font-size:12px}
 .ov tr[data-s]{cursor:pointer}.ov tr[data-s]:hover td{outline:1px solid #d0d7de}
+:root{--ok:#1a7f37;--amber:#d4a00f}
+/* file menu */
+.menuw{position:relative}
+.menu{display:none;position:absolute;right:0;top:calc(100% + 4px);min-width:210px;flex-direction:column;padding:4px;background:#fff;border:1px solid var(--line);border-radius:6px;box-shadow:0 4px 12px rgba(31,35,40,.15);z-index:10}
+.menu.on{display:flex}
+.menu button{border:0;border-radius:4px;text-align:left;padding:6px 10px}
+.menu button:hover,.menu button:focus-visible{background:var(--panel)}
+.menu hr{border:0;border-top:1px solid var(--soft);margin:4px 2px}
+button:focus-visible,select:focus-visible,input:focus-visible{outline:2px solid var(--blue);outline-offset:1px}
+/* group page head */
+.hd{display:flex;align-items:baseline;gap:14px;flex-wrap:wrap}
+.hd h1{font-size:21px;font-weight:600;margin:0;letter-spacing:-.01em}
+.hd .piers{font-size:15px;color:var(--muted)}
+.meta{display:grid;grid-template-columns:repeat(4,auto);justify-content:start;column-gap:28px;row-gap:2px;font-size:12px;margin:0}
+.meta dt{color:var(--muted)} .meta dd{margin:0;font-variant-numeric:tabular-nums}
+.verdict{display:flex;border:1px solid var(--line);border-radius:6px;overflow:hidden}
+.verdict .c{flex:1;min-width:0;padding:10px 14px;display:flex;gap:10px;align-items:flex-start;border-left:1px solid var(--line)}
+.verdict .c:first-child{border-left:0}
+.verdict .dot{width:10px;height:10px;border-radius:50%;margin-top:4px;flex:none;background:var(--line)}
+.verdict .ok .dot{background:var(--ok)} .verdict .warn .dot{background:var(--amber)} .verdict .bad .dot{background:var(--bad)}
+.verdict b{display:block;font-size:14px;font-weight:600}
+.verdict .c > div > span{font-size:12px;color:var(--muted)}
+.kpis{display:grid;grid-template-columns:1.35fr 1fr 1fr 1.15fr 1.25fr;gap:8px}
+@media (max-width:1150px){.kpis{grid-template-columns:repeat(2,minmax(0,1fr))}.verdict{flex-direction:column}.verdict .c{border-left:0;border-top:1px solid var(--line)}.verdict .c:first-child{border-top:0}}
+.t{border:1px solid var(--line);border-radius:6px;padding:9px 12px;display:flex;flex-direction:column;gap:3px;min-width:0}
+.t .k{font-size:12px;color:var(--muted)} .t .v{font-size:16px;font-weight:600;font-variant-numeric:tabular-nums} .t .n{font-size:11.5px;color:var(--muted);line-height:1.4}
+.t.big .v{font-size:26px;letter-spacing:-.01em}
+.t.big .v small{font-size:15px;color:var(--muted);font-weight:400;margin-left:6px}
+.t .v.ok{color:var(--ok)} .t .v.bad{color:var(--bad)} .t .v.na{color:var(--muted)}
+.t.link{cursor:pointer}.t.link:hover{border-color:#afb8c1}
+/* service stresses (AASHTO 5.6.7) */
+.svh{display:flex;align-items:center;gap:18px;flex-wrap:wrap;padding:8px 12px;border-bottom:1px solid var(--line);background:var(--panel)}
+.svh .mat,.svh .ref{font-size:12px;color:var(--muted)}
+.svh .ge{display:flex;align-items:center;gap:6px;font-size:12px;color:var(--muted)}
+.svh .ge input{width:52px;font:inherit;font-size:12px;padding:3px 6px;border:1px solid var(--line);border-radius:4px;text-align:right;color:var(--ink)}
+.svh .sp{flex:1}
+table.sv th,table.sv td{padding:4px 8px;line-height:16px}
+table.sv th.g{text-align:center;color:var(--ink);background:#fff;border-bottom:1px solid var(--line);position:static}
+table.sv th{position:static}
+table.sv .sep{border-left:1px solid var(--line)}
+table.sv td.res{text-align:left;font-weight:600}
+table.sv td.res.ok{color:var(--ok)} table.sv td.res.bad{color:var(--bad)} table.sv td.res.na{color:var(--muted);font-weight:400}
+table.sv td.skip{text-align:left;color:var(--muted)}
+table.sv td.over{color:var(--bad);font-weight:600}
+table.sv tr.fail td{background:#fdf3f2}
+.gauge{display:flex;align-items:center;gap:8px;justify-content:flex-end;height:16px}
+.gauge .tr{position:relative;width:110px;height:8px;border-radius:4px;background:var(--soft)}
+.gauge .f{position:absolute;left:0;top:0;bottom:0;border-radius:4px;background:var(--blue)}
+.gauge .lim{position:absolute;left:100px;top:-3px;bottom:-3px;width:2px;background:var(--ink)}
+.gauge.bad .f{background:var(--bad)}
+.gauge .x{min-width:38px;text-align:right}
+.foot{font-size:11px;color:var(--muted);padding:7px 12px;border-top:1px solid var(--soft);line-height:1.5}
 @page{size:A4 landscape;margin:10mm}
-@media print{.bar,.status,.dirs,.noprint{display:none!important}main{overflow:visible;padding:0}body{height:auto}th{position:static}
+@media print{.bar,.status,.dirs,.noprint,.menu{display:none!important}main{overflow:visible;padding:0}body{height:auto}th{position:static}
 *{-webkit-print-color-adjust:exact;print-color-adjust:exact}.box{overflow:visible}table{font-size:9.5px}td,th{padding:3px 4px}.pill{padding:1px 5px;font-size:9px}}
 </style>
 </head>
@@ -62,15 +110,19 @@ tr.pick td{background:#efe6fa}
 <!--NM_STATIC-->
 <div class="bar">
 <label class="f">Dosya<select id="selBook"></select></label>
-<button id="bAdd" title="Excel dosyası ekle">+ Excel ekle</button>
-<button id="bReload" title="Dosyayı yeniden oku (Excel'de kaydettikten sonra)">Yeniden oku</button>
-<button id="bRemove">Listeden çıkar</button>
 <label class="f">Grup<select id="selGroup"></select></label>
 <label class="f">Ayak / eleman<select id="selPier"></select></label>
 <div class="seg" id="segAng"><button data-a="0" class="on">0°</button><button data-a="90">90°</button><button data-a="own" title="Seçili yükün moment doğrultusu">yük doğrultusu</button></div>
 <span style="flex:1"></span>
 <button id="bAll" title="Dosyanın bütün grupları tek sayfada">Tüm gruplar</button>
-<button id="bDirs">GSD klasörleri</button>
+<div class="menuw"><button id="bFiles" aria-haspopup="true" aria-expanded="false" aria-controls="mFiles">Dosyalar ▾</button>
+<div class="menu" id="mFiles" role="menu">
+<button id="bAdd" role="menuitem">Excel dosyası ekle</button>
+<button id="bReload" role="menuitem" title="Excel'de kaydettikten sonra">Dosyayı yeniden oku</button>
+<button id="bRemove" role="menuitem">Dosyayı listeden çıkar</button>
+<hr>
+<button id="bDirs" role="menuitem">GSD klasörleri</button>
+</div></div>
 <button id="bCsv">CSV kaydet</button>
 <button id="bRun" class="pri">Hesapla</button>
 </div>
@@ -99,6 +151,7 @@ function staticApi(){
     add_workbook: async () => { alert('Durağan sayfa: dosya eklenemez'); return ST.state; },
     reload: async () => ST.state, remove_workbook: async () => ST.state,
     add_gsd_dir: async () => ST.state, remove_gsd_dir: async () => ST.state,
+    set_gamma_e: async v => { const x = parseFloat(String(v).replace(',', '.')); if (x > 0 && x <= 2) ST.state.gamma_e = x; return ST.state; },
     save_csv: async () => '' };
 }
 
@@ -159,6 +212,9 @@ function legend(F, W, items){
 }
 
 function legendHtml(items){
+  // the layer bar above the chart is the legend of the curves; here only what it does not name (owner 2026-12-04)
+  items = items.filter(([t, , l]) => t === 'sq' || l === 'seçili yük' || l === 'yük');
+  if (!items.length) return '';
   const sw = (t, c) => t === 'sq' ? `<svg width="12" height="12" aria-hidden="true"><rect x="2" y="2" width="8" height="8" fill="${c}" stroke="#1f2328" transform="rotate(45 6 6)"/></svg>`
     : t === 'dot' ? `<svg width="12" height="12" aria-hidden="true"><circle cx="6" cy="6" r="4.5" fill="${c}"/></svg>`
     : t === 'ring' ? `<svg width="12" height="12" aria-hidden="true"><circle cx="6" cy="6" r="4" fill="#fff" stroke="${c}" stroke-width="2"/></svg>`
@@ -251,15 +307,103 @@ function sectionSvg(sec, size){
 // ---------------------------------------------------------------- page
 function visibleLoads(){ const L = (S.res && S.res.loads) || []; return S.pier ? L.filter(x => x.pier === S.pier) : L; }
 
-function tiles(){
+const AXIAL_NOTE = /^yalnız eksenel yüklerde/;
+const trLower = s => String(s || '').toLocaleLowerCase('tr-TR');
+const pcT = (x, d = 1) => '%' + Math.abs(x).toFixed(d).replace('.', ',');
+
+function pageHead(r){
+  const title = r.group_no != null ? `Grup ${esc(r.group_no)}` : esc(r.group_name || r.sheet);
+  const sub = [r.group_no != null ? r.group_name : '', r.section_type ? trLower(r.section_type) + ' kesit' : ''].filter(Boolean).map(esc).join(' · ');
+  return `<div class="hd"><h1>${title}</h1><span class="piers">${sub}</span></div>
+  <dl class="meta"><dt>Dosya</dt><dt>Veri sayfası</dt><dt>GSD okuması</dt><dt>GSD dışa aktarımı</dt>
+  <dd>${esc(r.book)}</dd><dd>${esc(r.sheet)}</dd><dd>${esc(r.stamp || '—')}</dd><dd>${r.export ? esc(r.export) : '<span class="muted">bulunamadı (GSD klasörleri)</span>'}</dd></dl>`;
+}
+
+function verdictStrip(r){
+  const st = r.stale || {}, rp = r.report || {}, sm = r.summary || {};
+  const cell = (cls, head, text, tip) => `<div class="c ${cls}"${tip ? ` title="${esc(tip)}"` : ''}><i class="dot"></i><div><b>${head}</b><span>${text}</span></div></div>`;
+  const stLine = (st.lines || []).filter(x => !/yük adı iki tarafta aynı/.test(x)).slice(0, 2).join(' · ');
+  const stC = {ok: 'ok', stale: 'bad', maybe: 'warn'}[st.state] || '';
+  const rpC = {ok: 'ok', bad: 'bad'}[rp.state] || '';
+  const rpTip = rp.bad && rp.bad.length ? rp.bad.slice(0, 5).map(b => `satır ${b.row}: ${b.name || ''} ${b.value} ≠ ${b.exp_name || ''} ${b.exp_value}`).join('\n') : '';
+  const d = sm.r_diff_max, dC = {cg: 'ok', ca: 'warn', cr: 'bad'}[cDiff(d)] || '';
+  const libHead = d == null ? 'Kütüphane oranı: karşılaştırılacak yük yok'
+    : `Kütüphane oranı GSD'den en çok ${pcT(d)} ${d < 0 ? 'düşük' : 'yüksek'}`;
+  const libText = `oran ≥ 0,3 olan yüklerde · P-M eğrisi farkı ${pc(sm.pm_max_diff)} · karakteristik noktalar ${pc(sm.kp_max_diff)}`;
+  return `<div class="verdict">${cell(stC, esc(STALE_TXT[st.state] || 'GSD güncelliği bilinmiyor'), esc(stLine), (st.lines || []).join('\n'))}
+  ${cell(rpC, esc(REP_TXT[rp.state] || 'Rapor tablosu'), esc([rp.note, rp.state && rp.state !== 'none' ? `eşit ${rp.equal}/${rp.calculated}` : ''].filter(Boolean).join(' · ')), rpTip)}
+  ${cell(dC, esc(libHead), esc(libText), 'renkler (sahip 2026-12-01): ≤ %3 yeşil, %3-7 sarı, > %7 kırmızı')}</div>`;
+}
+
+function kpis(){
   const r = S.res, sm = r.summary || {}, m = r.materials;
-  const t = [
-    ['Kesit alanı (resimden / GSD)', pc(sm.area_diff, 3), `${m.bars} çubuk × Ø${num(m.dbar, 1)} mm · ${esc(r.section_type || '')}`],
-    ['P-M en büyük fark (açı 0°, M ≥ %5 Mmaks)', pc(sm.pm_max_diff), sm.pm_max_at != null ? `P = ${f0(sm.pm_max_at)} kN · tasarım eğrileri` : ''],
-    ['En büyük oran: GSD / kütüphane', sm.r_gsd_max != null ? `${f3(sm.r_gsd_max)} / ${f3(sm.r_lib_max)}` : '—', sm.r_gsd_max_name ? esc(sm.r_gsd_max_name) + (sm.r_diff_max != null ? ` · en büyük fark (≥0,3) ${pc(sm.r_diff_max)}` : '') : ''],
-    ['φ ve malzeme', r.export ? 'AASHTO + GSD φ' : 'AASHTO φ', `fck ${num(m.fck, 1)} · fy ${num(m.fy, 0)} MPa (${esc(m.fy_source)}) · Es ${esc(m.Es_source)}`],
-    [`Eksenel yük oranı Pu / (Ag·fck), sınır ${num(sm.n_limit, 2)}`, sm.n_ratio_max != null ? `<span class="${sm.n_ratio_max > sm.n_limit ? 'flag' : ''}">${f3(sm.n_ratio_max)}</span>` : '—', sm.n_ratio_max_name ? `${esc(sm.n_ratio_max_name)} · sınırı aşan ${sm.n_over} yük` : 'yük yok']];
-  return `<div class="tiles">${t.map(x => `<div class="tile"><span class="k">${x[0]}</span><span class="v">${x[1]}</span><span class="n">${x[2]}</span></div>`).join('')}</div>`;
+  const t = (k, v, n, cls = '', vcls = '', attr = '') => `<div class="t ${cls}" ${attr}><span class="k">${k}</span><span class="v ${vcls}">${v}</span><span class="n">${n}</span></div>`;
+  const out = [
+    t('En büyük oran, GSD', sm.r_gsd_max != null ? `${f3(sm.r_gsd_max)}<small>kütüphane ${f3(sm.r_lib_max)}</small>` : '—', esc(sm.r_gsd_max_name || 'yük yok'), 'big', sm.r_gsd_max > LIM.ratioR ? 'bad' : ''),
+    t('P-M eğrisi farkı (açı 0°)', pc(sm.pm_max_diff), sm.pm_max_at != null ? `P = ${f0(sm.pm_max_at)} kN, tasarım eğrileri, M ≥ %5 Mmaks` : ''),
+    t('Eksenel yük oranı Pu / (Ag fck)', f3(sm.n_ratio_max), sm.n_ratio_max_name ? `Sınır ${num(sm.n_limit, 2)}; ${sm.n_over ? 'aşan yük ' + sm.n_over : 'aşan yük yok'}` : 'yük yok', '', sm.n_ratio_max > sm.n_limit ? 'bad' : '', sm.n_ratio_max_name ? `title="${esc(sm.n_ratio_max_name)}"` : ''),
+    t('Kesit ve malzeme', `${pc(sm.area_diff, 3)} alan`, `${m.bars} çubuk Ø${num(m.dbar, 1)}, fck ${num(m.fck, 1)}, fy ${num(m.fy, 0)} MPa (${esc(m.fy_source)}), Es ${esc(m.Es_source)}; φ ${r.export ? 'AASHTO + GSD' : 'AASHTO'}`),
+    svcTile()];
+  return `<div class="kpis">${out.join('')}</div>`;
+}
+
+// ---------------------------------------------------------------- service stresses, Servis 1 (owner D10-D14, 2026-12-04)
+const gammaE = () => (S.state && S.state.gamma_e) || 1;
+const SVC_TXT = {hata: 'çözülemedi', gerekmez: 'gerekmez', saglar: 'sağlıyor', fss: 'fss > 0,6 fy', s: 's > s sınırı'};
+function svcEval(r, sv, g){        // same rule as service.verdict in Python
+  if (r.error) return {v: 'hata', sl: null};
+  if (!(r.trig > 1)) return {v: 'gerekmez', sl: null};
+  const sl = r.fss && r.beta_s != null ? 123000 * g / (r.beta_s * r.fss) - 2 * r.dc : null;
+  if (r.fss > sv.fss_limit) return {v: 'fss', sl};
+  if (sl == null) return {v: 'saglar', sl};
+  return {v: r.s != null && r.s <= sl ? 'saglar' : 's', sl};
+}
+function svcCount(res){
+  const sv = res && res.service, rows = (sv && sv.rows) || [], g = gammaE();
+  const ev = rows.map(r => [r, svcEval(r, sv, g)]);
+  const needed = ev.filter(([, e]) => e.v !== 'gerekmez' && e.v !== 'hata').length, bad = ev.filter(([, e]) => e.v === 'fss' || e.v === 's');
+  return {rows, ev, needed, bad, err: ev.filter(([, e]) => e.v === 'hata').length};
+}
+function svcWhy(r, e, sv){
+  return e.v === 'fss' ? `${esc(r.name)}: fss ${num(r.fss, 1)} > 0,6 fy = ${num(sv.fss_limit, 0)} MPa`
+    : `${esc(r.name)}: s ${f0(r.s)} > s sınırı ${f0(e.sl)} mm`;
+}
+function svcTile(){
+  const sv = S.res.service, sm = S.res.summary || {}, c = svcCount(S.res);
+  const k = 'Çatlak kontrolü, Servis 1 (AASHTO 5.6.7)';
+  if (!c.rows.length) return `<div class="t"><span class="k">${k}</span><span class="v na">—</span><span class="n">${esc(((sv && sv.notes) || ['Servis 1 yükü yok']).join(' · '))}</span></div>`;
+  const v = c.bad.length ? `${c.bad.length} yük sağlamıyor` : c.err ? `${c.err} yük çözülemedi` : c.needed ? 'sağlıyor' : 'gerekmez';
+  const vc = c.bad.length || c.err ? 'bad' : c.needed ? 'ok' : 'na';
+  const n = c.bad.length ? svcWhy(c.bad[0][0], c.bad[0][1], sv)
+    : `${c.needed} / ${c.rows.length} yükte gerekli · fss en büyük ${num(sm.svc_fss_max, 1)} MPa · σc ${num(sm.svc_sc_min, 2)} MPa`;
+  return `<div class="t link" data-go="svc" title="Servis gerilmeleri kutusuna git"><span class="k">${k}</span><span class="v ${vc}">${v}</span><span class="n">${n}</span></div>`;
+}
+function svcBox(){
+  const sv = S.res.service; if (!sv || !(sv.rows || []).length) return '';
+  const g = gammaE(), rows = sv.rows.filter(r => !S.pier || r.pier === S.pier).slice().sort((a, b) => (b.fss ?? -1) - (a.fss ?? -1));
+  const tr = r => {
+    const e = svcEval(r, sv, g), pick = S.pick && S.pick.name === r.name ? ' pick' : '', bad = e.v === 'fss' || e.v === 's';
+    const head = `<td class="l">${esc(r.name)}</td><td class="l">${esc(r.pier || '')}</td><td>${f0(r.Pu)}</td><td>${f0(r.My)}</td><td>${f0(r.Mz)}</td>`;
+    if (e.v === 'hata') return `<tr data-n="${esc(r.name)}" class="fail${pick}">${head}<td class="sep skip" colspan="10">${esc(r.error)}</td><td class="sep res bad">çözülemedi</td></tr>`;
+    const over = r.fss > sv.fss_limit ? 'over' : '';
+    const stress = `<td class="sep">${num(r.sc, 2)}</td><td class="${over}">${num(r.fss, 1)}</td><td class="${over}">${num(r.fss_ratio, 2)}</td><td class="sep">${num(r.trig, 2)}</td>`;
+    let geo;
+    if (e.v === 'gerekmez') geo = `<td class="sep skip" colspan="6">brüt kesitte çekme 0,8 fr altında: 5.6.7 gerekmez</td>`;
+    else if (e.sl == null) geo = `<td class="sep skip" colspan="6">donatıda çekme yok</td>`;
+    else { const q = r.s != null && e.sl > 0 ? r.s / e.sl : null, w = q == null ? 0 : Math.min(q, 1.1) * 100;
+      geo = `<td class="sep">${f0(r.dc)}</td><td>${f0(r.h)}</td><td>${num(r.beta_s, 3)}</td><td class="sep">${f0(r.s)}</td><td class="${e.v === 's' ? 'over' : ''}">${f0(e.sl)}</td>
+      <td><div class="gauge${e.v === 's' ? ' bad' : ''}"><span class="tr"><span class="f" style="width:${w.toFixed(0)}px"></span><span class="lim"></span></span><span class="x">${q == null ? '—' : num(q, 2)}</span></div></td>`; }
+    const res = `<td class="sep res ${bad ? 'bad' : e.v === 'saglar' ? 'ok' : 'na'}">${SVC_TXT[e.v]}</td>`;
+    return `<tr data-n="${esc(r.name)}" class="${bad ? 'fail' : ''}${pick}">${head}${stress}${geo}${res}</tr>`;
+  };
+  return `<div class="box" id="svc"><div class="svh"><b>Servis gerilmeleri, Servis 1</b>
+  <span class="mat">çatlamış elastik kesit: beton yalnız basınç, Ec ${f0(sv.Ec)} MPa; çelik Es ${f0(sv.Es)} MPa (n = ${num(sv.n, 2)})</span><span class="sp"></span>
+  <label class="ge">γe <input id="inGamma" value="${num(g, 2)}" inputmode="decimal" aria-label="γe, maruziyet katsayısı"> <span>Sınıf 1 = 1,00, Sınıf 2 = 0,75</span></label><span class="ref">AASHTO 2020 5.6.7</span></div>
+  <div style="max-height:420px;overflow:auto"><table class="sv lt">
+  <tr><th class="g" colspan="5">Yük (kN, kNm)</th><th class="g sep" colspan="3">Gerilmeler (MPa)</th><th class="g sep">Tetik</th><th class="g sep" colspan="3">Geometri (mm), yükün kendi doğrultusunda</th><th class="g sep" colspan="3">Donatı aralığı (mm)</th><th class="g sep" rowspan="2" style="vertical-align:bottom;text-align:left">5.6.7</th></tr>
+  <tr><th class="l">Yük</th><th class="l">Ayak</th><th>Pu</th><th>My</th><th>Mz</th><th class="sep" title="çatlamış kesitte en büyük beton basıncı (− basınç)">σc en büyük basınç</th><th title="en çok zorlanan çubukta çekme gerilmesi">fss</th><th>fss / 0,6 fy</th><th class="sep" title="brüt (çatlamamış) kesitte en büyük çekme / 0,8 fr; 1'den büyükse 5.6.7 uygulanır">çekme / 0,8 fr</th><th class="sep" title="çekme yüzünden en çok zorlanan çubuğun merkezine">dc</th><th title="kesitin gerilme doğrultusundaki derinliği">h</th><th>βs</th><th class="sep" title="en çok zorlanan çubuğun dış sıradaki komşularına merkezden uzaklığı: en yakını ve öbür yandaki en yakını, büyüğü">s</th><th>s sınırı</th><th>s / s sınırı</th></tr>
+  ${rows.map(tr).join('')}</table></div>
+  <div class="foot">s sınırı = 123 000 γe / (βs fss) − 2 dc, βs = 1 + dc / (0,7 (h − dc)); fss ≤ 0,6 fy = ${num(sv.fss_limit, 0)} MPa. 5.6.7 yalnız brüt kesitteki en büyük çekme 0,8 fr'yi aşan yüklerde uygulanır; fr = 0,24 √f'c (ksi) = ${num(sv.fr, 2)} MPa (5.4.2.6, normal beton λ = 1). dc, h ve s kesit resminden, çatlamış kesitin gerilme düzlemi doğrultusunda ölçülür; s, en çok zorlanan çubuğun dış sıradaki iki yanındaki komşularından uzak olanına (köşede iki yüzdeki, açık sıranın ucunda tek komşu). γe değiştiğinde sınırlar hemen yeniden hesaplanır ve bu bilgisayarda saklanır. Satıra tıklayın: yük P-M grafiğinde gösterilir.</div></div>`;
 }
 
 function layersBar(){
@@ -270,14 +414,14 @@ function layersBar(){
                    : (!hasN ? 'GSD ÷ φ için dışa aktarım dosyası gerekli (GSD klasörleri)' : '');
   const c = (k, l, sw, dis) => `<label${dis ? ' style="opacity:.45"' : ''}><input type="checkbox" data-lay="${k}" ${S.lay[k] && !dis ? 'checked' : ''} ${dis ? 'disabled' : ''}>${sw}${l}</label>`;
   const loads = visibleLoads(), sorted = loads.filter(L => L.r_gsd != null).sort((x, y) => y.r_gsd - x.r_gsd);
-  return `<div class="layers"><div class="r"><span class="h">NOMİNAL</span>
+  return `<div class="layers"><div class="r"><span class="h">Nominal</span>
   ${c('gsdn', 'GSD ÷ φ', '<span style="width:9px;height:9px;border-radius:50%;background:#d4650f;display:inline-block"></span>', !hasN)}
   ${c('libn', 'kütüphane', '<span style="width:16px;height:2px;background:#2563c9;display:inline-block"></span>', false)}
-  <span class="h" style="margin-left:8px">TASARIM (φ'li)</span>
+  <span class="h" style="margin-left:8px">Tasarım (φ'li)</span>
   ${c('gsdd', 'GSD gerçek eğrisi', '<span style="width:9px;height:9px;border:2px solid #d4650f;border-radius:50%;display:inline-block"></span>', !hasG)}
   ${c('libd', 'kütüphane × φ', '<span style="width:16px;border-top:2px dashed #2563c9;display:inline-block"></span>', false)}
   ${note ? '<span class="muted" style="font-size:11px">' + esc(note) + '</span>' : ''}</div>
-  <div class="r"><span class="h">YÜKLER</span>${c('loads', 'hepsi (' + loads.length + ')', '<span style="width:7px;height:7px;border-radius:50%;background:#7a3fb8;opacity:.6;display:inline-block"></span>', own)}
+  <div class="r"><span class="h">Yükler</span>${c('loads', 'hepsi (' + loads.length + ')', '<span style="width:7px;height:7px;border-radius:50%;background:#7a3fb8;opacity:.6;display:inline-block"></span>', own)}
   <label>Tek yük <select id="selOne" style="max-width:320px"><option value="">— yok —</option>${sorted.map((L, k) => `<option value="${esc(L.name)}" ${S.pick && S.pick.name === L.name ? 'selected' : ''}>#${k + 1} ${esc(L.name)} · ${f3(L.r_gsd)}</option>`).join('')}</select></label>
   ${S.pick ? `<span style="font-size:12px">Pu ${f0(S.pick.Pu)} kN · My ${f0(S.pick.My)} · Mz ${f0(S.pick.Mz)} kNm · oran GSD ${f3(S.pick.r_gsd)} / kütüphane ${f3(S.pick.r_lib)}${S.pick.r_gsd_pts != null ? ' / GSD noktaları ' + f3(S.pick.r_gsd_pts) : ''}</span>` : ''}</div></div>`;
 }
@@ -303,7 +447,7 @@ function loadsTable(){
   <label style="font-size:12px">Sırala <select id="selSort"><option value="g" ${S.sort === 'g' ? 'selected' : ''}>GSD oranı ↓</option><option value="l" ${S.sort === 'l' ? 'selected' : ''}>Kütüphane oranı ↓</option><option value="d" ${S.sort === 'd' ? 'selected' : ''}>Fark ↑ (en düşük önce)</option><option value="a" ${S.sort === 'a' ? 'selected' : ''}>Pu/(Ag·fck) ↓</option><option value="n" ${S.sort === 'n' ? 'selected' : ''}>Ad</option></select></label></div>
   <div style="max-height:420px;overflow:auto"><table class="lt"><tr><th class="l">#</th><th class="l">Yük kombinasyonu</th><th class="l">Ayak/eleman</th><th class="l">Tür</th><th>Pu (kN)</th><th>My (kNm)</th><th>Mz (kNm)</th><th>GSD oranı</th><th>Kütüphane oranı</th>${hasPts ? '<th title="GSD\'nin kendi düzenli noktalarından">GSD noktaları</th>' : ''}<th>Fark</th><th title="Pu / (Ag·fck), sınır ${num((S.res.summary || {}).n_limit, 2)}">Pu/(Ag·fck)</th></tr>
   ${L.map((x, i) => `<tr data-n="${esc(x.name)}" class="${S.pick && S.pick.name === x.name ? 'pick' : ''}"><td class="l muted">${i + 1}</td><td class="l">${esc(x.name)}</td><td class="l">${esc(x.pier || '')}</td><td class="l muted">${esc(x.kind)}</td><td>${f0(x.Pu)}</td><td>${f0(x.My)}</td><td>${f0(x.Mz)}</td><td><b>${f3(x.r_gsd)}</b></td><td>${f3(x.r_lib)}</td>${hasPts ? `<td>${f3(x.r_gsd_pts)}</td>` : ''}<td>${pc(x.diff, 1)}</td><td class="${x.n_ratio > (S.res.summary || {}).n_limit ? 'flag' : ''}">${f3(x.n_ratio)}</td></tr>`).join('')}</table></div>
-  <div class="muted" style="font-size:11px;padding:6px 12px">Oran = başlangıçtan yük noktasına ışın / kapasite yüzeyi (GSD'nin yöntemi). İki eksenli kutu kesit yüklerinde GSD, her yük için kendi eğrisini kullandığından kütüphaneden %7'ye kadar yüksek (güvenli yönde) oran verebilir; "GSD noktaları" sütunu bu payı ayırır.</div></div>`;
+  <div class="muted" style="font-size:11px;padding:6px 12px">Oran = başlangıçtan yük noktasına ışın / kapasite yüzeyi (GSD'nin yöntemi). İki eksenli kutu kesit yüklerinde GSD, her yük için kendi eğrisini kullandığından kütüphaneden %7'ye kadar yüksek (güvenli yönde) oran verebilir; "GSD noktaları" sütunu bu payı ayırır.${(S.res.notes || []).some(n => AXIAL_NOTE.test(n)) ? " Yalnız eksenel yüklerde GSD oranı φ'siz P0'a göredir (ölçüldü 2026-12-01); kütüphane φ·P0 kullanır." : ''}</div></div>`;
 }
 
 // ---------------------------------------------------------------- checks strip and all-groups page (owner 2026-12-01)
@@ -322,26 +466,25 @@ function repPill(rp){
     (rp.bad && rp.bad.length ? '\n' + rp.bad.slice(0, 5).map(b => `satır ${b.row}: ${b.name || ''} ${b.value} ≠ ${b.exp_name || ''} ${b.exp_value}`).join('\n') : '');
   return `<span class="pill ${REP_C[rp.state] || 'cn'}" title="${esc(t)}">${REP_TXT[rp.state] || esc(rp.state)}</span>`;
 }
-function checksStrip(r){
-  const st = r.stale, rp = r.report;
-  const stLine = st && st.lines ? st.lines.filter(x => !/yük adı iki tarafta aynı/.test(x)).slice(0, 2).join(' · ') : '';
-  return `<div class="checks">${stalePill(st)}<span class="muted">${esc(stLine)}</span>${repPill(rp)}<span class="muted">${esc(rp && rp.state !== 'none' ? rp.note : '')}</span></div>`;
-}
 function overview(){
   const b = curBook(); if (!b) return '<div class="empty">Dosya ekleyin.</div>';
   const gs = b.groups, done = gs.filter(g => S.all[b.path + '|' + g.sheet]).length, todo = gs.filter(g => g.has_gsd).length;
   const row = g => {
     const r = S.all[b.path + '|' + g.sheet];
     const head = `<td class="l">${g.no != null ? esc(g.no) : ''}</td><td class="l">${esc(g.name)}</td><td class="l muted">${esc(g.type || '')}</td>`;
-    if (!g.has_gsd) return `<tr>${head}<td class="l" colspan="11"><span class="pill cn">GSD okuması yok</span></td></tr>`;
-    if (!r) return `<tr data-s="${esc(g.sheet)}">${head}<td class="l muted" colspan="11">${S.allRun ? 'sırada…' : 'hesaplanmadı'}</td></tr>`;
-    if (!r.ok) return `<tr data-s="${esc(g.sheet)}">${head}<td class="l cr" colspan="11">${esc((r.notes || []).join(' · '))}</td></tr>`;
-    const sm = r.summary || {};
+    if (!g.has_gsd) return `<tr>${head}<td class="l" colspan="14"><span class="pill cn">GSD okuması yok</span></td></tr>`;
+    if (!r) return `<tr data-s="${esc(g.sheet)}">${head}<td class="l muted" colspan="14">${S.allRun ? 'sırada…' : 'hesaplanmadı'}</td></tr>`;
+    if (!r.ok) return `<tr data-s="${esc(g.sheet)}">${head}<td class="l cr" colspan="14">${esc((r.notes || []).join(' · '))}</td></tr>`;
+    const sm = r.summary || {}, c = svcCount(r);
+    const svc = !c.rows.length ? '<td class="l muted">—</td>'
+      : c.bad.length || c.err ? `<td class="l cr" title="${esc(c.bad.map(([x, e]) => svcWhy(x, e, r.service)).join('\n'))}">${c.bad.length ? `${c.bad.length} / ${c.needed} sağlamıyor` : `${c.err} çözülemedi`}</td>`
+      : c.needed ? `<td class="l cg">${c.needed} / ${c.needed} sağlıyor</td>` : '<td class="l muted">gerekmez</td>';
     return `<tr data-s="${esc(g.sheet)}">${head}<td class="l">${stalePill(r.stale)}</td><td class="l">${repPill(r.report)}</td>
       <td class="${cRatio(sm.r_gsd_max)}"><b>${f3(sm.r_gsd_max)}</b></td><td>${f3(sm.r_lib_max)}</td><td class="${cDiff(sm.r_diff_max)}">${pc(sm.r_diff_max, 1)}</td>
       <td class="${cDiff(sm.pm_max_diff)}">${pc(sm.pm_max_diff, 2)}</td><td class="${cDiff(sm.kp_max_diff)}">${pc(sm.kp_max_diff, 2)}</td>
       <td>${num(sm.rho, 2)}</td><td class="${cAx(sm.n_ratio_max, sm.n_limit)}">${f3(sm.n_ratio_max)}</td>
-      <td>${sm.space_min != null ? f0(sm.space_min) + ' – ' + f0(sm.space_max) : '—'}</td><td class="muted">${r.export ? 'var' : 'yok'}</td></tr>`;
+      <td>${sm.space_min != null ? f0(sm.space_min) + ' – ' + f0(sm.space_max) : '—'}</td><td class="muted">${r.export ? 'var' : 'yok'}</td>
+      <td style="border-left:1px solid var(--line)">${num(sm.svc_fss_max, 1)}</td><td>${num(sm.svc_sc_min, 2)}</td>${svc}</tr>`;
   };
   return `<div style="display:flex;gap:10px;align-items:baseline;flex-wrap:wrap"><b style="font-size:16px">${esc(b.name)} · tüm gruplar</b>
   <span class="muted" style="font-size:12px">${done}/${todo} grup hesaplandı · satıra tıklayın: grup sayfası</span><span style="flex:1"></span>
@@ -349,9 +492,10 @@ function overview(){
   <div class="box"><table class="ov"><tr><th class="l">Grup</th><th class="l">Ayaklar</th><th class="l">Kesit</th><th class="l">GSD güncel mi</th><th class="l">Rapor tablosu</th>
   <th title="GSD'nin en büyük P-My/Mz oranı; yeşil < 0,90, sarı 0,90-1,00, kırmızı > 1,00">En büyük oran GSD</th><th>kütüphane</th><th title="oran ≥ 0,3 yüklerde kütüphane / GSD; yeşil ≤ %3, sarı ≤ %7, kırmızı > %7">Oran farkı</th>
   <th title="P-M tasarım eğrisi, açı 0°, M ≥ %5 Mmaks">P-M farkı</th><th title="φMn ve Mn (P = 0), dengeli nokta, açı 0° ve 90°: en büyük fark">Karakt. nokta farkı</th>
-  <th>ρ (%)</th><th title="en büyük Pu / (Ag·fck); kırmızı > 0,20">Pu/(Ag·fck)</th><th title="merkezden merkeze, en yakın komşu (resimden)">Çubuk aralığı (mm)</th><th>Dışa aktarım</th></tr>
+  <th>ρ (%)</th><th title="en büyük Pu / (Ag·fck); kırmızı > 0,20">Pu/(Ag·fck)</th><th title="merkezden merkeze, en yakın komşu (resimden)">Çubuk aralığı (mm)</th><th>Dışa aktarım</th>
+  <th style="border-left:1px solid var(--line)" title="Servis 1 yüklerinde çatlamış kesit, en çok zorlanan çubuk">Servis 1 fss en büyük (MPa)</th><th title="Servis 1, çatlamış kesitte en büyük beton basıncı (− basınç)">σc en büyük (MPa)</th><th class="l" title="AASHTO 2020 5.6.7, γe ${num(gammaE(), 2)}: sağlamayan / gerekli yük sayısı">5.6.7</th></tr>
   ${gs.map(row).join('')}</table></div>
-  <div class="muted" style="font-size:11px">Renkler (sahip 2026-12-01): GSD oranı yeşil &lt; 0,90, sarı 0,90-1,00, kırmızı &gt; 1,00 · kütüphane / GSD farkları yeşil ≤ %3, sarı %3-7, kırmızı &gt; %7 · Pu/(Ag·fck) kırmızı &gt; 0,20 · çubuk aralığı renksiz. GSD güncel mi: yük adları ve (dışa aktarım bulunduğunda) değerleri kuvvet bloğuyla, zamanı kuvvet damgalarıyla. Rapor tablosu: basılı en büyük oranlar = veri sayfasının P-My/Mz oranları (son kayıttaki değerler).</div>`;
+  <div class="muted" style="font-size:11px">Renkler (sahip 2026-12-01): GSD oranı yeşil &lt; 0,90, sarı 0,90-1,00, kırmızı &gt; 1,00 · kütüphane / GSD farkları yeşil ≤ %3, sarı %3-7, kırmızı &gt; %7 · Pu/(Ag·fck) kırmızı &gt; 0,20 · çubuk aralığı renksiz. GSD güncel mi: yük adları ve (dışa aktarım bulunduğunda) değerleri kuvvet bloğuyla, zamanı kuvvet damgalarıyla. Rapor tablosu: basılı en büyük oranlar = veri sayfasının P-My/Mz oranları (son kayıttaki değerler). Servis 1 sütunları: çatlamış elastik kesit; 5.6.7 (γe ${num(gammaE(), 2)}) yalnız brüt kesitte çekme 0,8 fr'yi aşan yüklerde, "gerekmez" = hiçbir yükte aşmıyor.</div>`;
 }
 async function runAll(){
   const b = curBook(); if (!b || S.allRun) return;
@@ -370,19 +514,20 @@ function render(){
   if (!g){ main.innerHTML = `<div class="empty">${S.state && S.state.books.length ? 'Bu dosyada GSD veri sayfası yok.' : 'Dosya ekleyin: “+ Excel ekle”.'}</div>`; return; }
   if (!g.has_gsd){ main.innerHTML = `<div class="empty">${esc(g.name)}: GSD okuması yok (veri sayfasının damgası boş). Önce GSD sonuçlarını okuyun.</div>`; return; }
   if (!r){ main.innerHTML = `<div class="empty">${esc(g.name)} · “Hesapla” (kutu kesitte ilk seferde yaklaşık 1 dk; sonra daha kısa).</div>`; return; }
-  const notes = (r.notes || []).map(n => `<div class="note${r.ok ? '' : ' err'}">${esc(n)}</div>`).join('');
+  const notes = (r.notes || []).filter(n => !(r.ok && AXIAL_NOTE.test(n))).map(n => `<div class="note${r.ok ? '' : ' err'}">${esc(n)}</div>`).join('');
   if (!r.ok){ main.innerHTML = `<div class="notes">${notes}</div>`; return; }
   const W = Math.max(520, Math.min(680, main.clientWidth - 640));
   main.innerHTML = `${notes ? `<div class="notes">${notes}</div>` : ''}
-  <div style="display:flex;gap:10px;align-items:baseline;flex-wrap:wrap"><b style="font-size:16px">${esc(r.group_no != null ? r.group_no + ' · ' : '')}${esc(r.group_name)}</b><span class="muted" style="font-size:11px">${esc(r.book)} · ${esc(r.sheet)} · GSD: ${esc(r.stamp)}${r.export ? ' · dışa aktarım: ' + esc(r.export) : ' · dışa aktarım bulunamadı'}</span></div>
-  ${checksStrip(r)}
-  ${tiles()}
+  ${pageHead(r)}
+  ${verdictStrip(r)}
+  ${kpis()}
   <div class="row"><div class="box" style="width:${W + 2}px;flex:none">${layersBar()}${pmChart(W, 440)}${S.view && S.pick ? `<div style="border-top:1px solid var(--soft)">${mmChart(W, 320)}</div>` : ''}</div>
   <div style="flex:1;min-width:560px;display:flex;flex-direction:column;gap:10px"><div class="box" style="display:flex;gap:14px;padding:12px;align-items:flex-start;flex-wrap:wrap">${sectionSvg(r.section, 150)}
   <div style="flex:1;min-width:360px"><b>Kesit kontrolü</b><table style="margin-top:6px"><tr><th class="l">Özellik</th><th>GSD</th><th>Resimden</th><th>Fark</th></tr>${r.section.checks.map(c => { const dg = /sayısı/.test(c.k) ? 0 : /\(mm/.test(c.k) ? 1 : 4; return `<tr><td class="l" title="${esc(c.note)}">${esc(c.k)}</td><td>${num(c.gsd, dg)}</td><td>${num(c.lib, dg)}</td><td title="${esc(c.note)}">${c.diff == null ? '<span class="muted">resim</span>' : pc(c.diff, 3)}</td></tr>`; }).join('')}</table>
   ${(r.key_points || []).length ? `<b style="display:block;margin-top:10px">Karakteristik noktalar</b><table style="margin-top:6px"><tr><th class="l">Nokta</th><th>GSD</th><th>Kütüphane</th><th>Fark</th></tr>${r.key_points.map(c => `<tr><td class="l" title="${esc(c.note)}">${esc(c.k)}</td><td>${f0(c.gsd)}</td><td>${f0(c.lib)}</td><td title="${esc(c.note)}" class="${c.diff != null && Math.abs(c.diff) >= 1 ? 'flag' : ''}">${pc(c.diff, 2)}</td></tr>`).join('')}</table><div class="muted" style="font-size:11px;margin-top:4px">P = 0 ve dengeli nokta (εcu = 0,003, en dış çubukta εy = fy / Es). GSD değerleri dışa aktarımın P-M detail satırlarından aradeğerleme; dışa aktarım yoksa yalnız açı 0° φMn.</div>` : ''}</div></div>
   ${pointsTable()}</div></div>
-  ${loadsTable()}`;
+  ${loadsTable()}
+  ${svcBox()}`;
 }
 
 // ---------------------------------------------------------------- actions
@@ -413,14 +558,21 @@ document.addEventListener('change', async e => {
   else if (t.id === 'selOne'){ pick(t.value); }
   else if (t.id === 'selShow'){ S.show = +t.value; render(); }
   else if (t.id === 'selSort'){ S.sort = t.value; render(); }
+  else if (t.id === 'inGamma'){ S.state = await API.set_gamma_e(t.value); render(); }
 });
+function closeMenu(){ $('mFiles').classList.remove('on'); $('bFiles').setAttribute('aria-expanded', 'false'); }
+document.addEventListener('keydown', e => { if (e.key === 'Escape' && $('mFiles').classList.contains('on')){ closeMenu(); $('bFiles').focus(); } });
 document.addEventListener('click', async e => {
+  if (!e.target.closest('#bFiles')) closeMenu();
+  const go = e.target.closest('[data-go]');
+  if (go){ const el = $(go.dataset.go); if (el) el.scrollIntoView({behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth', block: 'start'}); return; }
   const t = e.target.closest('button,tr[data-n],tr[data-s],circle.hl'); if (!t) return;
   if (t.dataset.a){ if (t.dataset.a === 'own' && !S.view) return; S.ang = t.dataset.a; render(); return; }
   if (t.matches('tr[data-n]') || t.matches('circle.hl')){ pick(t.dataset.n); return; }
   if (t.dataset.rmdir){ refresh(await API.remove_gsd_dir(t.dataset.rmdir)); return; }
   if (t.matches('tr[data-s]')){ S.mode = 'group'; S.sheet = t.dataset.s; S.pick = null; S.view = null; S.res = S.all[S.book + '|' + S.sheet] || null; if (S.ang === 'own') S.ang = '0'; render(); if (!S.res && !ST) runGroup(); return; }
   switch (t.id){
+    case 'bFiles': { const on = $('mFiles').classList.toggle('on'); t.setAttribute('aria-expanded', String(on)); if (on) $('bAdd').focus(); break; }
     case 'bAll': S.mode = 'all'; render(); if (!ST) runAll(); break;
     case 'bAllRun': runAll(); break;
     case 'bPrint': window.print(); break;
