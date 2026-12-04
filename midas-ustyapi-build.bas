@@ -41,8 +41,8 @@ Option Explicit
 ' ============================================================================
 
 Private Const SCRIPT_ID As String = "midas-ustyapi-build"
-Private Const SCRIPT_VERSION As String = "2026-12-03a"
-Private Const SCRIPT_CHANGELOG As String = "Window: the fixed spring stiffness and the single-track LM71 field show only for the staged model (PANEL 2026-12-03a). 2026-11-19a: Confirm box: Yes builds, No stops (the payload-only choice is gone); Its macro-window row is declared in this module ('@TOOL line), so a changed or new tool needs no PANEL release; Cells read and written found by M_ names (MIDAS_CORE McAnchor), created at the old address when missing; Shared helpers (key, HTTP, JSON, files) are in the module MIDAS_CORE, which UPDATE adds; MAPI key order: G_MAPI_KEY, INPUT!T3, MIDAS_MAPI_KEY, prompt; Macro window log shows the size of each table sent; Skew warning covers G_VEREVLIK B22:F22; HSLM vehicle and cases removed (no dynamic analysis), staged model: LM71 - S and LM71 - a=1 behind a window gate; Outer end beam optional: 0 in G_DIS_ENLEME_KALINLIGI or _BOYU = no beam, end line is slab strip only; Staged model uses AASHTO Ec (INPUT column C), dynamic keeps Eurocode Ecm"
+Private Const SCRIPT_VERSION As String = "2026-12-04a"
+Private Const SCRIPT_CHANGELOG As String = "Extra LM71 cases only when they differ from LM71: LM71 - S needs two tracks, LM71 - a=1 needs alpha <> 1. 2026-12-03a: Window: the fixed spring stiffness and the single-track LM71 field show only for the staged model (PANEL 2026-12-03a). 2026-11-19a: Confirm box: Yes builds, No stops; Its macro-window row is declared in this module ('@TOOL line); Cells found by M_ names (MIDAS_CORE McAnchor); Shared helpers are in MIDAS_CORE, which UPDATE adds; HSLM vehicle and cases removed, staged model: LM71 - S and LM71 - a=1 behind a window gate; Outer end beam optional; Staged model uses AASHTO Ec (INPUT column C), dynamic keeps Eurocode Ecm"
 Private Const SCRIPT_NEEDS As String = "midas-core"   ' UPDATE adds this module when the workbook lacks it
 ' macro-window row(s) of this module (PANEL reads them): order|group|title|macro|sheet|text|fields[|modules]
 '@TOOL 50|MIDAS modelleri|\u00DCstyap\u0131 modeli|MIDAS_USTYAPI_OLUSTUR||Civil NX'te a\u00E7\u0131k modele tek a\u00E7\u0131kl\u0131k \u0131zgara modelini kurar. A\u00E7\u0131k model silinir.|model~Model~c~A\u015Famal\u0131 (tasar\u0131m)/Dinamik (modlar);span~A\u00E7\u0131kl\u0131k~s~;strip~\u015Eerit aral\u0131\u011F\u0131 (m)~n~1.5;link~Link boyu (m)~n~0.35;kfix~Sabit yay rijitli\u011Fi (kN/m)~n~100000~model=1;mvek~Tek hat ve \u03B1=1 LM71 (a\u015Famal\u0131)~c~Hay\u0131r/Evet~model=1
@@ -110,7 +110,7 @@ Private warnText As String
 ' dynamic model (owner 2026-11-05): no stages, no tendons; without CSCS MIDAS drops the Hambly option and uses the
 ' merged-section J, so the build measures it on cantilevers and sets a SECF factor per girder section
 Private dynMode As Boolean, askUser As Boolean
-Private extraMV As Boolean   ' staged model: also LM71 - S and LM71 - a=1 (window field "mvek", owner 2026-11-09)
+Private extraMV As Boolean   ' staged model: also LM71 - S and LM71 - a=1 (window field "mvek", owner 2026-11-09), each only when it is not a repeat (2026-12-04)
 Private jMer(7 To 12) As Double, jHam(7 To 12) As Double, jFac(7 To 12) As Double
 Private Const DYN_TAG As String = "@@GIRDER_SECF@@"
 ' asked values + geometry derived from them (owner 2026-11-03)
@@ -989,19 +989,22 @@ Private Sub BuildPayloads()
     If nTr = 2 Then s = LaneJson("LANE1", 2) & "," & s
     Add "db/LLAN", "{""Assign"":{" & RenumberTop(s) & "}}"
     ' LM71 on both tracks always (the combinations and MAK_LL use it); LM71 - S (single track) and LM71 - a=1
-    ' always in the dynamic model, in the staged model only when the window gate asks for them (owner 2026-11-09)
+    ' always in the dynamic model, in the staged model only when the window gate asks for them (owner 2026-11-09);
+    ' each only when it differs from LM71: LM71 - S needs two tracks, LM71 - a=1 needs alpha <> 1 (owner 2026-12-04)
+    Dim addS As Boolean, addA1 As Boolean, nMv As Long
+    addS = (dynMode Or extraMV) And nTr = 2
+    addA1 = (dynMode Or extraMV) And Abs(alphaLM - 1#) > 0.000001
     s = """1"":{""MVLD_CODE"":11,""VEHICLE_LOAD_NAME"":""Load Model 71"",""VEHICLE_LOAD_NUM"":1,""VEHICLE_TYPE_NAME"":""Load Model 71"",""VEH_EUROCODE"":{""SUB_TYPE"":23,""W1"":80,""DD1"":0,""D1"":0.8,""W2"":80,""DD2"":0,""D2"":0.8,""V_LOAD_FACTOR"":" & JN(alphaLM) & ",""LONGI_DIST"":false,""ECCEN_VERT_LOAD"":false}}"
-    If dynMode Or extraMV Then s = s & "," & """2"":{""MVLD_CODE"":11,""VEHICLE_LOAD_NAME"":""Load Model 71 - a=1"",""VEHICLE_LOAD_NUM"":1,""VEHICLE_TYPE_NAME"":""Load Model 71"",""VEH_EUROCODE"":{""SUB_TYPE"":23,""W1"":80,""DD1"":0,""D1"":0.8,""W2"":80,""DD2"":0,""D2"":0.8,""V_LOAD_FACTOR"":1,""LONGI_DIST"":false,""ECCEN_VERT_LOAD"":false}}"
+    If addA1 Then s = s & "," & """2"":{""MVLD_CODE"":11,""VEHICLE_LOAD_NAME"":""Load Model 71 - a=1"",""VEHICLE_LOAD_NUM"":1,""VEHICLE_TYPE_NAME"":""Load Model 71"",""VEH_EUROCODE"":{""SUB_TYPE"":23,""W1"":80,""DD1"":0,""D1"":0.8,""W2"":80,""DD2"":0,""D2"":0.8,""V_LOAD_FACTOR"":1,""LONGI_DIST"":false,""ECCEN_VERT_LOAD"":false}}"
     Add "db/MVHL", "{""Assign"":{" & s & "}}"
     ' HSLM cases removed (owner 2026-11-09): no dynamic analysis, dynamic factors from EN 1991-2 Annex F
     ' tables F1 / F2, and no combination or MAK_LL default used them. If a dynamic analysis is needed later, add
     ' HSLM-A back with the critical train of Annex E (today A1) or A1 to A10, and update the workbook with it.
-    If dynMode Or extraMV Then
-        Add "db/MVLDeu", "{""Assign"":{" & MvCase(1, "LM71 - S", "Load Model 71", False) & "," & _
-            MvCase(2, "LM71", "Load Model 71", True) & "," & MvCase(3, "LM71 - a=1", "Load Model 71 - a=1", False) & "}}"
-    Else
-        Add "db/MVLDeu", "{""Assign"":{" & MvCase(1, "LM71", "Load Model 71", True) & "}}"
-    End If
+    s = "": nMv = 0
+    If addS Then nMv = nMv + 1: s = s & MvCase(nMv, "LM71 - S", "Load Model 71", False) & ","
+    nMv = nMv + 1: s = s & MvCase(nMv, "LM71", "Load Model 71", True)
+    If addA1 Then nMv = nMv + 1: s = s & "," & MvCase(nMv, "LM71 - a=1", "Load Model 71 - a=1", False)
+    Add "db/MVLDeu", "{""Assign"":{" & s & "}}"
     Add "db/DYFG", "{""Assign"":{""1"":{""INPUT_TYPE"":0,""LENGTH"":" & JN(Lc) & ",""MAINTAIN_TYPE"":1,""OPT_REDUCE_EFF"":false,""HEIGHT_COVER"":0,""DYN_FACTOR"":" & JN(Phi3(Lc)) & "}}}"
     If Not dynMode Then BuildStages
     AddCombs "db/LCOM-GEN", False
@@ -1799,6 +1802,16 @@ Private Function SectField(ByVal resp As String, ByVal key As String, ByVal fld 
     SectField = Val(Mid$(resp, p + Len(fld) + 3, 30))
 End Function
 
+' extra LM71 cases left out because they would repeat another case (owner 2026-12-04): on one track LM71 - S = LM71,
+' with alpha 1 LM71 - a=1 = LM71 - S (two tracks) or LM71 (one track); "" when none is left out
+Private Function MvNote() As String
+    Dim t As String
+    If Not (dynMode Or extraMV) Then Exit Function
+    If nTr < 2 Then t = "LM71 - S"
+    If Abs(alphaLM - 1#) <= 0.000001 Then t = t & IIf(t = "", "", ", ") & "LM71 - a=1"
+    If t <> "" Then MvNote = "Not built (would repeat another LM71 case): " & t & vbCrLf
+End Function
+
 Private Function Summary() As String
     ' compact: a MsgBox shows about 1024 characters (FitBox writes longer texts to a file)
     Dim s As String
@@ -1812,7 +1825,7 @@ Private Function Summary() As String
         "Strips " & Format(dxAct, "0.000") & " m (asked " & stripDx & "), end " & Format(endStripW, "0.000") & ", diaphragm " & IIf(DiaFlange() > 0, "T " & Format(DiaFlange(), "0.000"), "rect.") & ", end beam " & IIf(noDis, "none (slab strip)", disB & " x " & Format(DisHgt(), "0.000") & " x " & disL) & _
         ", edge slab " & Format(sG / 2 + ovL, "0.000") & "/" & Format(sG / 2 + ovR, "0.000") & vbCrLf & _
         "Loads/girder: ballast " & qBal & ", prot. " & qKor & "; per edge: kerb " & qBor * nG / 2 & ", railing " & qKork * nG / 2 & ", panel " & qCep * nG / 2 & vbCrLf & _
-        "Wind Wg " & wG & ", Wv " & wV & "; TU " & tuPos & "/" & tuNeg & "; alpha " & alphaLM & ", Phi3 " & Format(Phi3(Lc), "0.0000") & vbCrLf & _
+        "Wind Wg " & wG & ", Wv " & wV & "; TU " & tuPos & "/" & tuNeg & "; alpha " & alphaLM & ", Phi3 " & Format(Phi3(Lc), "0.0000") & vbCrLf & MvNote() & _
         IIf(qtk > 0, "Centrifugal Qtk " & Format(qtk, "0.000") & " kN/m on " & nTr & " track(s), lever " & Format(railH + CF_HEIGHT, "0.00") & " m", "Centrifugal: none") & vbCrLf & _
         "Strands " & nTdnGroup & " in " & nTdn & " tendons, " & nRow & " rows, fpi " & fpi & " MPa; transfer " & Format(ageG, "0.00") & " d (f'ci " & Format(fciRatio, "0.00") & " f'c); CS " & DUR_CS1 & "/" & DUR_CS2 & "/" & DUR_CS3 & "/" & DUR_CS4 & " d, RH " & humid & " %"
     If dynMode Then

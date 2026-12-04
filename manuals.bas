@@ -8,8 +8,8 @@ Option Explicit
 ' ============================================================================
 
 Private Const SCRIPT_ID As String = "manuals"
-Private Const SCRIPT_VERSION As String = "2026-12-04a"
-Private Const SCRIPT_CHANGELOG As String = "MIDAS_TEMEL: Zemin yaylari 4 = p-y initial (one set for every model). 2026-12-03b: New pages: MAKROLAR window (fields by choice), MIDAS_TEMEL, MIDAS_KAZIK, TEMEL_GRUP and the PY import, TDTH; MIDAS_KOPRU and MIDAS_USTYAPI run from the window; MIDAS_KOPRU: pile foundation gate (Temel, Yay tipi, Temel ag boyu, Pm) and the pull tool TEMEL_YAY_CEK; Builders: the confirm box is Yes = build, No = stop (no payload-only choice); MIDAS_KOPRU: LL_KUTLE on one track at most, earthquake level DD1 / DD2 / DD2a / DD3 in the window, P-Delta in the seismic model, piers with several columns; Skew per span in MIDAS_KOPRU, TKDY seismic warnings; Macros read the span sheets, no 4-7 file; manuals inside the workbook: MIDAS_KOPRU and MIDAS_USTYAPI, button opens them in the browser"
+Private Const SCRIPT_VERSION As String = "2026-12-04b"
+Private Const SCRIPT_CHANGELOG As String = "MIDAS_USTYAPI: the extra LM71 cases only when they differ from LM71 (no repeats on a one-track bridge or with alpha 1). 2026-12-04a: MIDAS_TEMEL: Zemin yaylari 4 = p-y initial (one set for every model). 2026-12-03b: New pages: MAKROLAR window (fields by choice), MIDAS_TEMEL, MIDAS_KAZIK, TEMEL_GRUP and the PY import, TDTH; MIDAS_KOPRU and MIDAS_USTYAPI run from the window; MIDAS_KOPRU: pile foundation gate (Temel, Yay tipi, Temel ag boyu, Pm) and the pull tool TEMEL_YAY_CEK; Builders: the confirm box is Yes = build, No = stop (no payload-only choice); MIDAS_KOPRU: LL_KUTLE on one track at most, earthquake level DD1 / DD2 / DD2a / DD3 in the window, P-Delta in the seismic model, piers with several columns; Skew per span in MIDAS_KOPRU, TKDY seismic warnings; Macros read the span sheets, no 4-7 file; manuals inside the workbook: MIDAS_KOPRU and MIDAS_USTYAPI, button opens them in the browser"
 
 Public Sub KILAVUZ_AC()
     Dim d As String
@@ -2278,7 +2278,7 @@ Private Function P5_1() As String
     s = s & "<tr>" & vbLf
     s = s & "<td>Tek hat ve &#945;=1 LM71 (a&#351;amal&#305;)</td>" & vbLf
     s = s & "<td>Hay&#305;r</td>" & vbLf
-    s = s & "<td>Evet adds the cases LM71 - S and LM71 - a=1 to the staged model (&#167;7).</td>" & vbLf
+    s = s & "<td>Evet adds the cases LM71 - S and LM71 - a=1 to the staged model, each only when it differs from LM71 (&#167;7).</td>" & vbLf
     s = s & "<td>staged model only</td>" & vbLf
     s = s & "</tr>" & vbLf
     s = s & "</tbody>" & vbLf
@@ -2807,7 +2807,9 @@ Private Function P5_4() As String
     s = s & "<li><strong>Moving-load cases</strong> (owner 2026-11-09): LM71 on both tracks always; the combinations and MAK_LL use it." & vbLf
     s = s & "  LM71 - S (single track) and LM71 - a=1 (vehicle ""Load Model 71 - a=1"") are always in the dynamic model and" & vbLf
     s = s & "  in the staged model when the window field ""Tek hat ve &#945;=1 LM71 (a&#351;amal&#305;)"" is Evet (default Hay&#305;r). They are in no" & vbLf
-    s = s & "  combination. Scripted entries: optional argument extraCases (default False).</li>" & vbLf
+    s = s & "  combination. Scripted entries: optional argument extraCases (default False). Each is built only when it differs" & vbLf
+    s = s & "  from LM71 (owner 2026-12-04, version 2026-12-04a): LM71 - S only on a two-track deck (on one track LM71 already" & vbLf
+    s = s & "  is the single-track case), LM71 - a=1 only when &#945; is not 1. The summary names a case left out.</li>" & vbLf
     s = s & "<li><strong>No HSLM (owner 2026-11-09, version 2026-11-09b):</strong> the bridge gets no dynamic analysis; the dynamic" & vbLf
     s = s & "  factors come from EN 1991-2 Annex F (tables F1 / F2). The HSLM-A8 cases copied from the reference model" & vbLf
     s = s & "  were in no combination and are removed. If a dynamic analysis is needed later, add HSLM-A back with the" & vbLf
@@ -2891,13 +2893,13 @@ Private Function P5_4() As String
     s = s & "    (AASHTO 2020 Table 3.4.1-3: PS 1.0 and CR/SH 1.0 for a non-segmental concrete superstructure)." & vbLf
     s = s & "    Tendon Primary is left out because the prestress is on the resistance side (Mn uses fps).</li>" & vbLf
     s = s & "<li><strong>Creep Primary and Shrinkage Primary are never used.</strong> The Civil NX help page ""Construction Stage" & vbLf
-    s = s & "    Analysis Control"" (<code>docs/midas/stages/</code>) calls them ""imaginary forces required to cause creep" & vbLf
-    s = s & "    (shrinkage) strain"". They are not member forces, and MIDAS's Summation of forces (1+2+3+4+6+8)" & vbLf
     P5_4 = s
 End Function
 
 Private Function P5_5() As String
     Dim s As String
+    s = s & "    Analysis Control"" (<code>docs/midas/stages/</code>) calls them ""imaginary forces required to cause creep" & vbLf
+    s = s & "    (shrinkage) strain"". They are not member forces, and MIDAS's Summation of forces (1+2+3+4+6+8)" & vbLf
     s = s & "    leaves them out. Changed in 2026-11-03h.</li>" & vbLf
     s = s & "<li>The other cases follow their Tablo 14 column: FR (WA column), WS-X/Y/Z (WS), WL, TU+ (TU)," & vbLf
     s = s & "  PL/BR/CF/MOVE/LM71 (LL).</li>" & vbLf
