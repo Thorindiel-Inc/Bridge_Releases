@@ -356,12 +356,10 @@ function overview(){
 async function runAll(){
   const b = curBook(); if (!b || S.allRun) return;
   S.allRun = true; render();
-  try {
-    for (const g of b.groups){
-      if (!g.has_gsd) continue;
-      const k = b.path + '|' + g.sheet; if (S.all[k]) continue;
-      S.all[k] = await API.analyse(b.path, g.sheet); if (S.mode === 'all') render();
-    }
+  try {   // every group at once: each runs in its own Python process; a row fills when its group is done
+    await Promise.all(b.groups.filter(g => g.has_gsd && !S.all[b.path + '|' + g.sheet]).map(async g => {
+      S.all[b.path + '|' + g.sheet] = await API.analyse(b.path, g.sheet); if (S.mode === 'all') render();
+    }));
   } finally { S.allRun = false; S.state = await API.state(); if (S.mode === 'all') render(); }
 }
 
@@ -371,7 +369,7 @@ function render(){
   const r = S.res, g = curGroup(), main = $('main');
   if (!g){ main.innerHTML = `<div class="empty">${S.state && S.state.books.length ? 'Bu dosyada GSD veri sayfası yok.' : 'Dosya ekleyin: “+ Excel ekle”.'}</div>`; return; }
   if (!g.has_gsd){ main.innerHTML = `<div class="empty">${esc(g.name)}: GSD okuması yok (veri sayfasının damgası boş). Önce GSD sonuçlarını okuyun.</div>`; return; }
-  if (!r){ main.innerHTML = `<div class="empty">${esc(g.name)} · “Hesapla” (ilk seferde kutu kesitte 1-2 dk; sonra önbellekten).</div>`; return; }
+  if (!r){ main.innerHTML = `<div class="empty">${esc(g.name)} · “Hesapla” (kutu kesitte ilk seferde yaklaşık 1 dk; sonra daha kısa).</div>`; return; }
   const notes = (r.notes || []).map(n => `<div class="note${r.ok ? '' : ' err'}">${esc(n)}</div>`).join('');
   if (!r.ok){ main.innerHTML = `<div class="notes">${notes}</div>`; return; }
   const W = Math.max(520, Math.min(680, main.clientWidth - 640));
@@ -392,7 +390,7 @@ async function busy(text, fn){ $('ovText').textContent = text; $('ov').classList
 async function refresh(st){ S.state = st || await API.state(); render(); }
 async function runGroup(){
   const g = curGroup(); if (!g || !g.has_gsd) return;
-  S.res = await busy(`${g.name} hesaplanıyor… (kutu kesitte ilk seferde 1-2 dk)`, () => API.analyse(S.book, S.sheet));
+  S.res = await busy(`${g.name} hesaplanıyor… (kutu kesitte ilk seferde yaklaşık 1 dk)`, () => API.analyse(S.book, S.sheet));
   S.all[S.book + '|' + S.sheet] = S.res;
   S.pick = null; S.view = null; if (S.ang === 'own') S.ang = '0';
   S.state = await API.state(); render();

@@ -9,10 +9,11 @@ import math
 from dataclasses import dataclass, field
 
 from shapely.geometry import Polygon
-from structuralcodes.geometry import SurfaceGeometry, add_reinforcement
+from structuralcodes.geometry import CompoundGeometry, SurfaceGeometry, add_reinforcement
 from structuralcodes.materials.basic import GenericMaterial
 from structuralcodes.materials.constitutive_laws import UserDefined
 from structuralcodes.sections import BeamSection
+from structuralcodes.sections.section_integrators import MarinIntegrator
 
 from .emf import read_emf
 
@@ -23,6 +24,22 @@ ES_DEFAULT = 200_000.0      # MPa, assumed when the workbook has no Es (owner's 
 ECU = 0.003                 # AASHTO 5.6.2.1
 EPS_SU = 0.05               # steel strain limit of the solver; GSD's bilinear steel has none
 AREA_TOL = 0.001            # outline area against GSD Area: 0.1 %
+FAST = True                 # FastMarinIntegrator (bit-equal); False = the library's own, for A/B checks
+
+
+class FastMarinIntegrator(MarinIntegrator):
+    """The library's Marin integrator, without rotating the bar objects it then throws away.
+
+    structuralcodes 0.7.3 rotates the whole geometry (every bar as a shapely object) before each integration, but
+    once the bar arrays (integration_data) exist it integrates the bars from those arrays and uses only the rotated
+    surfaces. Measured 2026-12-04 on a 336-bar box: 86 % of the run time went to rotating bars. Here only the surfaces
+    are rotated when the arrays exist: the same rotation of the same numbers, so the results are bit-equal."""
+
+    def _rotate_geometry(self, geo, strain, **kwargs):
+        if kwargs.get("integration_data") is None or not isinstance(geo, CompoundGeometry):
+            return super()._rotate_geometry(geo, strain, **kwargs)
+        surfaces = CompoundGeometry(geometries=list(geo.geometries))
+        return super()._rotate_geometry(surfaces, strain, **kwargs)
 
 
 class SectionError(Exception):
@@ -45,6 +62,9 @@ class BuiltSection:
     Es_source: str
     checks: list = field(default_factory=list)   # [(label, gsd, lib, diff %, note)]
     notes: list = field(default_factory=list)
+    memo: dict = field(default_factory=dict)     # (theta, P) -> strength() result (calc.load_strength_cache)
+    memo_key: str = ""
+    memo_saved: int = 0
 
 
 def _inertia(pts):
@@ -170,5 +190,7 @@ def build(prop: dict, emf: bytes, pm_design: list | None = None, integrator: str
     for y, z in bars:
         geom = add_reinforcement(geom, (y, z), dbar, steel)
     sec = BeamSection(geom, integrator=integrator)
+    if integrator == "marin" and FAST:
+        sec.section_calculator.integrator = FastMarinIntegrator()
     return BuiltSection(sec=sec, outline=outline, holes=holes_mm, bars=bars, dbar=dbar, fc=fc, fy=fy, Es=Es, As=As,
                         beta1=b1, fy_source=fy_src, Es_source=es_src, checks=checks, notes=notes)

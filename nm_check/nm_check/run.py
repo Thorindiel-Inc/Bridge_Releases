@@ -12,7 +12,8 @@ import sys
 import time
 
 from . import __version__
-from .calc import compare_pm, gsd_point_ratios, key_points, ratios, section_key
+from .calc import (compare_pm, gsd_point_ratios, key_points, load_strength_cache, ratios, save_strength_cache,
+                   section_key)
 from .reader import ExportData, GroupData, find_export, read_export, read_workbook
 from .section import SectionError, build
 from . import report_table, stale
@@ -58,8 +59,10 @@ def analyse(g: GroupData, exp: ExportData | None = None, do_ratios: bool = True,
     except SectionError as e:
         res["notes"].append(f"kesit kurulamadı: {e}")
         return res
+    skey = section_key(prop, g.emf, bs)
+    load_strength_cache(bs, skey)
     if ctx is not None:
-        ctx.update({"bs": bs, "prop": prop, "key": section_key(prop, g.emf, bs), "exp": exp})
+        ctx.update({"bs": bs, "prop": prop, "key": skey, "exp": exp})
     res["materials"] = {"fck": bs.fc, "fy": bs.fy, "fy_source": bs.fy_source, "Es": bs.Es, "Es_source": bs.Es_source,
                         "beta1": bs.beta1, "law": g.concrete_law, "bars": len(bs.bars), "dbar": bs.dbar}
     res["section"] = {"outline": bs.outline, "holes": bs.holes, "bars": bs.bars, "dbar": bs.dbar,
@@ -81,7 +84,7 @@ def analyse(g: GroupData, exp: ExportData | None = None, do_ratios: bool = True,
 
     # item 4
     if do_ratios and g.loads:
-        lib = dict(ratios(bs, g.loads, section_key(prop, g.emf, bs)))
+        lib = dict(ratios(bs, g.loads, skey))
         own = gsd_point_ratios(exp.detail, g.loads) if exp else {}
         rows = []
         for name, pu, my, mz, vy, vz, t in g.loads:
@@ -126,6 +129,7 @@ def analyse(g: GroupData, exp: ExportData | None = None, do_ratios: bool = True,
         sm.update({"n_ratio_max": top_n["n_ratio"], "n_ratio_max_name": top_n["name"], "n_limit": AXIAL_LIMIT,
                    "n_over": sum(1 for r in res["loads"] if r["n_ratio"] > AXIAL_LIMIT)})
     res["summary"] = sm
+    save_strength_cache(bs)
     res["seconds"] = round(time.perf_counter() - t0, 1)
     res["ok"] = True
     return res

@@ -35,14 +35,56 @@ def extreme_tension(bs: BuiltSection, eps_a: float, chi_y: float, chi_z: float) 
 
 def strength(bs: BuiltSection, theta: float, p_kn: float):
     """Nominal bending strength at axial load p (kN, compression +) for neutral-axis angle theta (rad).
-    Returns (M kNm, m_y, m_z, phi, net tensile strain of the extreme bar) or None outside the axial range."""
+    Returns (M kNm, m_y, m_z, phi, net tensile strain of the extreme bar) or None outside the axial range.
+    Kept in bs.memo (filled from and saved to the strength cache file of the section): a call gives the same
+    numbers whatever came before it (measured 2026-12-04 at 90 deg: no drift of the stored bar data)."""
+    k = (float(theta), float(p_kn))
+    if k in bs.memo:
+        return bs.memo[k]
     try:
         r = bs.sec.section_calculator.calculate_bending_strength(theta=theta, n=-p_kn * 1e3, tol=TOL_N)
     except Exception:
-        return None
-    my, mz = r.m_y / 1e6, r.m_z / 1e6
-    et = extreme_tension(bs, r.eps_a, r.chi_y, r.chi_z)
-    return math.hypot(my, mz), my, mz, phi_aashto(et, bs.fy, bs.Es), et
+        out = None
+    else:
+        my, mz = r.m_y / 1e6, r.m_z / 1e6
+        et = extreme_tension(bs, r.eps_a, r.chi_y, r.chi_z)
+        out = (math.hypot(my, mz), my, mz, phi_aashto(et, bs.fy, bs.Es), et)
+    bs.memo[k] = out
+    return out
+
+
+STRENGTH_CACHE = "s1"       # bump when strength() or its inputs change
+
+
+def _strength_file(key: str) -> str:
+    h = hashlib.sha256((key + f"|strength|{TOL_N}|{STRENGTH_CACHE}").encode()).hexdigest()[:24]
+    return os.path.join(_cache_dir(), h + "_s.json")
+
+
+def load_strength_cache(bs: BuiltSection, key: str) -> None:
+    """P-M curve and key-point results of earlier runs of this section (JSON: floats come back exactly)."""
+    bs.memo_key = key
+    try:
+        with open(_strength_file(key), encoding="utf-8") as fh:
+            for th, p, out in json.load(fh):
+                bs.memo.setdefault((float(th), float(p)), tuple(float(v) for v in out) if out is not None else None)
+    except (OSError, ValueError, TypeError):
+        pass
+    bs.memo_saved = len(bs.memo)
+
+
+def save_strength_cache(bs: BuiltSection) -> None:
+    if not bs.memo_key or len(bs.memo) == bs.memo_saved:
+        return
+    f = _strength_file(bs.memo_key)
+    tmp = f"{f}.{os.getpid()}.tmp"
+    try:
+        with open(tmp, "w", encoding="utf-8") as fh:
+            json.dump([[th, p, list(out) if out is not None else None] for (th, p), out in bs.memo.items()], fh)
+        os.replace(tmp, f)
+        bs.memo_saved = len(bs.memo)
+    except OSError:
+        pass
 
 
 def axial_limits(bs: BuiltSection) -> tuple[float, float]:
@@ -279,7 +321,10 @@ def domain_points(bs: BuiltSection, key: str, num_theta: int = 73, num: int = 15
     ecl = bs.fy / bs.Es
     phi = np.clip(0.75 + 0.15 * (et - ecl) / (ETL - ecl), 0.75, 0.9)
     D = np.c_[-F[:, 0] / 1e3, F[:, 1] / 1e6, F[:, 2] / 1e6, phi]
-    np.save(f, D)
+    tmp = f"{f}.{os.getpid()}.tmp"      # worker processes may write the same section at once: write, then swap
+    with open(tmp, "wb") as fh:
+        np.save(fh, D)
+    os.replace(tmp, f)
     return D
 
 

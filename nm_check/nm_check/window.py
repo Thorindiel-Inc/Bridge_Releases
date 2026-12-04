@@ -11,17 +11,23 @@ import argparse
 import csv
 import json
 import math
+import multiprocessing as mp
 import os
 import re
 import sys
 import threading
 import traceback
+from concurrent.futures import ProcessPoolExecutor, ThreadPoolExecutor
+from concurrent.futures.process import BrokenProcessPool
 
 from . import __version__
-from .calc import (Surface, design_domain, gsd_load_curve, gsd_points_surface, gsd_points_surface_nominal,
-                   nominal_domain)
+from .calc import (Surface, design_domain, domain_points, gsd_load_curve, gsd_points_surface,
+                   gsd_points_surface_nominal, nominal_domain)
 from .reader import find_export, read_export, read_workbook
 from .run import analyse
+from .section import build
+
+MAX_WORKERS = 8         # groups calculated at the same time (each in its own process, about 200 MB each)
 
 UI = os.path.join(os.path.dirname(os.path.abspath(__file__)), "ui", "window.html")
 SETTINGS = os.path.join(os.environ.get("APPDATA", os.path.expanduser("~")), "nm_check", "settings.json")
@@ -44,6 +50,18 @@ def pier_of(name: str) -> str:
     return m.group(1) if m else ""
 
 
+def _job(g, ep):
+    """One group, in a worker process (or in the window's process when the pool cannot run). Returns
+    (result, prop, key, export): the window rebuilds the section and the surfaces from the domain cache file."""
+    exp = read_export(ep) if ep else None
+    ctx = {}
+    res = analyse(g, exp, True, ctx)
+    if not ctx:
+        return res, None, None, None
+    domain_points(ctx["bs"], ctx["key"])        # the cache file the window reads (ratios made it unless no loads)
+    return res, ctx["prop"], ctx["key"], ctx["exp"]
+
+
 class Api:
     def __init__(self, books=None, gsd_dirs=None):
         self._settings = {"gsd_dirs": [], "books": []}
@@ -61,9 +79,35 @@ class Api:
         self._results = {}          # (book, sheet) -> result dict
         self._ctx = {}              # (book, sheet) -> {'bs','prop','key','exp','lib','gsd'}
         self._lock = threading.Lock()
+        self._jobs = {}             # (book, sheet) -> Future of a group being calculated
+        self._pool = None
+        self._pool_dead = False     # the pool could not start or broke: groups run in this process, one at a time
         self._window = None
         for b in books or []:
             self._open(b)
+
+    # ------------------------------------------------------------ worker processes
+    def _get_pool(self):
+        if self._pool is None and not self._pool_dead:
+            try:
+                n = max(1, min(MAX_WORKERS, (os.cpu_count() or 2) - 1))
+                self._pool = ProcessPoolExecutor(max_workers=n, mp_context=mp.get_context("spawn"))
+            except Exception:
+                self._pool_dead = True
+        return self._pool
+
+    def close(self):
+        """Stop the worker processes (window closed): running groups are dropped."""
+        pool, self._pool, self._pool_dead = self._pool, None, True
+        if pool is None:
+            return
+        procs = list((getattr(pool, "_processes", None) or {}).values())
+        pool.shutdown(wait=False, cancel_futures=True)
+        for p in procs:
+            try:
+                p.terminate()
+            except Exception:
+                pass
 
     # ------------------------------------------------------------ state
     def _save(self):
@@ -142,18 +186,44 @@ class Api:
                 self._groups[path] = []; self._errors[path] = f"{type(e).__name__}: {e}"
             for k in [k for k in self._results if k[0] == path]:
                 self._results.pop(k, None); self._ctx.pop(k, None)
+            for k in [k for k in self._jobs if k[0] == path]:
+                self._jobs.pop(k, None)     # a running job finishes, but its result is not kept
         return self.state()
 
     def analyse(self, book, sheet):
+        """One group. pywebview calls this in its own thread per call, so the page can ask for every group at once:
+        each runs in a worker process; a second call for a group already running waits for the same job."""
+        k = (book, sheet)
         try:
             with self._lock:
-                if (book, sheet) in self._results:
-                    return self._results[(book, sheet)]
+                if k in self._results:
+                    return self._results[k]
                 g = next(g for g in self._groups[book] if g.sheet == sheet)
                 ep = find_export(g.stamp, self._settings["gsd_dirs"]) if self._settings["gsd_dirs"] else None
-                exp = read_export(ep) if ep else None
-                ctx = {}
-                res = analyse(g, exp, True, ctx)
+                fut = self._jobs.get(k)
+                if fut is None:
+                    pool = self._get_pool()
+                    if pool is not None:
+                        try:
+                            fut = pool.submit(_job, g, ep)
+                            self._jobs[k] = fut
+                        except Exception:
+                            self._pool_dead = True
+            out = None
+            if fut is not None:
+                try:
+                    out = fut.result()
+                except BrokenProcessPool:
+                    self._pool_dead = True
+            if out is None:
+                out = _job(g, ep)
+            res, prop, key, exp = out
+            with self._lock:
+                if k in self._results:
+                    return self._results[k]
+                keep = fut is None or self._jobs.get(k) is fut     # False: the workbook was reloaded meanwhile
+                self._jobs.pop(k, None) if keep else None
+                ctx = {"bs": build(prop, g.emf, g.pm), "prop": prop, "key": key, "exp": exp} if prop is not None else {}
                 for r in res.get("loads") or []:
                     r["pier"] = pier_of(r["name"])
                 if ctx:
@@ -165,8 +235,9 @@ class Api:
                     ctx["blocks"] = ex.blocks if ex else []
                     res["has_gsd_points"] = ctx["gsd"] is not None
                 res = _clean(res)
-                self._results[(book, sheet)] = res
-                self._ctx[(book, sheet)] = ctx
+                if keep:
+                    self._results[k] = res
+                    self._ctx[k] = ctx
                 return res
         except Exception as e:
             return {"ok": False, "notes": [f"hata: {type(e).__name__}: {e}"], "trace": traceback.format_exc()[-1500:]}
@@ -257,6 +328,10 @@ def write_csv(res: dict, path: str):
 def static_page(api: Api, out: str, views_per_group: int = 3):
     """Self-contained page with every result (no Python needed to view it): used for checks without a window."""
     data = {"state": api.state(), "results": {}, "views": {}}
+    todo = [(b, g.sheet) for b in api._books for g in api._groups[b] if g.has_gsd]
+    if todo:        # every group at once, as the window's 'Hepsini hesapla'
+        with ThreadPoolExecutor(len(todo)) as tp:
+            list(tp.map(lambda t: api.analyse(*t), todo))
     for b in api._books:
         for g in api._groups[b]:
             if not g.has_gsd:
@@ -302,7 +377,10 @@ def main(argv=None):
         for b in api._books:
             api._groups[b] = [g for g in api._groups[b] if g.group_no in keep or g.group_no is None and not keep]
     if a.static:
-        print(static_page(api, a.static))
+        try:
+            print(static_page(api, a.static))
+        finally:
+            api.close()
         return 0
     import webview
     html = open(UI, encoding="utf-8").read().replace("<!--NM_STATIC-->", "")
@@ -329,6 +407,7 @@ def main(argv=None):
         webview.start(smoke, api._window, private_mode=True)
     else:
         webview.start(private_mode=True)
+    api.close()
     return 0
 
 
