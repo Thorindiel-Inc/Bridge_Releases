@@ -30,6 +30,17 @@ from .section import build
 MAX_WORKERS = 8         # groups calculated at the same time (each in its own process, about 200 MB each)
 
 UI = os.path.join(os.path.dirname(os.path.abspath(__file__)), "ui", "window.html")
+ICON = os.path.join(os.path.dirname(UI), "icon.ico")   # window + taskbar logo (source icon.svg)
+APP_ID = "Bridge.NMKontrolu"                            # own taskbar button, not grouped under pythonw.exe
+
+
+def _own_taskbar_id() -> None:
+    """Give the process its own taskbar id so Windows shows the window's icon instead of Python's."""
+    try:
+        import ctypes
+        ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID(APP_ID)
+    except Exception:
+        pass
 SETTINGS = os.path.join(os.environ.get("APPDATA", os.path.expanduser("~")), "nm_check", "settings.json")
 PIER_RE = re.compile(r"_((?:P\d+)|(?:\d+))_[IJ]$", re.I)
 
@@ -417,6 +428,8 @@ def main(argv=None):
             api.close()
         return 0
     import webview
+    _own_taskbar_id()
+    icon = ICON if os.path.isfile(ICON) else None
     html = open(UI, encoding="utf-8").read().replace("<!--NM_STATIC-->", "")
     api._window = webview.create_window(f"N-M kontrolü · structuralcodes · {__version__}", html=html, js_api=api,
                                        width=1320, height=900, min_size=(900, 600), hidden=a.hidden)
@@ -438,9 +451,9 @@ def main(argv=None):
                 with open(a.smoke_out, "w", encoding="utf-8") as fh:
                     fh.write(line + chr(10))
             win.destroy()
-        webview.start(smoke, api._window, private_mode=True)
+        webview.start(smoke, api._window, private_mode=True, icon=icon)
     else:
-        webview.start(private_mode=True)
+        webview.start(private_mode=True, icon=icon)
     api.close()
     return 0
 
