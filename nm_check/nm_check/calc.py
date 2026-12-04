@@ -42,7 +42,7 @@ def strength(bs: BuiltSection, theta: float, p_kn: float):
     if k in bs.memo:
         return bs.memo[k]
     try:
-        r = bs.sec.section_calculator.calculate_bending_strength(theta=theta, n=-p_kn * 1e3, tol=TOL_N)
+        r = bs.sec.section_calculator.calculate_bending_strength(theta=theta, n=-p_kn * 1e3, tol=TOL_N)  # pyright: ignore[reportArgumentType]  # library hints theta / n as int; floats are right
     except Exception:
         out = None
     else:

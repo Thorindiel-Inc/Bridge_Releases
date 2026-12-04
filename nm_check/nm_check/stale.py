@@ -60,6 +60,7 @@ def check(g, exp) -> dict:
                     break
         values_done = True
         if n_bad:
+            assert worst is not None  # set with every n_bad += 1
             state = "stale"
             lines.append(f"{n_bad} yükte kuvvet bloğu GSD girdisinden farklı; en büyük {worst[2]} {worst[3]:.2f} / GSD {worst[4]:.2f} ({worst[1]})")
         else:

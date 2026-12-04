@@ -18,6 +18,7 @@ import sys
 import threading
 import traceback
 from concurrent.futures import ProcessPoolExecutor, ThreadPoolExecutor
+from typing import Any
 from concurrent.futures.process import BrokenProcessPool
 
 from . import __version__, service
@@ -93,7 +94,7 @@ class Api:
         self._jobs = {}             # (book, sheet) -> Future of a group being calculated
         self._pool = None
         self._pool_dead = False     # the pool could not start or broke: groups run in this process, one at a time
-        self._window = None
+        self._window: Any = None  # the pywebview window, set in main()
         for b in books or []:
             self._open(b)
 

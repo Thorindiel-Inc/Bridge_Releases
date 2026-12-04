@@ -19,10 +19,10 @@ TOL = 1e-6
 
 def _col_row(ref: str) -> tuple[str, int]:
     m = re.match(r"([A-Z]+)(\d+)", ref)
-    return m.group(1), int(m.group(2))
+    return m.group(1), int(m.group(2))  # pyright: ignore[reportOptionalMemberAccess]  # refs are cell addresses
 
 
-def _refs(sheet: str) -> tuple[str, str]:
+def _refs(sheet: str) -> str:
     q = "'" + sheet.replace("'", "''") + "'"
     return (re.escape(q) if re.search(r"[^A-Za-z0-9_]", sheet) else "(?:" + re.escape(q) + "|" + re.escape(sheet) + ")")
 

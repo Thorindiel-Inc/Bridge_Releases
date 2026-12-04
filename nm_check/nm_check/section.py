@@ -189,7 +189,7 @@ def build(prop: dict, emf: bytes, pm_design: list | None = None, integrator: str
     geom = SurfaceGeometry(Polygon(outline, holes_mm), conc, concrete=True)
     for y, z in bars:
         geom = add_reinforcement(geom, (y, z), dbar, steel)
-    sec = BeamSection(geom, integrator=integrator)
+    sec = BeamSection(geom, integrator=integrator)  # pyright: ignore[reportArgumentType]  # "marin" or "fiber" by the callers
     if integrator == "marin" and FAST:
         sec.section_calculator.integrator = FastMarinIntegrator()
     return BuiltSection(sec=sec, outline=outline, holes=holes_mm, bars=bars, dbar=dbar, fc=fc, fy=fy, Es=Es, As=As,

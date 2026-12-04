@@ -55,11 +55,11 @@ def analyse(g: GroupData, exp: ExportData | None = None, do_ratios: bool = True,
             exp = None
             res["export"] = None
     try:
-        bs = build(prop, g.emf, g.pm)
+        bs = build(prop, g.emf, g.pm)  # pyright: ignore[reportArgumentType]  # has_gsd checked above
     except SectionError as e:
         res["notes"].append(f"kesit kurulamadı: {e}")
         return res
-    skey = section_key(prop, g.emf, bs)
+    skey = section_key(prop, g.emf, bs)  # pyright: ignore[reportArgumentType]
     load_strength_cache(bs, skey)
     if ctx is not None:
         ctx.update({"bs": bs, "prop": prop, "key": skey, "exp": exp})

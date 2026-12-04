@@ -15,6 +15,7 @@ import tempfile
 import zipfile
 import xml.etree.ElementTree as ET
 from dataclasses import dataclass, field
+from typing import Any, cast
 
 import openpyxl
 from openpyxl.utils import column_index_from_string, range_boundaries
@@ -96,20 +97,20 @@ def _rels(z: zipfile.ZipFile, path: str) -> dict:
     for e in ET.fromstring(z.read(rp)).findall("pr:Relationship", NS):
         if e.get("TargetMode") == "External":
             continue
-        out[e.get("Id")] = posixpath.normpath(posixpath.join(d, e.get("Target")))
+        out[e.get("Id")] = posixpath.normpath(posixpath.join(d, cast(str, e.get("Target"))))
     return out
 
 
 def _sheet_paths(z: zipfile.ZipFile) -> list[tuple[str, str]]:
     wbx = ET.fromstring(z.read("xl/workbook.xml"))
     r = _rels(z, "xl/workbook.xml")
-    return [(s.get("name"), r[s.get(RID + "id")]) for s in wbx.find("m:sheets", NS)]
+    return [(cast(str, s.get("name")), r[s.get(RID + "id")]) for s in cast(ET.Element, wbx.find("m:sheets", NS))]
 
 
 def _defined_names(z: zipfile.ZipFile) -> tuple[dict, dict]:
     """(workbook-level {name: ref}, sheet-level {sheet name: {name: ref}})"""
     wbx = ET.fromstring(z.read("xl/workbook.xml"))
-    sheets = [s.get("name") for s in wbx.find("m:sheets", NS)]
+    sheets = [s.get("name") for s in cast(ET.Element, wbx.find("m:sheets", NS))]
     glob, local = {}, {}
     dn = wbx.find("m:definedNames", NS)
     if dn is None:
@@ -142,13 +143,13 @@ def _section_picture(z: zipfile.ZipFile, sheet_path: str) -> bytes | None:
         fr = anc.find("xdr:from", NS)
         if fr is None:
             continue
-        row, col = int(fr.find("xdr:row", NS).text) + 1, int(fr.find("xdr:col", NS).text) + 1
+        row, col = int(cast(Any, fr.find("xdr:row", NS)).text) + 1, int(cast(Any, fr.find("xdr:col", NS)).text) + 1
         for pic in anc.iter("{%s}pic" % NS["xdr"]):
             nv = pic.find("xdr:nvPicPr/xdr:cNvPr", NS)
             bl = pic.find(".//a:blip", NS)
             media = drr.get(bl.get(RID + "embed")) if bl is not None else None
             if media and media.lower().endswith(".emf"):
-                cands.append(((nv.get("name") or "").upper(), row, col, media))
+                cands.append(((cast(Any, nv).get("name") or "").upper(), row, col, media))
     named = [c for c in cands if "GSD_KESIT" in c[0]]
     if not named:
         named = [c for c in cands if c[1] <= 60 and c[2] <= 24]
@@ -197,7 +198,7 @@ def read_workbook(path: str, groups: list[int] | None = None) -> list[GroupData]
         wb = openpyxl.load_workbook(copy, read_only=True, data_only=True)
         try:
             from .report_table import read_reports
-            reports = read_reports(z, sheet_paths, data_sheets)
+            reports: dict[str, Any] = read_reports(z, sheet_paths, data_sheets)
         except Exception as e:      # the check is optional: the rest still works
             reports = {"__error__": f"{type(e).__name__}: {e}"}
 
@@ -205,9 +206,9 @@ def read_workbook(path: str, groups: list[int] | None = None) -> list[GroupData]
         gtab = {}
         for nm in ("OA_GRUP_TABLO", "T_GRUP_TABLO"):
             if nm in glob:
-                sh, rng = _split_ref(glob[nm])
-                c0, r0, c1, r1 = range_boundaries(rng)
-                for row in wb[sh].iter_rows(min_row=r0, max_row=r1, min_col=c0, max_col=c1, values_only=True):
+                sh, rng = _split_ref(glob[nm])  # pyright: ignore[reportAssignmentType]  # rng is reused below as the local def rng; here a str
+                c0, r0, c1, r1 = range_boundaries(rng)  # pyright: ignore[reportArgumentType]  # rng is the str from the line above
+                for row in cast(Any, wb[sh].iter_rows(min_row=r0, max_row=r1, min_col=c0, max_col=c1, values_only=True)):
                     if row and _num(row[0]) is not None:
                         gtab[int(row[0])] = (str(row[1] or ""), str(row[2] or "") if len(row) > 2 else "")
                 break
@@ -217,7 +218,7 @@ def read_workbook(path: str, groups: list[int] | None = None) -> list[GroupData]
             names = local[s]
             ws = wb[s]
 
-            def rng(nm, default):
+            def rng(nm, default) -> Any:
                 ref = names.get(nm)
                 return range_boundaries(_split_ref(ref)[1]) if ref else range_boundaries(default)
 
@@ -243,7 +244,7 @@ def read_workbook(path: str, groups: list[int] | None = None) -> list[GroupData]
                 vals = {c: v for c, v in enumerate(row, 1) if v is not None and v != ""}
                 if vals:
                     rows[r_i] = vals
-            cell = lambda r, c: rows.get(r, {}).get(c)
+            cell = cast(Any, lambda r, c: rows.get(r, {}).get(c))
 
             gno = int(no_const) if no_const is not None else None
             if areas["no"]:
@@ -410,7 +411,7 @@ def read_export(path: str) -> ExportData:
                     cols = {str(x).split("(")[0].strip(): k for k, x in enumerate(row) if isinstance(x, str)}
                     continue
                 if cols and _num(row[cols["No"]]) is not None:
-                    get = lambda k: _num(row[cols[k]]) if k in cols else None
+                    get = lambda k: _num(row[cols[k]]) if k in cols else None  # pyright: ignore[reportOptionalSubscript]  # cols is a dict here (checked on the line above)
                     rec = (get("Pu"), get("My"), get("Mz"), get("εst"), get("redu. factor"))
                     e.blocks[-1][1].append(rec)
                     if ang != "dup":
