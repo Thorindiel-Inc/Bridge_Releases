@@ -79,15 +79,26 @@ button:focus-visible,select:focus-visible,input:focus-visible{outline:2px solid 
 .t.big .v small{font-size:15px;color:var(--muted);font-weight:400;margin-left:6px}
 .t .v.ok{color:var(--ok)} .t .v.bad{color:var(--bad)} .t .v.na{color:var(--muted)}
 .t.link{cursor:pointer}.t.link:hover{border-color:#afb8c1}
+.t.link:focus-visible{outline:2px solid var(--blue);outline-offset:1px}
+.t .v.warn{color:var(--warn)}
+.lt tr[data-n]:focus-visible{outline:2px solid var(--blue);outline-offset:-2px}
+@media (max-width:1150px){.kpis > .t:last-child:nth-child(odd){grid-column:1 / -1}}
 /* service stresses (AASHTO 5.6.7) */
-.svh{display:flex;align-items:center;gap:18px;flex-wrap:wrap;padding:8px 12px;border-bottom:1px solid var(--line);background:var(--panel)}
+.svh{display:flex;align-items:center;gap:4px 18px;flex-wrap:wrap;padding:8px 12px;border-bottom:1px solid var(--line);background:var(--panel)}
 .svh .mat,.svh .ref{font-size:12px;color:var(--muted)}
 .svh .ge{display:flex;align-items:center;gap:6px;font-size:12px;color:var(--muted)}
 .svh .ge input{width:52px;font:inherit;font-size:12px;padding:3px 6px;border:1px solid var(--line);border-radius:4px;text-align:right;color:var(--ink)}
+.svh .ge input.err{border-color:var(--bad);background:#fdecea}
+.svh .gerr{flex-basis:100%;font-size:12px;color:var(--bad)}
+.svh .mat.line{flex-basis:100%}
 .svh .sp{flex:1}
 table.sv th,table.sv td{padding:4px 8px;line-height:16px}
-table.sv th.g{text-align:center;color:var(--ink);background:#fff;border-bottom:1px solid var(--line);position:static}
-table.sv th{position:static}
+table.sv thead{position:sticky;top:0;z-index:1}
+table.sv th{position:static;white-space:nowrap}
+table.sv th.g{text-align:center;color:var(--ink);background:#fff;box-shadow:inset 0 -1px var(--line)}
+table.sv td.dash{color:var(--muted)}
+table.sv td.res.warn{color:var(--warn)}
+table.sv tr.unsolved td{background:#fff8e6}
 table.sv .sep{border-left:1px solid var(--line)}
 table.sv td.res{text-align:left;font-weight:600}
 table.sv td.res.ok{color:var(--ok)} table.sv td.res.bad{color:var(--bad)} table.sv td.res.na{color:var(--muted);font-weight:400}
@@ -140,6 +151,8 @@ const f0 = v => v == null ? '—' : Math.round(v).toLocaleString('tr-TR');
 const f3 = v => v == null ? '—' : (Math.round(v * 1000) / 1000).toFixed(3).replace('.', ',');
 const pc = (x, d = 2) => x == null ? '—' : (x >= 0 ? '+' : '−') + Math.abs(x).toFixed(d).replace('.', ',') + ' %';
 const num = (v, d) => v == null ? '—' : Number(v).toLocaleString('tr-TR', {maximumFractionDigits: d, minimumFractionDigits: d});
+const minus = s => s.replace(/^-/, '−');     // true minus sign (owner 2026-12-04: service box, tile, Tüm gruplar service columns)
+const numS = (v, d) => minus(num(v, d)), f0S = v => minus(f0(v));
 
 // ---------------------------------------------------------------- bridge
 let API = null;
@@ -365,45 +378,53 @@ function svcCount(res){
   return {rows, ev, needed, bad, err: ev.filter(([, e]) => e.v === 'hata').length};
 }
 function svcWhy(r, e, sv){
-  return e.v === 'fss' ? `${esc(r.name)}: fss ${num(r.fss, 1)} > 0,6 fy = ${num(sv.fss_limit, 0)} MPa`
-    : `${esc(r.name)}: s ${f0(r.s)} > s sınırı ${f0(e.sl)} mm`;
+  return e.v === 'fss' ? `${esc(r.name)}: fss ${numS(r.fss, 1)} > 0,6 fy = ${num(sv.fss_limit, 0)} MPa`
+    : `${esc(r.name)}: s ${f0(r.s)} > s sınırı ${f0S(e.sl)} mm`;
 }
+const SVC_NEXT = 'bu yük kontrol edilmedi; yük değerlerini veya kesiti kontrol edin';
+const GAMMA_ERR = 'Geçersiz γe: 0 ile 2 arası bir sayı yazın (örn. 0,75)';
 function svcTile(){
   const sv = S.res.service, sm = S.res.summary || {}, c = svcCount(S.res);
-  const k = 'Çatlak kontrolü, Servis 1 (AASHTO 5.6.7)';
+  const k = 'Servis gerilmeleri, Servis 1 (AASHTO 5.6.7)';
   if (!c.rows.length) return `<div class="t"><span class="k">${k}</span><span class="v na">—</span><span class="n">${esc(((sv && sv.notes) || ['Servis 1 yükü yok']).join(' · '))}</span></div>`;
   const v = c.bad.length ? `${c.bad.length} yük sağlamıyor` : c.err ? `${c.err} yük çözülemedi` : c.needed ? 'sağlıyor' : 'gerekmez';
-  const vc = c.bad.length || c.err ? 'bad' : c.needed ? 'ok' : 'na';
+  const vc = c.bad.length ? 'bad' : c.err ? 'warn' : c.needed ? 'ok' : 'na';
+  const unsolved = c.ev.filter(([, e]) => e.v === 'hata').map(([x]) => x);
   const n = c.bad.length ? svcWhy(c.bad[0][0], c.bad[0][1], sv)
-    : `${c.needed} / ${c.rows.length} yükte gerekli · fss en büyük ${num(sm.svc_fss_max, 1)} MPa · σc ${num(sm.svc_sc_min, 2)} MPa`;
-  return `<div class="t link" data-go="svc" title="Servis gerilmeleri kutusuna git"><span class="k">${k}</span><span class="v ${vc}">${v}</span><span class="n">${n}</span></div>`;
+    : c.err ? `${esc(unsolved[0].name)}: ${SVC_NEXT}`
+    : `${c.needed} / ${c.rows.length} yükte gerekli · fss en büyük ${numS(sm.svc_fss_max, 1)} MPa · en büyük beton basıncı σc ${numS(sm.svc_sc_min, 2)} MPa`;
+  return `<div class="t link" data-go="svc" tabindex="0" role="button" title="Servis gerilmeleri kutusuna git"><span class="k">${k}</span><span class="v ${vc}">${v}</span><span class="n">${n}</span></div>`;
 }
 function svcBox(){
   const sv = S.res.service; if (!sv || !(sv.rows || []).length) return '';
   const g = gammaE(), rows = sv.rows.filter(r => !S.pier || r.pier === S.pier).slice().sort((a, b) => (b.fss ?? -1) - (a.fss ?? -1));
+  const dash = n => '<td class="dash">—</td>'.repeat(n);
   const tr = r => {
     const e = svcEval(r, sv, g), pick = S.pick && S.pick.name === r.name ? ' pick' : '', bad = e.v === 'fss' || e.v === 's';
-    const head = `<td class="l">${esc(r.name)}</td><td class="l">${esc(r.pier || '')}</td><td>${f0(r.Pu)}</td><td>${f0(r.My)}</td><td>${f0(r.Mz)}</td>`;
-    if (e.v === 'hata') return `<tr data-n="${esc(r.name)}" class="fail${pick}">${head}<td class="sep skip" colspan="10">${esc(r.error)}</td><td class="sep res bad">çözülemedi</td></tr>`;
+    const head = `<td class="l">${esc(r.name)}</td><td class="l">${esc(r.pier || '')}</td><td>${f0S(r.Pu)}</td><td>${f0S(r.My)}</td><td>${f0S(r.Mz)}</td>`;
+    if (e.v === 'hata') return `<tr data-n="${esc(r.name)}" tabindex="0" class="unsolved${pick}">${head}<td class="sep skip" colspan="10">${esc(r.error)} · ${SVC_NEXT}</td><td class="sep res warn">çözülemedi</td></tr>`;
     const over = r.fss > sv.fss_limit ? 'over' : '';
-    const stress = `<td class="sep">${num(r.sc, 2)}</td><td class="${over}">${num(r.fss, 1)}</td><td class="${over}">${num(r.fss_ratio, 2)}</td><td class="sep">${num(r.trig, 2)}</td>`;
+    const stress = `<td class="sep">${numS(r.sc, 2)}</td><td class="${over}">${numS(r.fss, 1)}</td><td class="${over}">${numS(r.fss_ratio, 2)}</td><td class="sep">${numS(r.trig, 2)}</td>`;
     let geo;
-    if (e.v === 'gerekmez') geo = `<td class="sep skip" colspan="6">brüt kesitte çekme 0,8 fr altında: 5.6.7 gerekmez</td>`;
+    if (e.v === 'gerekmez') geo = `<td class="sep dash">—</td>${dash(2)}<td class="sep dash">—</td>${dash(2)}`;
     else if (e.sl == null) geo = `<td class="sep skip" colspan="6">donatıda çekme yok</td>`;
     else { const q = r.s != null && e.sl > 0 ? r.s / e.sl : null, w = q == null ? 0 : Math.min(q, 1.1) * 100;
-      geo = `<td class="sep">${f0(r.dc)}</td><td>${f0(r.h)}</td><td>${num(r.beta_s, 3)}</td><td class="sep">${f0(r.s)}</td><td class="${e.v === 's' ? 'over' : ''}">${f0(e.sl)}</td>
+      geo = `<td class="sep">${f0(r.dc)}</td><td>${f0(r.h)}</td><td>${num(r.beta_s, 3)}</td><td class="sep">${f0(r.s)}</td><td class="${e.v === 's' ? 'over' : ''}">${f0S(e.sl)}</td>
       <td><div class="gauge${e.v === 's' ? ' bad' : ''}"><span class="tr"><span class="f" style="width:${w.toFixed(0)}px"></span><span class="lim"></span></span><span class="x">${q == null ? '—' : num(q, 2)}</span></div></td>`; }
     const res = `<td class="sep res ${bad ? 'bad' : e.v === 'saglar' ? 'ok' : 'na'}">${SVC_TXT[e.v]}</td>`;
-    return `<tr data-n="${esc(r.name)}" class="${bad ? 'fail' : ''}${pick}">${head}${stress}${geo}${res}</tr>`;
+    return `<tr data-n="${esc(r.name)}" tabindex="0" class="${bad ? 'fail' : ''}${pick}">${head}${stress}${geo}${res}</tr>`;
   };
+  const gBad = S.gErr != null;
   return `<div class="box" id="svc"><div class="svh"><b>Servis gerilmeleri, Servis 1</b>
-  <span class="mat">çatlamış elastik kesit: beton yalnız basınç, Ec ${f0(sv.Ec)} MPa; çelik Es ${f0(sv.Es)} MPa (n = ${num(sv.n, 2)})</span><span class="sp"></span>
-  <label class="ge">γe <input id="inGamma" value="${num(g, 2)}" inputmode="decimal" aria-label="γe, maruziyet katsayısı"> <span>Sınıf 1 = 1,00, Sınıf 2 = 0,75</span></label><span class="ref">AASHTO 2020 5.6.7</span></div>
-  <div style="max-height:420px;overflow:auto"><table class="sv lt">
-  <tr><th class="g" colspan="5">Yük (kN, kNm)</th><th class="g sep" colspan="3">Gerilmeler (MPa)</th><th class="g sep">Tetik</th><th class="g sep" colspan="3">Geometri (mm), yükün kendi doğrultusunda</th><th class="g sep" colspan="3">Donatı aralığı (mm)</th><th class="g sep" rowspan="2" style="vertical-align:bottom;text-align:left">5.6.7</th></tr>
-  <tr><th class="l">Yük</th><th class="l">Ayak</th><th>Pu</th><th>My</th><th>Mz</th><th class="sep" title="çatlamış kesitte en büyük beton basıncı (− basınç)">σc en büyük basınç</th><th title="en çok zorlanan çubukta çekme gerilmesi">fss</th><th>fss / 0,6 fy</th><th class="sep" title="brüt (çatlamamış) kesitte en büyük çekme / 0,8 fr; 1'den büyükse 5.6.7 uygulanır">çekme / 0,8 fr</th><th class="sep" title="çekme yüzünden en çok zorlanan çubuğun merkezine">dc</th><th title="kesitin gerilme doğrultusundaki derinliği">h</th><th>βs</th><th class="sep" title="en çok zorlanan çubuğun dış sıradaki komşularına merkezden uzaklığı: en yakını ve öbür yandaki en yakını, büyüğü">s</th><th>s sınırı</th><th>s / s sınırı</th></tr>
-  ${rows.map(tr).join('')}</table></div>
-  <div class="foot">s sınırı = 123 000 γe / (βs fss) − 2 dc, βs = 1 + dc / (0,7 (h − dc)); fss ≤ 0,6 fy = ${num(sv.fss_limit, 0)} MPa. 5.6.7 yalnız brüt kesitteki en büyük çekme 0,8 fr'yi aşan yüklerde uygulanır; fr = 0,24 √f'c (ksi) = ${num(sv.fr, 2)} MPa (5.4.2.6, normal beton λ = 1). dc, h ve s kesit resminden, çatlamış kesitin gerilme düzlemi doğrultusunda ölçülür; s, en çok zorlanan çubuğun dış sıradaki iki yanındaki komşularından uzak olanına (köşede iki yüzdeki, açık sıranın ucunda tek komşu). γe değiştiğinde sınırlar hemen yeniden hesaplanır ve bu bilgisayarda saklanır. Satıra tıklayın: yük P-M grafiğinde gösterilir.</div></div>`;
+  <span class="mat">${rows.length} yük · satıra tıklayın: yük grafikte gösterilir</span><span class="sp"></span>
+  <label class="ge" title="γe değiştiğinde sınırlar hemen yeniden hesaplanır ve bu bilgisayarda saklanır">γe (maruziyet) <input id="inGamma" class="${gBad ? 'err' : ''}" value="${gBad ? esc(S.gErr) : num(g, 2)}" inputmode="decimal" aria-label="γe, maruziyet katsayısı"${gBad ? ' aria-invalid="true" aria-describedby="gErr"' : ''}> <span>Maruziyet sınıfı 1 = 1,00, sınıf 2 = 0,75</span></label><span class="ref">AASHTO 2020 5.6.7</span>
+  <span class="mat line">çatlamış elastik kesit: beton yalnız basınç, Ec ${f0(sv.Ec)} MPa; çelik Es ${f0(sv.Es)} MPa (n = ${num(sv.n, 2)})</span>
+  ${gBad ? `<span class="gerr" id="gErr" role="alert">${GAMMA_ERR}; hesap ${num(g, 2)} ile kalır.</span>` : ''}</div>
+  <div style="max-height:420px;overflow:auto"><table class="sv lt"><thead>
+  <tr><th class="g" colspan="5">Yük (kN, kNm)</th><th class="g sep" colspan="3">Gerilmeler (MPa)</th><th class="g sep">Şart</th><th class="g sep" colspan="3">Geometri (mm), yükün kendi doğrultusunda</th><th class="g sep" colspan="3">Donatı aralığı (mm)</th><th class="g sep" rowspan="2" style="vertical-align:bottom;text-align:left">5.6.7</th></tr>
+  <tr><th class="l">Yük</th><th class="l">Ayak / eleman</th><th>Pu</th><th>My</th><th>Mz</th><th class="sep" title="çatlamış kesitte en büyük beton basıncı (− basınç)">en büyük beton<br>basıncı σc</th><th title="en çok zorlanan çubukta çekme gerilmesi">fss</th><th>fss / 0,6 fy</th><th class="sep" title="brüt (çatlamamış) kesitte en büyük çekme / 0,8 fr; 1'den büyükse 5.6.7 uygulanır">çekme / 0,8 fr</th><th class="sep" title="çekme yüzünden en çok zorlanan çubuğun merkezine; kesit resminden, çatlamış kesitin gerilme düzlemi doğrultusunda ölçülür">dc</th><th title="kesitin gerilme doğrultusundaki derinliği; kesit resminden, çatlamış kesitin gerilme düzlemi doğrultusunda ölçülür">h</th><th>βs</th><th class="sep" title="en çok zorlanan çubuğun dış sıradaki komşularına merkezden uzaklığı: en yakını ve öbür yandaki en yakını, büyüğü (köşede iki yüzdeki, açık sıranın ucunda tek komşu)">s</th><th>s sınırı</th><th>s / s sınırı</th></tr></thead>
+  <tbody>${rows.map(tr).join('')}</tbody></table></div>
+  <div class="foot">s sınırı = 123 000 γe / (βs fss) − 2 dc, βs = 1 + dc / (0,7 (h − dc)); fss ≤ 0,6 fy = ${num(sv.fss_limit, 0)} MPa. 5.6.7 yalnız brüt kesitteki en büyük çekme 0,8 fr'yi aşan yüklerde uygulanır; fr = 0,24 √f'c (ksi) = ${num(sv.fr, 2)} MPa (5.4.2.6, normal beton λ = 1).</div></div>`;
 }
 
 function layersBar(){
@@ -446,7 +467,7 @@ function loadsTable(){
   <label style="font-size:12px">Göster <select id="selShow"><option value="25" ${S.show === 25 ? 'selected' : ''}>En büyük 25</option><option value="100" ${S.show === 100 ? 'selected' : ''}>100</option><option value="0" ${!S.show ? 'selected' : ''}>Tümü (${total})</option></select></label>
   <label style="font-size:12px">Sırala <select id="selSort"><option value="g" ${S.sort === 'g' ? 'selected' : ''}>GSD oranı ↓</option><option value="l" ${S.sort === 'l' ? 'selected' : ''}>Kütüphane oranı ↓</option><option value="d" ${S.sort === 'd' ? 'selected' : ''}>Fark ↑ (en düşük önce)</option><option value="a" ${S.sort === 'a' ? 'selected' : ''}>Pu/(Ag·fck) ↓</option><option value="n" ${S.sort === 'n' ? 'selected' : ''}>Ad</option></select></label></div>
   <div style="max-height:420px;overflow:auto"><table class="lt"><tr><th class="l">#</th><th class="l">Yük kombinasyonu</th><th class="l">Ayak/eleman</th><th class="l">Tür</th><th>Pu (kN)</th><th>My (kNm)</th><th>Mz (kNm)</th><th>GSD oranı</th><th>Kütüphane oranı</th>${hasPts ? '<th title="GSD\'nin kendi düzenli noktalarından">GSD noktaları</th>' : ''}<th>Fark</th><th title="Pu / (Ag·fck), sınır ${num((S.res.summary || {}).n_limit, 2)}">Pu/(Ag·fck)</th></tr>
-  ${L.map((x, i) => `<tr data-n="${esc(x.name)}" class="${S.pick && S.pick.name === x.name ? 'pick' : ''}"><td class="l muted">${i + 1}</td><td class="l">${esc(x.name)}</td><td class="l">${esc(x.pier || '')}</td><td class="l muted">${esc(x.kind)}</td><td>${f0(x.Pu)}</td><td>${f0(x.My)}</td><td>${f0(x.Mz)}</td><td><b>${f3(x.r_gsd)}</b></td><td>${f3(x.r_lib)}</td>${hasPts ? `<td>${f3(x.r_gsd_pts)}</td>` : ''}<td>${pc(x.diff, 1)}</td><td class="${x.n_ratio > (S.res.summary || {}).n_limit ? 'flag' : ''}">${f3(x.n_ratio)}</td></tr>`).join('')}</table></div>
+  ${L.map((x, i) => `<tr data-n="${esc(x.name)}" tabindex="0" class="${S.pick && S.pick.name === x.name ? 'pick' : ''}"><td class="l muted">${i + 1}</td><td class="l">${esc(x.name)}</td><td class="l">${esc(x.pier || '')}</td><td class="l muted">${esc(x.kind)}</td><td>${f0(x.Pu)}</td><td>${f0(x.My)}</td><td>${f0(x.Mz)}</td><td><b>${f3(x.r_gsd)}</b></td><td>${f3(x.r_lib)}</td>${hasPts ? `<td>${f3(x.r_gsd_pts)}</td>` : ''}<td>${pc(x.diff, 1)}</td><td class="${x.n_ratio > (S.res.summary || {}).n_limit ? 'flag' : ''}">${f3(x.n_ratio)}</td></tr>`).join('')}</table></div>
   <div class="muted" style="font-size:11px;padding:6px 12px">Oran = başlangıçtan yük noktasına ışın / kapasite yüzeyi (GSD'nin yöntemi). İki eksenli kutu kesit yüklerinde GSD, her yük için kendi eğrisini kullandığından kütüphaneden %7'ye kadar yüksek (güvenli yönde) oran verebilir; "GSD noktaları" sütunu bu payı ayırır.${(S.res.notes || []).some(n => AXIAL_NOTE.test(n)) ? " Yalnız eksenel yüklerde GSD oranı φ'siz P0'a göredir (ölçüldü 2026-12-01); kütüphane φ·P0 kullanır." : ''}</div></div>`;
 }
 
@@ -477,14 +498,15 @@ function overview(){
     if (!r.ok) return `<tr data-s="${esc(g.sheet)}">${head}<td class="l cr" colspan="14">${esc((r.notes || []).join(' · '))}</td></tr>`;
     const sm = r.summary || {}, c = svcCount(r);
     const svc = !c.rows.length ? '<td class="l muted">—</td>'
-      : c.bad.length || c.err ? `<td class="l cr" title="${esc(c.bad.map(([x, e]) => svcWhy(x, e, r.service)).join('\n'))}">${c.bad.length ? `${c.bad.length} / ${c.needed} sağlamıyor` : `${c.err} çözülemedi`}</td>`
+      : c.bad.length ? `<td class="l cr" title="${esc(c.bad.map(([x, e]) => svcWhy(x, e, r.service)).join('\n'))}">${c.bad.length} / ${c.needed} sağlamıyor</td>`
+      : c.err ? `<td class="l ca" title="${esc(SVC_NEXT)}">${c.err} yük çözülemedi</td>`
       : c.needed ? `<td class="l cg">${c.needed} / ${c.needed} sağlıyor</td>` : '<td class="l muted">gerekmez</td>';
     return `<tr data-s="${esc(g.sheet)}">${head}<td class="l">${stalePill(r.stale)}</td><td class="l">${repPill(r.report)}</td>
       <td class="${cRatio(sm.r_gsd_max)}"><b>${f3(sm.r_gsd_max)}</b></td><td>${f3(sm.r_lib_max)}</td><td class="${cDiff(sm.r_diff_max)}">${pc(sm.r_diff_max, 1)}</td>
       <td class="${cDiff(sm.pm_max_diff)}">${pc(sm.pm_max_diff, 2)}</td><td class="${cDiff(sm.kp_max_diff)}">${pc(sm.kp_max_diff, 2)}</td>
       <td>${num(sm.rho, 2)}</td><td class="${cAx(sm.n_ratio_max, sm.n_limit)}">${f3(sm.n_ratio_max)}</td>
       <td>${sm.space_min != null ? f0(sm.space_min) + ' – ' + f0(sm.space_max) : '—'}</td><td class="muted">${r.export ? 'var' : 'yok'}</td>
-      <td style="border-left:1px solid var(--line)">${num(sm.svc_fss_max, 1)}</td><td>${num(sm.svc_sc_min, 2)}</td>${svc}</tr>`;
+      <td style="border-left:1px solid var(--line)">${numS(sm.svc_fss_max, 1)}</td><td>${numS(sm.svc_sc_min, 2)}</td>${svc}</tr>`;
   };
   return `<div style="display:flex;gap:10px;align-items:baseline;flex-wrap:wrap"><b style="font-size:16px">${esc(b.name)} · tüm gruplar</b>
   <span class="muted" style="font-size:12px">${done}/${todo} grup hesaplandı · satıra tıklayın: grup sayfası</span><span style="flex:1"></span>
@@ -493,9 +515,9 @@ function overview(){
   <th title="GSD'nin en büyük P-My/Mz oranı; yeşil < 0,90, sarı 0,90-1,00, kırmızı > 1,00">En büyük oran GSD</th><th>kütüphane</th><th title="oran ≥ 0,3 yüklerde kütüphane / GSD; yeşil ≤ %3, sarı ≤ %7, kırmızı > %7">Oran farkı</th>
   <th title="P-M tasarım eğrisi, açı 0°, M ≥ %5 Mmaks">P-M farkı</th><th title="φMn ve Mn (P = 0), dengeli nokta, açı 0° ve 90°: en büyük fark">Karakt. nokta farkı</th>
   <th>ρ (%)</th><th title="en büyük Pu / (Ag·fck); kırmızı > 0,20">Pu/(Ag·fck)</th><th title="merkezden merkeze, en yakın komşu (resimden)">Çubuk aralığı (mm)</th><th>Dışa aktarım</th>
-  <th style="border-left:1px solid var(--line)" title="Servis 1 yüklerinde çatlamış kesit, en çok zorlanan çubuk">Servis 1 fss en büyük (MPa)</th><th title="Servis 1, çatlamış kesitte en büyük beton basıncı (− basınç)">σc en büyük (MPa)</th><th class="l" title="AASHTO 2020 5.6.7, γe ${num(gammaE(), 2)}: sağlamayan / gerekli yük sayısı">5.6.7</th></tr>
+  <th style="border-left:1px solid var(--line)" title="Servis 1 yüklerinde çatlamış kesit, en çok zorlanan çubuk">Servis 1 fss en büyük (MPa)</th><th title="Servis 1, çatlamış kesitte en büyük beton basıncı (− basınç)">en büyük beton basıncı σc (MPa)</th><th class="l" title="AASHTO 2020 5.6.7, γe ${num(gammaE(), 2)}: sağlamayan / gerekli yük sayısı">5.6.7</th></tr>
   ${gs.map(row).join('')}</table></div>
-  <div class="muted" style="font-size:11px">Renkler (sahip 2026-12-01): GSD oranı yeşil &lt; 0,90, sarı 0,90-1,00, kırmızı &gt; 1,00 · kütüphane / GSD farkları yeşil ≤ %3, sarı %3-7, kırmızı &gt; %7 · Pu/(Ag·fck) kırmızı &gt; 0,20 · çubuk aralığı renksiz. GSD güncel mi: yük adları ve (dışa aktarım bulunduğunda) değerleri kuvvet bloğuyla, zamanı kuvvet damgalarıyla. Rapor tablosu: basılı en büyük oranlar = veri sayfasının P-My/Mz oranları (son kayıttaki değerler). Servis 1 sütunları: çatlamış elastik kesit; 5.6.7 (γe ${num(gammaE(), 2)}) yalnız brüt kesitte çekme 0,8 fr'yi aşan yüklerde, "gerekmez" = hiçbir yükte aşmıyor.</div>`;
+  <div class="muted" style="font-size:11px">Renkler (sahip 2026-12-01): GSD oranı yeşil &lt; 0,90, sarı 0,90-1,00, kırmızı &gt; 1,00 · kütüphane / GSD farkları yeşil ≤ %3, sarı %3-7, kırmızı &gt; %7 · Pu/(Ag·fck) kırmızı &gt; 0,20 · çubuk aralığı renksiz. GSD güncel mi: yük adları ve (dışa aktarım bulunduğunda) değerleri kuvvet bloğuyla, zamanı kuvvet damgalarıyla. Rapor tablosu: basılı en büyük oranlar = veri sayfasının P-My/Mz oranları (son kayıttaki değerler). Servis 1 sütunları: çatlamış elastik kesit; 5.6.7 (γe ${num(gammaE(), 2)}) yalnız brüt kesitte çekme 0,8 fr'yi aşan yüklerde, "gerekmez" = hiçbir yükte aşmıyor; sarı = en az bir yük çözülemedi (kontrol edilmedi).</div>`;
 }
 async function runAll(){
   const b = curBook(); if (!b || S.allRun) return;
@@ -558,10 +580,25 @@ document.addEventListener('change', async e => {
   else if (t.id === 'selOne'){ pick(t.value); }
   else if (t.id === 'selShow'){ S.show = +t.value; render(); }
   else if (t.id === 'selSort'){ S.sort = t.value; render(); }
-  else if (t.id === 'inGamma'){ S.state = await API.set_gamma_e(t.value); render(); }
+  else if (t.id === 'inGamma'){      // same range as Api.set_gamma_e: 0 < γe <= 2; a wrong value stays in the field with a message
+    const x = Number(String(t.value).trim().replace(',', '.'));
+    if (String(t.value).trim() !== '' && Number.isFinite(x) && x > 0 && x <= 2){ S.gErr = null; S.state = await API.set_gamma_e(t.value); }
+    else S.gErr = t.value;
+    render(); }
 });
 function closeMenu(){ $('mFiles').classList.remove('on'); $('bFiles').setAttribute('aria-expanded', 'false'); }
-document.addEventListener('keydown', e => { if (e.key === 'Escape' && $('mFiles').classList.contains('on')){ closeMenu(); $('bFiles').focus(); } });
+document.addEventListener('keydown', async e => {
+  if (e.key === 'Escape' && $('mFiles').classList.contains('on')){ closeMenu(); $('bFiles').focus(); return; }
+  if (e.key !== 'Enter' && e.key !== ' ') return;
+  const t = e.target;
+  if (t.matches && t.matches('[data-go]')){ e.preventDefault(); t.click(); return; }
+  if (t.matches && t.matches('tr[data-n]')){      // keyboard = click; the page is re-drawn, so focus goes back to the same row of the same table
+    e.preventDefault(); const inSvc = !!t.closest('#svc'), name = t.dataset.n;
+    await pick(name);
+    const back = [...document.querySelectorAll('tr[data-n]')].find(x => x.dataset.n === name && !!x.closest('#svc') === inSvc);
+    if (back) back.focus();
+  }
+});
 document.addEventListener('click', async e => {
   if (!e.target.closest('#bFiles')) closeMenu();
   const go = e.target.closest('[data-go]');
