@@ -8,8 +8,8 @@ Option Explicit
 ' ============================================================================
 
 Private Const SCRIPT_ID As String = "manuals"
-Private Const SCRIPT_VERSION As String = "2026-12-08a"
-Private Const SCRIPT_CHANGELOG As String = "New manual: MIDAS_DYN (midas-dyn-read: frequencies, EN 1990 Annex A2 displacements and 4 model / mode-shape pictures from the dynamic superstructure model into 3_DYN and 3_DYN_Y). 2026-12-04d: MIDAS_KOPRU section 10c: Kenar ayak gate (piled abutments in the seismic model), the KA_YAY pull and the PY band of the KA file. 2026-12-04b: MIDAS_USTYAPI: the extra LM71 cases only when they differ from LM71. 2026-12-04a: MIDAS_TEMEL: Zemin yaylari 4 = p-y initial. 2026-12-03b: New pages: MAKROLAR window (fields by choice), MIDAS_TEMEL, MIDAS_KAZIK, TEMEL_GRUP and the PY import, TDTH; MIDAS_KOPRU pile foundation gate and TEMEL_YAY_CEK; Builders confirm box Yes = build, No = stop"
+Private Const SCRIPT_VERSION As String = "2026-12-08b"
+Private Const SCRIPT_CHANGELOG As String = "MIDAS_DYN 2026-12-08b: mode-shape figures on 3_DYN_Y include the right-hand Civil NX legend captured at the slot aspect ratio. 2026-12-08a: New manual MIDAS_DYN (midas-dyn-read: frequencies, EN 1990 Annex A2 displacements and 4 model / mode-shape pictures from the dynamic superstructure model into 3_DYN and 3_DYN_Y). 2026-12-04d: MIDAS_KOPRU section 10c: Kenar ayak gate, KA_YAY pull and KA PY band. 2026-12-04b: MIDAS_USTYAPI: extra LM71 cases only when they differ from LM71. 2026-12-04a: MIDAS_TEMEL: Zemin yaylari 4 = p-y initial. 2026-12-03b: MAKROLAR window, MIDAS_TEMEL, MIDAS_KAZIK, TEMEL_GRUP, TDTH; MIDAS_KOPRU pile gate and TEMEL_YAY_CEK"
 
 Public Sub KILAVUZ_AC()
     Dim d As String
@@ -462,7 +462,7 @@ Private Function P2_1() As String
     s = s & "</nav>" & vbLf
     s = s & "<main>" & vbLf
     s = s & "<h1 id=""midas_dyn-reference-manual"">MIDAS_DYN - reference manual</h1>" & vbLf
-    s = s & "<p>Macro <code>scripts/midas/MIDAS_DYN.bas</code>, version <strong>2026-12-08a</strong> (SCRIPT_ID <code>midas-dyn-read</code>, needs <code>midas-core</code>)." & vbLf
+    s = s & "<p>Macro <code>scripts/midas/MIDAS_DYN.bas</code>, version <strong>2026-12-08b</strong> (SCRIPT_ID <code>midas-dyn-read</code>, needs <code>midas-core</code>)." & vbLf
     s = s & "It reads modal frequencies, EN 1990 Annex A2 traffic-safety and passenger-comfort displacements, and four" & vbLf
     s = s & "model / mode-shape figures from the analysed <strong>dynamic superstructure model</strong> open in <strong>MIDAS Civil NX</strong>" & vbLf
     s = s & "through the MAPI REST API into the span's <code>3&lt;X&gt;_DYN</code> and <code>3&lt;X&gt;_DYN_Y</code> sheets of the main workbook." & vbLf
@@ -671,12 +671,12 @@ Private Function P2_2() As String
     s = s & "<tr>" & vbLf
     s = s & "<td>Page 2 (<code>&#350;ekil 13</code>)</td>" & vbLf
     s = s & "<td>Single wide frame</td>" & vbLf
-    s = s & "<td>Post-processing solid deformed shape (<code>VibrationModeShapes</code>, <code>Mode &lt;m0&gt;</code>, <code>Md-XYZ</code>, <code>SCALE_FACTOR = 1</code>, 12-colour RGB contour, no legend, supports/springs hidden)</td>" & vbLf
+    s = s & "<td>Post-processing solid deformed shape (<code>VibrationModeShapes</code>, <code>Mode &lt;m0&gt;</code>, <code>Md-XYZ</code>, <code>SCALE_FACTOR = 1</code>, 12-colour RGB contour, right-hand legend, supports/springs hidden; captured at the slot aspect ratio, <code>2200 px</code> wide at <code>Ekran boyutu</code>, so the full legend is legible and never cropped)</td>" & vbLf
     s = s & "</tr>" & vbLf
     s = s & "<tr>" & vbLf
     s = s & "<td>Page 3 (<code>&#350;ekil 14</code>)</td>" & vbLf
     s = s & "<td>Single wide frame</td>" & vbLf
-    s = s & "<td>Post-processing solid deformed shape (<code>VibrationModeShapes</code>, <code>Mode &lt;mT&gt;</code>, <code>Md-XYZ</code>, <code>SCALE_FACTOR = 1</code>, 12-colour RGB contour, no legend, supports/springs hidden)</td>" & vbLf
+    s = s & "<td>Post-processing solid deformed shape (<code>VibrationModeShapes</code>, <code>Mode &lt;mT&gt;</code>, <code>Md-XYZ</code>, <code>SCALE_FACTOR = 1</code>, 12-colour RGB contour, right-hand legend, supports/springs hidden; captured at the slot aspect ratio, <code>2200 px</code> wide at <code>Ekran boyutu</code>, so the full legend is legible and never cropped)</td>" & vbLf
     s = s & "</tr>" & vbLf
     s = s & "</tbody>" & vbLf
     s = s & "</table></div>" & vbLf

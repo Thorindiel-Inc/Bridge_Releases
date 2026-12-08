@@ -39,8 +39,8 @@ Private Declare PtrSafe Function ShowWindow Lib "user32" (ByVal h As LongPtr, By
 '  Pictures on 3<X>_DYN_Y (4 shapes across 3 landscape pages, MIDAS_MOD style):
 '    Page 1 (M_DYN_SEKIL_1, C29)  left: solid view with supports & point springs
 '                                 right: line view with supports & point springs
-'    Page 2 (M_DYN_SEKIL_2, C61)  Mode m0 (n0), solid, Md-XYZ contour, scale 1, no legend
-'    Page 3 (M_DYN_SEKIL_3, C93)  Mode mT (nT), solid, Md-XYZ contour, scale 1, no legend
+'    Page 2 (M_DYN_SEKIL_2, C61)  Mode m0 (n0), solid, Md-XYZ contour, scale 1, right legend
+'    Page 3 (M_DYN_SEKIL_3, C93)  Mode mT (nT), solid, Md-XYZ contour, scale 1, right legend
 '
 '  Test / scripted entries:
 '    MIDAS_DYN_RUN reportFile [, spanArg] [, islem] [, resW]
@@ -51,8 +51,8 @@ Private Declare PtrSafe Function ShowWindow Lib "user32" (ByVal h As LongPtr, By
 ' ============================================================================
 
 Private Const SCRIPT_ID As String = "midas-dyn-read"
-Private Const SCRIPT_VERSION As String = "2026-12-08a"
-Private Const SCRIPT_CHANGELOG As String = "New: frequencies (n0, nT, fh), traffic-safety and comfort displacements (d1..d4, dv, end dv, dy, rz, comfort d) and the 4 model / mode-shape pictures of the open dynamic superstructure model into the span's 3_DYN and 3_DYN_Y sheets"
+Private Const SCRIPT_VERSION As String = "2026-12-08b"
+Private Const SCRIPT_CHANGELOG As String = "Mode-shape pictures on 3_DYN_Y now include the Civil NX right-hand legend captured at the slot aspect ratio so the full legend is legible and never cropped; 2026-12-08a: frequencies (n0, nT, fh), traffic-safety and comfort displacements (d1..d4, dv, end dv, dy, rz, comfort d) and the 4 model / mode-shape pictures of the open dynamic superstructure model into the span's 3_DYN and 3_DYN_Y sheets"
 Private Const SCRIPT_NEEDS As String = "midas-core"
 ' macro-window row(s) of this module (PANEL reads them): order|group|title|macro|sheet|text|fields[|modules]
 '@TOOL 75|MIDAS sonu\u00E7lar\u0131|\u00DCstyap\u0131 dinamik sonu\u00E7lar\u0131|MIDAS_DYN_OKU||Civil NX'te a\u00E7\u0131k \u00FCstyap\u0131 dinamik modelinden frekanslar\u0131, deplasmanlar\u0131 ve 4 model / mod g\u00F6r\u00FCnt\u00FCs\u00FCn\u00FC a\u00E7\u0131kl\u0131\u011F\u0131n 3_DYN / 3_DYN_Y sayfalar\u0131na yazar. Modele bir \u015Fey yazmaz.|islem~\u0130\u015Flem~c~Oku + resimle/Yaln\u0131z resimle/Yaln\u0131z oku;span~A\u00E7\u0131kl\u0131k~c~Otomatik (modelden)/1/2/3/4/5/6;res~\u00C7\u00F6z\u00FCn\u00FCrl\u00FCk (px)~c~Ekran boyutu/4000 px/3000 px/2000 px~islem=1,2
@@ -66,7 +66,8 @@ Private Const MODE_SCALE As Double = 1#
 Private Const N_COLOR As Long = 12
 Private Const WAIT_S As Long = 30
 Private Const FILL_PRE As Double = 0.9
-Private Const FILL_POST As Double = 0.8
+Private Const FILL_POST As Double = 0.76
+Private Const POST_DEF_W As Long = 2200
 Private Const FIT_MARGIN As Double = 1.15
 Private Const ZOOM_RATE As Double = 0.0203
 Private Const TWIST_LEN As Double = 3#
@@ -979,6 +980,11 @@ Private Function CaptureSlot(ByVal slotIdx As Long, shp As Shape, ByVal folder A
         h = CLng(w / frameAsp)
         If h < 400 Then h = 400
         asp = CDbl(w) / CDbl(h)
+    ElseIf slotIdx >= 3 Then
+        w = POST_DEF_W
+        h = CLng(CDbl(w) / frameAsp)
+        If h < 400 Then h = 400
+        asp = CDbl(w) / CDbl(h)
     ElseIf mAspect > 0 Then
         asp = mAspect
     Else
@@ -994,7 +1000,7 @@ Private Function CaptureSlot(ByVal slotIdx As Long, shp As Shape, ByVal folder A
         If Not Api("POST", "view/CAPTURE", body, resp) Then CaptureSlot = "Civil NX: " & Left$(resp, 200): Exit Function
         If mPlay = "" Then
             Call WaitForFile(f, WAIT_S)
-            If mResW > 0 Then MaximizeCivil
+            If w > 0 Then MaximizeCivil
         End If
         mLastMode = pMode
     End If
@@ -1005,12 +1011,12 @@ Private Function CaptureSlot(ByVal slotIdx As Long, shp As Shape, ByVal folder A
         If Not Api("POST", "view/CAPTURE", body, resp) Then CaptureSlot = "Civil NX: " & Left$(resp, 200): Exit Function
         If mPlay <> "" Then Exit Function
         If Not WaitForFile(f, WAIT_S) Then
-            If mResW > 0 Then MaximizeCivil
+            If w > 0 Then MaximizeCivil
             CaptureSlot = "Civil NX accepted the request, but no image appeared"
             Exit Function
         End If
-        If mResW > 0 Then MaximizeCivil
-        If mResW > 0 Or mAspect > 0 Then Exit For
+        If w > 0 Then MaximizeCivil
+        If w > 0 Or mAspect > 0 Then Exit For
         If Not PngSize(f, pw, ph) Then Exit For
         mAspect = CDbl(pw) / CDbl(ph)
         z2 = ZoomFor(mAspect, frameAsp, share, (slotIdx >= 3))
@@ -1037,7 +1043,7 @@ Private Function SlotBody(ByVal slotIdx As Long, ByVal pathJson As String, ByVal
             b = b & """CURRENT_MODE"":""VibrationModeShapes"",""LOAD_CASE_COMB"":{""NAME"":""Mode " & mno & """},""COMPONENTS"":{""COMP"":""Md-XYZ""},"
             b = b & """TYPE_OF_DISPLAY"":{""MODE_SHAPE"":{""OPT_CHECK"":true,""SCALE_FACTOR"":" & JNum(MODE_SCALE) & "},"
             b = b & """CONTOUR"":{""OPT_CHECK"":true,""NUM_OF_COLOR"":" & N_COLOR & ",""COLOR_TYPE"":""rgb"",""OPTIONS"":{""CONTOUR_FILL"":true,""GRADIENT_FILL"":false}},"
-            b = b & """LEGEND"":{""OPT_CHECK"":false}}}"
+            b = b & """LEGEND"":{""OPT_CHECK"":true,""POSITION"":""right"",""VALUE_EXP"":true}}}"
     End Select
     SlotBody = b & "}}"
 End Function
