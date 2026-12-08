@@ -381,6 +381,23 @@ def section_key(prop: dict, emf: bytes, bs: BuiltSection) -> str:
         {k: prop.get(k) for k in sorted(prop)} | {"fy": bs.fy, "Es": bs.Es}, sort_keys=True, default=str)
 
 
+def const_p_ratios(bs: BuiltSection, loads: list, key: str) -> dict:
+    """Ratio at fixed P (owner 2026-12-08): M / capacity moment of the phi-reduced library surface at the load's own P,
+    along the load's own moment direction. name -> (ratio, outside): ratio None for a pure axial load (no moment
+    direction) or when P lies outside the surface's P range (outside = True: no moment capacity at that P)."""
+    s = Surface(design_domain(bs, key))
+    out = {}
+    for name, pu, my, mz, *_ in loads:
+        m = math.hypot(my, mz)
+        if m < 1e-6:
+            out[name] = (None, False); continue
+        cap = s.m_along(pu, math.atan2(mz, my))
+        if cap is None or not math.isfinite(cap) or cap <= 0:
+            out[name] = (None, cap is None); continue
+        out[name] = (m / cap, False)
+    return out
+
+
 def ratios(bs: BuiltSection, loads: list, key: str) -> list:
     """Radial ratio of each load (Pu, My, Mz) to the phi-reduced library surface."""
     D = design_domain(bs, key)

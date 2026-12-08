@@ -12,7 +12,7 @@ import sys
 import time
 
 from . import __version__
-from .calc import (compare_pm, gsd_point_ratios, key_points, load_strength_cache, ratios, save_strength_cache,
+from .calc import (compare_pm, const_p_ratios, gsd_point_ratios, key_points, load_strength_cache, ratios, save_strength_cache,
                    section_key)
 from .reader import ExportData, GroupData, find_export, read_export, read_workbook
 from .section import SectionError, build
@@ -86,6 +86,7 @@ def analyse(g: GroupData, exp: ExportData | None = None, do_ratios: bool = True,
     if do_ratios and g.loads:
         lib = dict(ratios(bs, g.loads, skey))
         own = gsd_point_ratios(exp.detail, g.loads) if exp else {}
+        cpr = const_p_ratios(bs, g.loads, skey)
         rows = []
         for name, pu, my, mz, vy, vz, t in g.loads:
             rg = g.ratios.get(name)
@@ -95,6 +96,7 @@ def analyse(g: GroupData, exp: ExportData | None = None, do_ratios: bool = True,
             rows.append({"name": name, "Pu": pu, "My": my, "Mz": mz, "kind": kind, "r_gsd": r_gsd, "r_lib": r_lib,
                          "n_ratio": pu / (prop["Area"] * prop["fck"]),
                          "r_gsd_pts": own.get(name),
+                         "r_constp": cpr[name][0], "r_constp_out": cpr[name][1],
                          "diff": (r_lib / r_gsd - 1) * 100 if (r_gsd and r_lib is not None and r_gsd > 1e-9) else None})
         if any(r["kind"] == "eksenel" for r in rows):
             res["notes"].append("yalnız eksenel yüklerde GSD oranı φ'siz P0'a göre (ölçüldü 2026-12-01); kütüphane φ·P0 kullanır")

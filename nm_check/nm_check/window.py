@@ -311,6 +311,11 @@ class Api:
         for k, r in (("cap_gsd", L.get("r_gsd")), ("cap_lib", L.get("r_lib"))):
             if r and r > 0:
                 out[k] = {"Pu": L["Pu"] / r, "M": M / r, "My": L["My"] / r, "Mz": L["Mz"] / r}
+        # My-Mz contours of the design surfaces at the ratio's P (= the capacity point's P), so each capacity point
+        # lies on a drawn curve (owner 2026-12-08); the contours above stay at the load's own P
+        for k, s, cap in (("mm_lib_r", ctx.get("lib"), out.get("cap_lib")), ("mm_gsd_r", ctx.get("gsd"), out.get("cap_gsd"))):
+            if s is not None and cap:
+                out[k] = {"P": cap["Pu"], "pts": s.contour(cap["Pu"])}
         return out
 
     def save_csv(self, book, sheet):
@@ -353,10 +358,10 @@ def write_csv(res: dict, path: str, gamma_e: float = 1.0):
                             f(p.get("phi_lib")), f(p.get("Pn")), f(p.get("Mn_gsd")), f(p.get("Mn_lib")), f(p.get("diff_n"))])
         if res.get("loads"):
             w.writerow([]); w.writerow(["Yük", "Ayak/eleman", "Tür", "Pu", "My", "Mz", "Oran GSD", "Oran kütüphane",
-                                        "Oran GSD noktaları", "Fark %", "Pu / (Ag fck)"])
+                                        "Oran GSD noktaları", "Oran sabit P (kütüphane)", "Fark %", "Pu / (Ag fck)"])
             for L in res["loads"]:
                 w.writerow([L["name"], L.get("pier", ""), L["kind"], f(L["Pu"]), f(L["My"]), f(L["Mz"]), f(L["r_gsd"]),
-                            f(L["r_lib"]), f(L.get("r_gsd_pts")), f(L["diff"]), f(L.get("n_ratio"))])
+                            f(L["r_lib"]), f(L.get("r_gsd_pts")), ("P dışında" if L.get("r_constp_out") else f(L.get("r_constp"))), f(L["diff"]), f(L.get("n_ratio"))])
         sv = res.get("service") or {}
         if sv.get("rows"):
             w.writerow([]); w.writerow(["Servis gerilmeleri, Servis 1 (AASHTO 2020 5.6.7)", f"γe {f(float(gamma_e))}",

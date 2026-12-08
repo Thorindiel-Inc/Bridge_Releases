@@ -227,9 +227,11 @@ function legend(F, W, items){
 
 function legendHtml(items){
   // the layer bar above the chart is the legend of the curves; here only what it does not name (owner 2026-12-04)
-  items = items.filter(([t, , l]) => t === 'sq' || l === 'seçili yük' || l === 'yük');
+  items = items.filter(([t, , l]) => t === 'sq' || t === 'thick' || t === 'dashk' || t === 'faint' || l === 'seçili yük' || l === 'yük');
   if (!items.length) return '';
-  const sw = (t, c) => t === 'sq' ? `<svg width="12" height="12" aria-hidden="true"><rect x="2" y="2" width="8" height="8" fill="${c}" stroke="#1f2328" transform="rotate(45 6 6)"/></svg>`
+  const sw = (t, c) => t === 'thick' || t === 'dashk' ? `<svg width="18" height="12" aria-hidden="true"><line x1="0" x2="18" y1="6" y2="6" stroke="${c}" stroke-width="2.5" ${t === 'dashk' ? 'stroke-dasharray="5 3"' : ''}/></svg>`
+    : t === 'faint' ? `<svg width="18" height="12" aria-hidden="true"><line x1="0" x2="18" y1="6" y2="6" stroke="${c}" stroke-width="1.5" stroke-opacity=".5"/></svg>`
+    : t === 'sq' ? `<svg width="12" height="12" aria-hidden="true"><rect x="2" y="2" width="8" height="8" fill="${c}" stroke="#1f2328" transform="rotate(45 6 6)"/></svg>`
     : t === 'dot' ? `<svg width="12" height="12" aria-hidden="true"><circle cx="6" cy="6" r="4.5" fill="${c}"/></svg>`
     : t === 'ring' ? `<svg width="12" height="12" aria-hidden="true"><circle cx="6" cy="6" r="4" fill="#fff" stroke="${c}" stroke-width="2"/></svg>`
     : `<svg width="18" height="12" aria-hidden="true"><line x1="0" x2="18" y1="6" y2="6" stroke="${c}" stroke-width="2" ${t === 'dash' ? 'stroke-dasharray="5 3"' : ''}/></svg>`;
@@ -287,18 +289,26 @@ function pmChart(W, H){
 
 function mmChart(W, H){
   const v = S.view; if (!v || !v.mm_lib || !v.mm_lib.length) return '';
-  const lay = [[S.lay.libd, v.mm_lib, 'stroke="#2563c9" stroke-width="2" stroke-dasharray="6 4"', ['dash', '#2563c9', 'kütüphane × φ']],
-               [S.lay.libn, v.mm_lib_nom, 'stroke="#2563c9" stroke-width="2"', ['line', '#2563c9', 'kütüphane']],
-               [S.lay.gsdd, v.mm_gsd, 'stroke="#d4650f" stroke-width="2"', ['line', '#d4650f', 'GSD (yüzey)']],
-               [S.lay.gsdn, v.mm_gsd_nom, 'stroke="#d4650f" stroke-width="2" stroke-dasharray="6 4"', ['dash', '#d4650f', 'GSD ÷ φ (yüzey)']]]
+  // curves at the load's own P drawn faint; the design curves at the ratio's P (= capacity point's P) full weight
+  const FAINT = ' stroke-opacity=".35"';
+  const lay = [[S.lay.libd, v.mm_lib, 'stroke="#2563c9" stroke-width="1.5" stroke-dasharray="6 4"' + FAINT, ['dash', '#2563c9', 'kütüphane × φ']],
+               [S.lay.libn, v.mm_lib_nom, 'stroke="#2563c9" stroke-width="1.5"' + FAINT, ['line', '#2563c9', 'kütüphane']],
+               [S.lay.gsdd, v.mm_gsd, 'stroke="#d4650f" stroke-width="1.5"' + FAINT, ['line', '#d4650f', 'GSD (yüzey)']],
+               [S.lay.gsdn, v.mm_gsd_nom, 'stroke="#d4650f" stroke-width="1.5" stroke-dasharray="6 4"' + FAINT, ['dash', '#d4650f', 'GSD ÷ φ (yüzey)']]]
     .filter(l => l[0] && l[1] && l[1].length);
+  const layR = [[S.lay.libd, v.mm_lib_r, 'stroke="#2563c9" stroke-width="2.5" stroke-dasharray="6 4"', '#2563c9', 'kütüphane × φ'],
+                [S.lay.gsdd, v.mm_gsd_r, 'stroke="#d4650f" stroke-width="2.5"', '#d4650f', 'GSD']]
+    .filter(l => l[0] && l[1] && l[1].pts && l[1].pts.length);
   const caps = [[v.cap_lib, '#2563c9', 'kütüphane kapasite'], [v.cap_gsd, '#d4650f', 'GSD kapasite']].filter(c => c[0]);
   const xs = [v.My, 0], ys = [v.Mz, 0];
   (lay.length ? lay : [[0, v.mm_lib]]).forEach(l => l[1].forEach(p => { xs.push(p[0]); ys.push(p[1]); }));
+  layR.forEach(l => l[1].pts.forEach(p => { xs.push(p[0]); ys.push(p[1]); }));
   caps.forEach(c => { xs.push(c[0].My); ys.push(c[0].Mz); });
-  const F = frame(W, H, Math.min(...xs) * 1.05, Math.max(...xs) * 1.05, Math.min(...ys) * 1.05, Math.max(...ys) * 1.05, 'My (kNm)', `Mz (kNm) · P = ${f0(v.Pu)} kN`, true);
+  const F = frame(W, H, Math.min(...xs) * 1.05, Math.max(...xs) * 1.05, Math.min(...ys) * 1.05, Math.max(...ys) * 1.05, 'My (kNm)', 'Mz (kNm)', true);
   let s = F.g; const leg = [];
-  lay.forEach(l => { s += polyXY(F, l[1], l[2]); leg.push(l[3]); });
+  lay.forEach(l => { s += polyXY(F, l[1], l[2]); });
+  if (lay.length) leg.push(['faint', '#6b7280', `ince soluk: yükün P'si = ${f0(v.Pu)} kN`]);
+  layR.forEach(l => { s += polyXY(F, l[1].pts, l[2]); leg.push([l[2].includes('dasharray') ? 'dashk' : 'thick', l[3], `${l[4]}: oranın P'si = ${f0(l[1].P)} kN`]); });
   const far = caps.length ? caps.reduce((m, c) => Math.max(m, Math.hypot(c[0].My, c[0].Mz) / (v.M || 1)), 1) : 1;
   s += `<line x1="${F.X(0)}" y1="${F.Y(0)}" x2="${F.X(v.My * far)}" y2="${F.Y(v.Mz * far)}" stroke="#7a3fb8" stroke-dasharray="2 3"/>`;
   caps.forEach(c => { s += `<rect x="${F.X(c[0].My) - 5}" y="${F.Y(c[0].Mz) - 5}" width="10" height="10" fill="${c[1]}" stroke="#1f2328" stroke-width="1.5" transform="rotate(45 ${F.X(c[0].My)} ${F.Y(c[0].Mz)})"/>`; leg.push(['sq', c[1], c[2]]); });
@@ -445,7 +455,7 @@ function layersBar(){
   ${note ? '<span class="muted" style="font-size:11px">' + esc(note) + '</span>' : ''}</div>
   <div class="r"><span class="h">Yükler</span>${c('loads', 'hepsi (' + loads.length + ')', '<span style="width:7px;height:7px;border-radius:50%;background:#7a3fb8;opacity:.6;display:inline-block"></span>', own)}
   <label>Tek yük <select id="selOne" style="max-width:320px"><option value="">— yok —</option>${sorted.map((L, k) => `<option value="${esc(L.name)}" ${S.pick && S.pick.name === L.name ? 'selected' : ''}>#${k + 1} ${esc(L.name)} · ${f3(L.r_gsd)}</option>`).join('')}</select></label>
-  ${S.pick ? `<span style="font-size:12px">Pu ${f0(S.pick.Pu)} kN · My ${f0(S.pick.My)} · Mz ${f0(S.pick.Mz)} kNm · oran GSD ${f3(S.pick.r_gsd)} / kütüphane ${f3(S.pick.r_lib)}${S.pick.r_gsd_pts != null ? ' / GSD noktaları ' + f3(S.pick.r_gsd_pts) : ''}</span>` : ''}</div></div>`;
+  ${S.pick ? `<span style="font-size:12px">Pu ${f0(S.pick.Pu)} kN · My ${f0(S.pick.My)} · Mz ${f0(S.pick.Mz)} kNm · oran GSD ${f3(S.pick.r_gsd)} / kütüphane ${f3(S.pick.r_lib)}${S.pick.r_gsd_pts != null ? ' / GSD noktaları ' + f3(S.pick.r_gsd_pts) : ''}${S.pick.r_constp != null ? ' · sabit P ' + f3(S.pick.r_constp) : ''}</span>` : ''}</div></div>`;
 }
 
 function pointsTable(){
@@ -460,16 +470,17 @@ function pointsTable(){
 function loadsTable(){
   let L = visibleLoads().slice(); if (!L.length) return '';
   const hasPts = L.some(x => x.r_gsd_pts != null);
-  const key = {g: x => -(x.r_gsd ?? -1), l: x => -(x.r_lib ?? -1), d: x => (x.diff == null ? 1e9 : x.diff), n: x => x.name, a: x => -(x.n_ratio ?? -1)}[S.sort];
+  const cpCell = x => x.r_constp_out ? `<td class="flag" title="P kapasite aralığının dışında: bu P'de moment kapasitesi yok">P dışında</td>` : `<td>${f3(x.r_constp)}</td>`;
+  const key = {g: x => -(x.r_gsd ?? -1), l: x => -(x.r_lib ?? -1), c: x => (x.r_constp_out ? -1e9 : -(x.r_constp ?? -1)), d: x => (x.diff == null ? 1e9 : x.diff), n: x => x.name, a: x => -(x.n_ratio ?? -1)}[S.sort];
   L.sort((a, b) => { const ka = key(a), kb = key(b); return ka < kb ? -1 : ka > kb ? 1 : 0; });
   const total = L.length; if (S.show) L = L.slice(0, S.show);
   return `<div class="box"><div style="padding:10px 12px;display:flex;gap:14px;align-items:center;flex-wrap:wrap;border-bottom:1px solid var(--soft)">
   <b>Tasarım yüklerinin oranları</b><span class="muted" style="font-size:12px">${total} yük${S.pier ? ' (' + esc(S.pier) + ')' : ''} · satıra tıklayın: yük grafikte gösterilir</span><span style="flex:1"></span>
   <label style="font-size:12px">Göster <select id="selShow"><option value="25" ${S.show === 25 ? 'selected' : ''}>En büyük 25</option><option value="100" ${S.show === 100 ? 'selected' : ''}>100</option><option value="0" ${!S.show ? 'selected' : ''}>Tümü (${total})</option></select></label>
-  <label style="font-size:12px">Sırala <select id="selSort"><option value="g" ${S.sort === 'g' ? 'selected' : ''}>GSD oranı ↓</option><option value="l" ${S.sort === 'l' ? 'selected' : ''}>Kütüphane oranı ↓</option><option value="d" ${S.sort === 'd' ? 'selected' : ''}>Fark ↑ (en düşük önce)</option><option value="a" ${S.sort === 'a' ? 'selected' : ''}>Pu/(Ag·fck) ↓</option><option value="n" ${S.sort === 'n' ? 'selected' : ''}>Ad</option></select></label></div>
-  <div style="max-height:420px;overflow:auto"><table class="lt"><tr><th class="l">#</th><th class="l">Yük kombinasyonu</th><th class="l">Ayak/eleman</th><th class="l">Tür</th><th>Pu (kN)</th><th>My (kNm)</th><th>Mz (kNm)</th><th>GSD oranı</th><th>Kütüphane oranı</th>${hasPts ? '<th title="GSD\'nin kendi düzenli noktalarından">GSD noktaları</th>' : ''}<th>Fark</th><th title="Pu / (Ag·fck), sınır ${num((S.res.summary || {}).n_limit, 2)}">Pu/(Ag·fck)</th></tr>
-  ${L.map((x, i) => `<tr data-n="${esc(x.name)}" tabindex="0" class="${S.pick && S.pick.name === x.name ? 'pick' : ''}"><td class="l muted">${i + 1}</td><td class="l">${esc(x.name)}</td><td class="l">${esc(x.pier || '')}</td><td class="l muted">${esc(x.kind)}</td><td>${f0(x.Pu)}</td><td>${f0(x.My)}</td><td>${f0(x.Mz)}</td><td><b>${f3(x.r_gsd)}</b></td><td>${f3(x.r_lib)}</td>${hasPts ? `<td>${f3(x.r_gsd_pts)}</td>` : ''}<td>${pc(x.diff, 1)}</td><td class="${x.n_ratio > (S.res.summary || {}).n_limit ? 'flag' : ''}">${f3(x.n_ratio)}</td></tr>`).join('')}</table></div>
-  <div class="muted" style="font-size:11px;padding:6px 12px">Oran = başlangıçtan yük noktasına ışın / kapasite yüzeyi (GSD'nin yöntemi). İki eksenli kutu kesit yüklerinde GSD, her yük için kendi eğrisini kullandığından kütüphaneden %7'ye kadar yüksek (güvenli yönde) oran verebilir; "GSD noktaları" sütunu bu payı ayırır.${(S.res.notes || []).some(n => AXIAL_NOTE.test(n)) ? " Yalnız eksenel yüklerde GSD oranı φ'siz P0'a göredir (ölçüldü 2026-12-01); kütüphane φ·P0 kullanır." : ''}</div></div>`;
+  <label style="font-size:12px">Sırala <select id="selSort"><option value="g" ${S.sort === 'g' ? 'selected' : ''}>GSD oranı ↓</option><option value="l" ${S.sort === 'l' ? 'selected' : ''}>Kütüphane oranı ↓</option><option value="c" ${S.sort === 'c' ? 'selected' : ''}>Sabit P oranı ↓</option><option value="d" ${S.sort === 'd' ? 'selected' : ''}>Fark ↑ (en düşük önce)</option><option value="a" ${S.sort === 'a' ? 'selected' : ''}>Pu/(Ag·fck) ↓</option><option value="n" ${S.sort === 'n' ? 'selected' : ''}>Ad</option></select></label></div>
+  <div style="max-height:420px;overflow:auto"><table class="lt"><tr><th class="l">#</th><th class="l">Yük kombinasyonu</th><th class="l">Ayak/eleman</th><th class="l">Tür</th><th>Pu (kN)</th><th>My (kNm)</th><th>Mz (kNm)</th><th>GSD oranı</th><th>Kütüphane oranı</th>${hasPts ? '<th title="GSD\'nin kendi düzenli noktalarından">GSD noktaları</th>' : ''}<th title="Kütüphane yüzeyi (φ'li), yükün kendi P'sinde ve kendi moment doğrultusunda: M / M kapasite">Sabit P oranı</th><th>Fark</th><th title="Pu / (Ag·fck), sınır ${num((S.res.summary || {}).n_limit, 2)}">Pu/(Ag·fck)</th></tr>
+  ${L.map((x, i) => `<tr data-n="${esc(x.name)}" tabindex="0" class="${S.pick && S.pick.name === x.name ? 'pick' : ''}"><td class="l muted">${i + 1}</td><td class="l">${esc(x.name)}</td><td class="l">${esc(x.pier || '')}</td><td class="l muted">${esc(x.kind)}</td><td>${f0(x.Pu)}</td><td>${f0(x.My)}</td><td>${f0(x.Mz)}</td><td><b>${f3(x.r_gsd)}</b></td><td>${f3(x.r_lib)}</td>${hasPts ? `<td>${f3(x.r_gsd_pts)}</td>` : ''}${cpCell(x)}<td>${pc(x.diff, 1)}</td><td class="${x.n_ratio > (S.res.summary || {}).n_limit ? 'flag' : ''}">${f3(x.n_ratio)}</td></tr>`).join('')}</table></div>
+  <div class="muted" style="font-size:11px;padding:6px 12px">Oran = başlangıçtan yük noktasına ışın / kapasite yüzeyi (GSD'nin yöntemi). İki eksenli kutu kesit yüklerinde GSD, her yük için kendi eğrisini kullandığından kütüphaneden %7'ye kadar yüksek (güvenli yönde) oran verebilir; "GSD noktaları" sütunu bu payı ayırır. Sabit P oranı = P sabit tutulup yalnız moment büyütülürse (kütüphane yüzeyi, φ'li): M / yükün P'sindeki kapasite momenti; P'nin çoğu kalıcı yükse gerçek payı bu gösterir. Geçer / kalır kararı iki oranda aynıdır.${(S.res.notes || []).some(n => AXIAL_NOTE.test(n)) ? " Yalnız eksenel yüklerde GSD oranı φ'siz P0'a göredir (ölçüldü 2026-12-01); kütüphane φ·P0 kullanır." : ''}</div></div>`;
 }
 
 // ---------------------------------------------------------------- checks strip and all-groups page (owner 2026-12-01)
