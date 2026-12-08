@@ -311,6 +311,12 @@ class Api:
         for k, r in (("cap_gsd", L.get("r_gsd")), ("cap_lib", L.get("r_lib"))):
             if r and r > 0:
                 out[k] = {"Pu": L["Pu"] / r, "M": M / r, "My": L["My"] / r, "Mz": L["Mz"] / r}
+        # fixed-P capacity point (owner 2026-12-08): the library x phi surface at the load's own P along its moment
+        # direction = the 'Sabit P oranı' column (M / this M)
+        if ctx.get("lib") is not None and M > 1e-6:
+            mc = ctx["lib"].m_along(L["Pu"], alpha)
+            if mc is not None and math.isfinite(mc) and mc > 0:
+                out["cap_cp"] = {"Pu": L["Pu"], "M": mc, "My": mc * math.cos(alpha), "Mz": mc * math.sin(alpha)}
         # My-Mz contours of the design surfaces at the ratio's P (= the capacity point's P), so each capacity point
         # lies on a drawn curve (owner 2026-12-08); the contours above stay at the load's own P
         for k, s, cap in (("mm_lib_r", ctx.get("lib"), out.get("cap_lib")), ("mm_gsd_r", ctx.get("gsd"), out.get("cap_gsd"))):

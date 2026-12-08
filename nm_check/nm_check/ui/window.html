@@ -225,12 +225,15 @@ function legend(F, W, items){
   return `<g transform="translate(${W - 16 - x},14)">${s}</g>`;
 }
 
+// fixed-P capacity point: hollow diamond in the library colour (the filled diamonds are the radial capacity points)
+const cpMark = (x, y) => `<rect x="${x - 5}" y="${y - 5}" width="10" height="10" fill="#fff" stroke="#2563c9" stroke-width="2" transform="rotate(45 ${x} ${y})"/>`;
 function legendHtml(items){
   // the layer bar above the chart is the legend of the curves; here only what it does not name (owner 2026-12-04)
-  items = items.filter(([t, , l]) => t === 'sq' || t === 'thick' || t === 'dashk' || t === 'faint' || l === 'seçili yük' || l === 'yük');
+  items = items.filter(([t, , l]) => t === 'sq' || t === 'sqo' || t === 'thick' || t === 'dashk' || t === 'faint' || l === 'seçili yük' || l === 'yük');
   if (!items.length) return '';
   const sw = (t, c) => t === 'thick' || t === 'dashk' ? `<svg width="18" height="12" aria-hidden="true"><line x1="0" x2="18" y1="6" y2="6" stroke="${c}" stroke-width="2.5" ${t === 'dashk' ? 'stroke-dasharray="5 3"' : ''}/></svg>`
     : t === 'faint' ? `<svg width="18" height="12" aria-hidden="true"><line x1="0" x2="18" y1="6" y2="6" stroke="${c}" stroke-width="1.5" stroke-opacity=".5"/></svg>`
+    : t === 'sqo' ? `<svg width="12" height="12" aria-hidden="true"><rect x="2" y="2" width="8" height="8" fill="#fff" stroke="${c}" stroke-width="2" transform="rotate(45 6 6)"/></svg>`
     : t === 'sq' ? `<svg width="12" height="12" aria-hidden="true"><rect x="2" y="2" width="8" height="8" fill="${c}" stroke="#1f2328" transform="rotate(45 6 6)"/></svg>`
     : t === 'dot' ? `<svg width="12" height="12" aria-hidden="true"><circle cx="6" cy="6" r="4.5" fill="${c}"/></svg>`
     : t === 'ring' ? `<svg width="12" height="12" aria-hidden="true"><circle cx="6" cy="6" r="4" fill="#fff" stroke="${c}" stroke-width="2"/></svg>`
@@ -281,7 +284,10 @@ function pmChart(W, H){
   }
   if (S.pick){
     const L = S.pick, m = Math.hypot(L.My, L.Mz), x = F.X(m), y = F.Y(L.Pu);
-    s += `<line x1="${F.L}" x2="${x}" y1="${y}" y2="${y}" stroke="#7a3fb8" stroke-dasharray="2 3"/><circle cx="${x}" cy="${y}" r="7" fill="#7a3fb8" stroke="#1f2328" stroke-width="2"/>`;
+    const cp = own && S.view.cap_cp;      // fixed-P capacity: the line at the load's P runs on to the library × φ curve
+    s += `<line x1="${F.L}" x2="${cp ? F.X(Math.max(cp.M, m)) : x}" y1="${y}" y2="${y}" stroke="#7a3fb8" stroke-dasharray="2 3"/>`;
+    if (cp){ s += cpMark(F.X(cp.M), y); leg.push(['sqo', '#2563c9', 'sabit P kapasite']); }
+    s += `<circle cx="${x}" cy="${y}" r="7" fill="#7a3fb8" stroke="#1f2328" stroke-width="2"/>`;
     leg.push(['dot', '#7a3fb8', 'seçili yük']);
   }
   return `${legendHtml(leg)}<svg width="${W}" height="${H}" role="img" aria-label="P-M eğrisi" style="display:block">${s}</svg>`;
@@ -304,6 +310,7 @@ function mmChart(W, H){
   (lay.length ? lay : [[0, v.mm_lib]]).forEach(l => l[1].forEach(p => { xs.push(p[0]); ys.push(p[1]); }));
   layR.forEach(l => l[1].pts.forEach(p => { xs.push(p[0]); ys.push(p[1]); }));
   caps.forEach(c => { xs.push(c[0].My); ys.push(c[0].Mz); });
+  if (v.cap_cp){ xs.push(v.cap_cp.My); ys.push(v.cap_cp.Mz); }
   const F = frame(W, H, Math.min(...xs) * 1.05, Math.max(...xs) * 1.05, Math.min(...ys) * 1.05, Math.max(...ys) * 1.05, 'My (kNm)', 'Mz (kNm)', true);
   let s = F.g; const leg = [];
   lay.forEach(l => { s += polyXY(F, l[1], l[2]); });
@@ -312,6 +319,7 @@ function mmChart(W, H){
   const far = caps.length ? caps.reduce((m, c) => Math.max(m, Math.hypot(c[0].My, c[0].Mz) / (v.M || 1)), 1) : 1;
   s += `<line x1="${F.X(0)}" y1="${F.Y(0)}" x2="${F.X(v.My * far)}" y2="${F.Y(v.Mz * far)}" stroke="#7a3fb8" stroke-dasharray="2 3"/>`;
   caps.forEach(c => { s += `<rect x="${F.X(c[0].My) - 5}" y="${F.Y(c[0].Mz) - 5}" width="10" height="10" fill="${c[1]}" stroke="#1f2328" stroke-width="1.5" transform="rotate(45 ${F.X(c[0].My)} ${F.Y(c[0].Mz)})"/>`; leg.push(['sq', c[1], c[2]]); });
+  if (v.cap_cp){ s += cpMark(F.X(v.cap_cp.My), F.Y(v.cap_cp.Mz)); leg.push(['sqo', '#2563c9', `sabit P kapasite (P = ${f0(v.Pu)} kN)`]); }
   s += `<circle cx="${F.X(v.My)}" cy="${F.Y(v.Mz)}" r="6" fill="#7a3fb8" stroke="#1f2328" stroke-width="2"/>`;
   leg.push(['dot', '#7a3fb8', 'yük']);
   return `${legendHtml(leg)}<svg width="${W}" height="${H}" role="img" aria-label="My-Mz eğrisi" style="display:block">${s}</svg>`;
