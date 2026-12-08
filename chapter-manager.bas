@@ -27,8 +27,8 @@ Option Explicit
 ' ============================================================================
 
 Private Const SCRIPT_ID As String = "chapter-manager"
-Private Const SCRIPT_VERSION As String = "2026-11-24a"
-Private Const SCRIPT_CHANGELOG As String = "RTI sheets found by the names M_RTI_SAYFA and M_RTI_SON_SAYFA, so they may be renamed (3-5_RTI, 3-5_RTI_Y); Each span type exports its bearing loads for the abutments into INPUT rows G_MESNET_PD, G_MESNET_PLL, G_MESNET_KY, G_MESNET_DL (one column per span type, written and cleared with the span sheets); exports found by names, not fixed rows; Its macro-window row is declared in this module ('@TOOL line), so a changed or new tool needs no PANEL release; Cells read and written found by M_ names (MIDAS_CORE McAnchor), created at the old address when missing; RTI_SONUC stays right after SPECTRUM; inputs and messages through the macro window; One span: headings 3, 4, 5, 6, 7 without a letter; more spans: 3A, 3B ...; chapters 3 and 4 per span with a letter; KILIF sheets stay next to SPECTRUM; several heading cells per chapter, support sheets are not report sheets"
+Private Const SCRIPT_VERSION As String = "2026-12-08a"
+Private Const SCRIPT_CHANGELOG As String = "CopySet copies after the last visible sheet and matches new sheets by a pre-copy dictionary so trailing hidden sheets (TEMEL_YAY, KA_YAY, TDTH_VERI) do not break multi-span creation; RTI sheets found by M_RTI_SAYFA and M_RTI_SON_SAYFA (3-5_RTI, 3-5_RTI_Y); Each span type exports its bearing loads for the abutments into INPUT rows G_MESNET_PD, G_MESNET_PLL, G_MESNET_KY, G_MESNET_DL; exports found by names, not fixed rows; Macro-window row declared in this module ('@TOOL line); Cells read and written found by M_ names (MIDAS_CORE McAnchor); RTI_SONUC stays right after SPECTRUM; One span: headings 3, 4, 5, 6, 7 without a letter; more spans: 3A, 3B ...; KILIF sheets stay next to SPECTRUM"
 Private Const SCRIPT_NEEDS As String = "midas-core"   ' UPDATE adds this module when the workbook lacks it
 ' macro-window row(s) of this module (PANEL reads them): order|group|title|macro|sheet|text|fields[|modules]
 '@TOOL 40|Girdiler|A\u00E7\u0131kl\u0131k b\u00F6l\u00FCmlerini g\u00FCncelle|BOLUMLERI_GUNCELLE||Dolu a\u00E7\u0131kl\u0131k say\u0131s\u0131na g\u00F6re 3. ve 4. b\u00F6l\u00FCm sayfalar\u0131n\u0131 ekler veya siler; sayfa s\u0131ras\u0131n\u0131, numaralar\u0131, ba\u015Fl\u0131klar\u0131 ve listeleri g\u00FCnceller.|
@@ -176,23 +176,33 @@ NextChapter:
 End Function
 
 Private Sub CopySet(wb As Workbook, ByVal code As String, sfx() As String, ByVal tmpl As Long, ByVal idx As Long, ByVal codeCell As String)
-    Dim names() As Variant, j As Long, n As Long, before As Long, i As Long, ws As Worksheet, part As Variant, q As Variant
+    Dim names() As Variant, j As Long, n As Long, ws As Worksheet, anchor As Worksheet, seen As Object, copies As Collection
+    Dim part As Variant, q As Variant, v As Variant, src As String, p As Long
     ReDim names(0 To UBound(sfx))
     For j = 0 To UBound(sfx)
         If SheetExists(wb, Tag(code, tmpl) & "_" & sfx(j)) Then names(n) = Tag(code, tmpl) & "_" & sfx(j): n = n + 1
     Next j
     ReDim Preserve names(0 To n - 1)
-    before = wb.Worksheets.Count
+    Set seen = CreateObject("Scripting.Dictionary")
+    For Each ws In wb.Worksheets
+        seen(ws.Name) = True
+        If ws.Visible = xlSheetVisible Then Set anchor = ws
+    Next ws
+    If anchor Is Nothing Then Set anchor = wb.Worksheets(wb.Worksheets.Count)
     ' Excel asks about every name of the copied sheets that also exists in the workbook (e.g. old #REF!
     ' names); with alerts off it keeps the existing names - the same as answering Yes (owner 2026-11-03)
     Application.DisplayAlerts = False
-    wb.Worksheets(names).Copy After:=wb.Worksheets(wb.Worksheets.Count)
+    wb.Worksheets(names).Copy After:=anchor
     Application.DisplayAlerts = True
-    ' the copies are the last n sheets, named '<source> (2)' by Excel and placed in the SOURCES' TAB
-    ' order (not the array order) - so each copy is named after its source (owner's file had _Y first)
-    Dim src As String, p As Long
-    For i = before + 1 To wb.Worksheets.Count
-        Set ws = wb.Worksheets(i)
+    ' collect the newly created sheets by name (Excel places copied visible sheets before trailing hidden
+    ' sheets such as TEMEL_YAY / KA_YAY / TDTH_VERI, so wb.Worksheets.Count indices would miss them)
+    Set copies = New Collection
+    For Each ws In wb.Worksheets
+        If Not seen.Exists(ws.Name) Then copies.Add ws
+    Next ws
+    If copies.Count <> n Then Err.Raise vbObjectError + 5, , "Expected " & n & " copied sheet(s) for chapter " & code & ", got " & copies.Count & "."
+    For Each v In copies
+        Set ws = v
         src = ws.Name
         p = InStrRev(src, " (")
         If p > 0 Then src = Left$(src, p - 1)
@@ -210,7 +220,7 @@ Private Sub CopySet(wb As Workbook, ByVal code As String, sfx() As String, ByVal
                 End If
             Next part
         End If
-    Next i
+    Next v
     msgLog = msgLog & "Created span " & idx & " of " & code & " (copy of span " & tmpl & ")." & vbCrLf
 End Sub
 
