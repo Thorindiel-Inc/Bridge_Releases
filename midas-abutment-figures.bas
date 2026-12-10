@@ -60,6 +60,11 @@ Private Declare PtrSafe Function ShowWindow Lib "user32" (ByVal h As LongPtr, By
 '  resize, else the cell, measured with the figure sheet active (on an inactive sheet the shape positions are
 '  off by about 2 %); cover crop through PictureFormat.Crop (CropLeft / CropTop with LockAspectRatio off
 '  stretched and over-cropped the pictures at 150 % display scaling).
+'  2026-12-10b: a capture given WIDTH / HEIGHT narrower than the Civil NX view keeps the view width (model at 1970 x
+'  2049 px filled 52 % of the height instead of 92 %), so every sized capture is at least as wide as the view, whose
+'  shape is measured once per run (ViewShape), and the cover crop trims the sides.
+'  2026-12-10c: pictures placed in a run are kept by sheet name + shape ID (an ID is unique per sheet only: the
+'  owner's picture under KZ_1 on 2A_KAZIK had the ID of a new 1_RAPOR picture and was not deleted).
 '  Measured 2026-11-20 on an analysed model: PlateForces/Moments with CB + MINMAX, Local, Avg.Nodal, contour,
 '  values and legend is accepted; TYPE_OF_DISPLAY.UNDEFORMED as a bare boolean is refused ('second query is
 '  wrong', no file), so it is not sent (default: no undeformed shape). OPTIONS LOCAL_UCS Local is needed: with the
@@ -77,8 +82,8 @@ Private Declare PtrSafe Function ShowWindow Lib "user32" (ByVal h As LongPtr, By
 ' ============================================================================
 
 Private Const SCRIPT_ID As String = "midas-abutment-figures"
-Private Const SCRIPT_VERSION As String = "2026-12-10a"
-Private Const SCRIPT_CHANGELOG As String = "Model and load pictures from the span side; load pictures with nothing deactivated, cut out to the walls or the seat with room above the seat for the load values; the pile label STR-1A takes STR-1a-Maks; result pictures without the rigid junction plates and rigid links; a picture keeps the frame of the picture already in its cell; pictures placed with their sheet active (they drifted down the page before); crop that does not stretch at 150 % display scaling. 2026-11-20a: New: model, load, plate moment / shear and pile moment-diagram pictures of the abutment model open in Civil NX into the figure pages of 1_RAPOR and 2A_KAZIK; zoom fits the projected box; ear-wall page hidden through its gate when the model has no ear walls"
+Private Const SCRIPT_VERSION As String = "2026-12-10c"
+Private Const SCRIPT_CHANGELOG As String = "2026-12-10c: old pile-page pictures replaced in a full run. 2026-12-10b: with a picked width the model, result and pile pictures fill their frames (Civil NX keeps its view width on a capture narrower than its view). 2026-12-10a: Model and load pictures from the span side; load pictures with nothing deactivated, cut out to the walls or the seat with room above the seat for the load values; the pile label STR-1A takes STR-1a-Maks; result pictures without the rigid junction plates and rigid links; a picture keeps the frame of the picture already in its cell; pictures placed with their sheet active (they drifted down the page before); crop that does not stretch at 150 % display scaling. 2026-11-20a: New: model, load, plate moment / shear and pile moment-diagram pictures of the abutment model open in Civil NX into the figure pages of 1_RAPOR and 2A_KAZIK; zoom fits the projected box; ear-wall page hidden through its gate when the model has no ear walls"
 Private Const SCRIPT_NEEDS As String = "midas-core"   ' UPDATE adds this module when the workbook lacks it
 ' macro-window row(s) of this module (PANEL reads them): order|group|title|macro|sheet|text|fields[|modules]
 '@TOOL 86|MIDAS sonu\u00E7lar\u0131|Kenar ayak \u015Fekilleri|MIDAS_KA_SEKIL_AL||Civil NX'te a\u00E7\u0131k kenar ayak modelinin model, y\u00FCkleme ve sonu\u00E7 (moment, kesme) g\u00F6r\u00FCnt\u00FClerini al\u0131p 1_RAPOR \u015Fekil sayfalar\u0131na, kaz\u0131k diyagramlar\u0131n\u0131 2A_KAZIK'a yerle\u015Ftirir. Modele bir \u015Fey yazmaz.|islem~\u0130\u015Flem~c~Hepsi/Model + y\u00FCkler/Sonu\u00E7lar;res~\u00C7\u00F6z\u00FCn\u00FCrl\u00FCk (px)~c~Ekran boyutu/4000 px/3000 px/2000 px
@@ -152,7 +157,7 @@ End Type
 Private mPic() As TPic, mN As Long
 Private mCase As Object, mComb As Object, mGrp As Object, mElN As Object, mXYZ As Object, mSets As Object, mPanels As Object
 Private mScripted As Boolean, mLog As String
-Private mResW As Long, mAspect As Double, mLastMode As String, mNoResult As String, mOnly As String
+Private mResW As Long, mViewAsp As Double, mAspect As Double, mLastMode As String, mNoResult As String, mOnly As String
 Private mWm As Double, mHm As Double, mD As Double, mCr As Double, mCu As Double
 Private mRjt As Object, mPlaced As Object, mResized As Boolean, mPrevSheet As Object
 ' current slot of BuildList
@@ -218,7 +223,7 @@ Private Function RunAll(ByVal what As Long, ByVal pxW As Long, ByVal ask As Bool
     Dim live As Boolean, folder As String, res As String, rep As String, stopped As Boolean, resp As String
     On Error GoTo Fail
     mScripted = Not ask: mLog = ""
-    mResW = pxW: mAspect = 0: mLastMode = "": mNoResult = "": mResized = False
+    mResW = pxW: mViewAsp = 0: mAspect = 0: mLastMode = "": mNoResult = "": mResized = False
     Set mPlaced = CreateObject("Scripting.Dictionary")
     live = (Len(tableDir) = 0)
     If SheetOf(SH_REP) Is Nothing Then RunAll = "STOPPED: this workbook has no sheet " & SH_REP & ".": Exit Function
@@ -259,6 +264,7 @@ Private Function RunAll(ByVal what As Long, ByVal pxW As Long, ByVal ask As Bool
     End If
     folder = Environ$("TEMP") & "\Bridge_KA_SEKIL"
     MakeDir folder
+    ViewShape folder
     For i = 1 To mN
         If mPic(i).skip = "" And (mOnly = "" Or mPic(i).fig = mOnly) Then
             If UiStopped() Then stopped = True: Exit For
@@ -978,6 +984,8 @@ Private Function DoPic(p As TPic, ByVal folder As String) As String
             If w < 600 Then w = 600
             h = CLng(w / frameAsp)
             If h < 300 Then h = 300
+            If mViewAsp > w / h Then w = CLng(h * mViewAsp)   ' never narrower than the Civil NX view
+            If w > MAX_PX Then h = CLng(h * MAX_PX / w): w = MAX_PX
             asp = w / h
         ElseIf mAspect > 0 Then
             asp = mAspect
@@ -1037,6 +1045,7 @@ Private Sub FramePlan(p As TPic, r As Range, ByVal wd As Double, ByVal ht As Dou
     asp = fa
     If asp < 1 Then asp = 1
     If asp > 2.5 Then asp = 2.5
+    If mViewAsp > asp Then asp = mViewAsp            ' never narrower than the Civil NX view
     Extents "ALL", p.hor, p.vert
     wAll = mWm: hAll = mHm: cr = mCr: cu = mCu
     Extents p.nKey, p.hor, p.vert
@@ -1172,7 +1181,7 @@ End Sub
 
 Private Function Placed(shp As Shape) As Boolean
     If mPlaced Is Nothing Then Set mPlaced = CreateObject("Scripting.Dictionary")
-    Placed = mPlaced.Exists(CStr(shp.ID))
+    Placed = mPlaced.Exists(shp.Parent.Name & "|" & shp.ID)   ' a shape ID is unique on its own sheet only
 End Function
 
 ' image file f into the frame of p (TargetRect): cover crop centred, or for a load picture the cut-out of FramePlan,
@@ -1242,7 +1251,7 @@ Private Function PlacePic(p As TPic, ByVal f As String) As String
         o.Delete
     Next o
     newShp.Name = PicName(p)
-    mPlaced(CStr(newShp.ID)) = 1
+    mPlaced(newShp.Parent.Name & "|" & newShp.ID) = 1
 End Function
 
 ' length of the overlap of [a, a + la] and [b, b + lb]
@@ -1254,6 +1263,25 @@ Private Function Overlap(ByVal a As Double, ByVal la As Double, ByVal b As Doubl
 End Function
 
 ' ---- zoom ----
+' shape (width / height) of the Civil NX view, from one capture at screen size. Civil NX fits a view into its
+' window; a capture given WIDTH / HEIGHT and wider than the view keeps the view height, a narrower one keeps the
+' view width (measured 2026-12-10 at zoom 100: model height share 0.883 at 3003 x 1741 and 2400 x 1200, width share
+' 0.26 at 1970 x 2049, 1200 x 2400 and 3003 x 1741), so a picked-size capture is never made narrower than the view
+Private Sub ViewShape(ByVal folder As String)
+    Dim f As String, resp As String, pw As Long, ph As Long
+    f = folder & "\_view.png"
+    Logp "Civil NX: shape of the view"
+    MaximizeCivil
+    If Not KillFile(f) Then GoTo NoShape
+    If Not Api("POST", "view/CAPTURE", "{""Argument"":{""EXPORT_PATH"":""" & PathJ(f) & """,""SET_MODE"":""pre"",""SET_HIDDEN"":false," & _
+               """ANGLE"":{""HORIZONTAL"":" & JNum(CAM_MODEL_H) & ",""VERTICAL"":" & JNum(CAM_MODEL_V) & "},""ACTIVE"":{""ACTIVE_MODE"":""All""},""DISPLAY"":{" & LOADS_OFF & "}}}", resp) Then GoTo NoShape
+    If Not WaitForFile(f, WAIT_S) Then GoTo NoShape
+    If Not PngSize(f, pw, ph) Then GoTo NoShape
+    If pw > 0 And ph > 0 Then mViewAsp = pw / ph: mAspect = mViewAsp: Exit Sub
+NoShape:
+    Logp "Civil NX: the shape of the view could not be measured; pictures of a picked width may come out small"
+End Sub
+
 ' projected width and height of a node set for the camera, and its 3D diagonal
 Private Sub Extents(ByVal key As String, ByVal hor As Double, ByVal vert As Double)
     Dim dg As Double, bt As Double, el As Double, rx As Double, ry As Double, ux As Double, uy As Double, uz As Double
