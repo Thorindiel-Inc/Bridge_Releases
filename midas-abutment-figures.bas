@@ -82,8 +82,8 @@ Private Declare PtrSafe Function ShowWindow Lib "user32" (ByVal h As LongPtr, By
 ' ============================================================================
 
 Private Const SCRIPT_ID As String = "midas-abutment-figures"
-Private Const SCRIPT_VERSION As String = "2026-12-10c"
-Private Const SCRIPT_CHANGELOG As String = "2026-12-10c: old pile-page pictures replaced in a full run. 2026-12-10b: with a picked width the model, result and pile pictures fill their frames (Civil NX keeps its view width on a capture narrower than its view). 2026-12-10a: Model and load pictures from the span side; load pictures with nothing deactivated, cut out to the walls or the seat with room above the seat for the load values; the pile label STR-1A takes STR-1a-Maks; result pictures without the rigid junction plates and rigid links; a picture keeps the frame of the picture already in its cell; pictures placed with their sheet active (they drifted down the page before); crop that does not stretch at 150 % display scaling. 2026-11-20a: New: model, load, plate moment / shear and pile moment-diagram pictures of the abutment model open in Civil NX into the figure pages of 1_RAPOR and 2A_KAZIK; zoom fits the projected box; ear-wall page hidden through its gate when the model has no ear walls"
+Private Const SCRIPT_VERSION As String = "2026-12-10d"
+Private Const SCRIPT_CHANGELOG As String = "2026-12-10d: load pictures solid, framed tighter, cut before insert (3 px/pt); EV from above, BR/ACC from the side. 2026-12-10c: old pile-page pictures replaced in a full run. 2026-12-10b: with a picked width the model, result and pile pictures fill their frames (Civil NX keeps its view width on a capture narrower than its view). 2026-12-10a: Model and load pictures from the span side; load pictures with nothing deactivated, cut out to the walls or the seat with room above the seat for the load values; the pile label STR-1A takes STR-1a-Maks; result pictures without the rigid junction plates and rigid links; a picture keeps the frame of the picture already in its cell; pictures placed with their sheet active (they drifted down the page before); crop that does not stretch at 150 % display scaling. 2026-11-20a: New: model, load, result and pile pictures of the abutment model into 1_RAPOR and 2A_KAZIK"
 Private Const SCRIPT_NEEDS As String = "midas-core"   ' UPDATE adds this module when the workbook lacks it
 ' macro-window row(s) of this module (PANEL reads them): order|group|title|macro|sheet|text|fields[|modules]
 '@TOOL 86|MIDAS sonu\u00E7lar\u0131|Kenar ayak \u015Fekilleri|MIDAS_KA_SEKIL_AL||Civil NX'te a\u00E7\u0131k kenar ayak modelinin model, y\u00FCkleme ve sonu\u00E7 (moment, kesme) g\u00F6r\u00FCnt\u00FClerini al\u0131p 1_RAPOR \u015Fekil sayfalar\u0131na, kaz\u0131k diyagramlar\u0131n\u0131 2A_KAZIK'a yerle\u015Ftirir. Modele bir \u015Fey yazmaz.|islem~\u0130\u015Flem~c~Hepsi/Model + y\u00FCkler/Sonu\u00E7lar;res~\u00C7\u00F6z\u00FCn\u00FCrl\u00FCk (px)~c~Ekran boyutu/4000 px/3000 px/2000 px
@@ -111,14 +111,17 @@ Private Const SEAT_TOP_ROOM As Double = 0.35       ' share of a seat picture's h
 Private Const SEAT_BAND As Double = 1.5             ' m of the stem below the seat shown with the seat loads
 Private Const CAM_MODEL_H As Double = 210, CAM_MODEL_V As Double = 25   ' span side (owner 2026-12-10)
 Private Const CAM_LOAD_H As Double = 200, CAM_LOAD_V As Double = 20
+Private Const LOAD_HIDDEN As Boolean = True        ' load pictures in the solid view, as the reference (owner 2026-12-10)
+Private Const CAM_EV_V As Double = 45              ' EV: look down on the footing (owner 2026-12-10: better camera)
+Private Const CAM_SEAT_Y_H As Double = 235         ' seat loads along the bridge (BR/ACC, PEQ-X): arrows seen from the side
 Private Const N_COLOR As Long = 12
 Private Const GAP_PT As Double = 3                  ' space between the pictures of a slot row
 Private Const WAIT_S As Long = 30
 Private Const FILL_RES As Double = 0.92
-Private Const FILL_LOAD As Double = 0.8             ' room for the load arrows and values
+Private Const FILL_LOAD As Double = 0.85            ' room for the load arrows and values (0.8 before 10d; 0.9 cut the base-row values)
 Private Const FIT_MARGIN As Double = 1.15           ' zoom 100 = projected box x 1.15 (measured 2026-11-20)
 Private Const ZOOM_RATE As Double = 0.0203
-Private Const LOAD_PX_PT As Double = 2              ' load pictures at screen size: capture pixels per point of the frame
+Private Const LOAD_PX_PT As Double = 3              ' load pictures at screen size: capture pixels per point of the frame (2 before 10d; reference ~3)
 Private Const MAX_PX As Long = 8000                 ' largest capture side (8000 x 4640 taken in 5.8 s, 2026-12-10)
 Private Const GRP_RIGID As String = "RJT"           ' rigid junction plates of MIDAS_KENARAYAK, left out of the result pictures
 Private Const BND_OFF As String = """BOUNDARY"":{""RIGID_LINK"":false}"
@@ -417,7 +420,10 @@ Private Sub AddLoad(ByVal lc As String, ByVal kind As String)
     k = NewPic("loads of " & lc & IIf(kind = "P", " (pressure)", " (seat)"))
     setKey = IIf(kind = "P", "WALLS", "SEAT")
     With mPic(k)
-        .hor = CAM_LOAD_H: .vert = CAM_LOAD_V: .nKey = setKey: .fillShare = FILL_LOAD
+        .hor = CAM_LOAD_H: .vert = CAM_LOAD_V: .nKey = setKey: .fillShare = FILL_LOAD: .hidden = LOAD_HIDDEN
+        If kind = "P" And lc = "EV" Then .vert = CAM_EV_V                ' footing heel / toe loads seen from above
+        If kind = "P" And lc <> "EV" And mSets.Exists("WALLONLY") Then .nKey = "WALLONLY"   ' wall pressures: frame the walls only
+        If kind = "N" And (lc = "BR/ACC" Or lc = "PEQ-X") Then .hor = CAM_SEAT_Y_H   ' forces along y (MIDAS_KENARAYAK)
         If Not mCase.Exists(UCase$(lc)) Then
             .skip = "no load case " & lc & " in the model (load pictures need a build with 'Yuk durumlari + kombinasyonlar')"
         ElseIf Not mSets.Exists(setKey) Then
@@ -786,6 +792,16 @@ Private Sub MakeSets()
         End If
     Next g
     If d.Count > 0 Then Set mSets("WALLS") = d: mSets("WALLS#E") = eL
+    ' walls without the footing: frame of the wall-pressure pictures (10d, owner: tighter framing)
+    Set d = CreateObject("Scripting.Dictionary")
+    For Each g In Array("PERDE", "RICAT", "ALIN", "KULAK")
+        If mGrp.Exists(g) Then
+            For Each e In mGrp(g)
+                AddNodes d, CLng(e)
+            Next e
+        End If
+    Next g
+    If d.Count > 0 Then Set mSets("WALLONLY") = d
     ' seat band: the backwall and the stem elements within SEAT_BAND below it
     Set d = CreateObject("Scripting.Dictionary"): eL = ""
     If mGrp.Exists("ALIN") Then
@@ -1215,8 +1231,16 @@ Private Function PlacePic(p As TPic, ByVal f As String) As String
             End If
         End If
     Next shp
+    ' load pictures: cut the PNG to its cut-out first (10d): Excel scaled the 7 MP wall captures to 0.75 (measured 2026-12-10)
+    Dim fIns As String, cutDone As Boolean
+    fIns = f
+    If p.frameAll And p.cropW > 0 And p.cropH > 0 And PngSize(f, pw, ph) Then
+        fIns = CropPng(f, p.cropX * pw / p.capW, p.cropY * ph / p.capH, p.cropW * pw / p.capW, p.cropH * ph / p.capH)
+        cutDone = (Len(fIns) > 0)
+        If Not cutDone Then fIns = f
+    End If
     On Error Resume Next
-    Set newShp = ws.Shapes.AddPicture(f, msoFalse, msoTrue, lf, tp, -1, -1)
+    Set newShp = ws.Shapes.AddPicture(fIns, msoFalse, msoTrue, lf, tp, -1, -1)
     If Err.Number <> 0 Or newShp Is Nothing Then
         PlacePic = "FAIL: the picture could not be inserted (" & Err.Description & "); the cell was left as it is"
         Exit Function
@@ -1224,7 +1248,7 @@ Private Function PlacePic(p As TPic, ByVal f As String) As String
     On Error GoTo 0
     w0 = newShp.Width: h0 = newShp.Height
     ox = 0: oy = 0
-    If p.frameAll And p.cropW > 0 And p.cropH > 0 And PngSize(f, pw, ph) Then
+    If Not cutDone And p.frameAll And p.cropW > 0 And p.cropH > 0 And PngSize(f, pw, ph) Then
         sc = wd / (p.cropW * w0 / pw)                ' the cut-out fills the frame width
         ox = (pw / 2# - (p.cropX + p.cropW / 2#)) * (w0 / pw) * sc
         oy = (ph / 2# - (p.cropY + p.cropH / 2#)) * (h0 / ph) * sc
@@ -1473,3 +1497,33 @@ Private Sub MaximizeCivil()
         h = GetWindow(h, 2)                       ' GW_HWNDNEXT
     Loop
 End Sub
+
+' cut a PNG to the rectangle x, y, w, h (px) with WIA; returns the new file, "" when WIA fails (the caller crops in Excel then)
+Private Function CropPng(ByVal f As String, ByVal x As Double, ByVal y As Double, ByVal w As Double, ByVal h As Double) As String
+    Dim img As Object, ip As Object, outImg As Object, f2 As String, pw As Long, ph As Long, l As Long, t As Long, r As Long, b As Long
+    On Error GoTo Fail
+    If Not PngSize(f, pw, ph) Then GoTo Fail
+    l = CLng(x): t = CLng(y)
+    If l < 0 Then l = 0
+    If t < 0 Then t = 0
+    r = pw - CLng(x + w): b = ph - CLng(y + h)
+    If r < 0 Then r = 0
+    If b < 0 Then b = 0
+    If l + r >= pw Or t + b >= ph Then GoTo Fail
+    f2 = Left$(f, Len(f) - 4) & "_cut.png"
+    If Not KillFile(f2) Then GoTo Fail
+    Set img = CreateObject("WIA.ImageFile")
+    img.LoadFile f
+    Set ip = CreateObject("WIA.ImageProcess")
+    ip.Filters.Add ip.FilterInfos("Crop").FilterID
+    ip.Filters(1).Properties("Left") = l
+    ip.Filters(1).Properties("Top") = t
+    ip.Filters(1).Properties("Right") = r
+    ip.Filters(1).Properties("Bottom") = b
+    Set outImg = ip.Apply(img)
+    outImg.SaveFile f2
+    CropPng = f2
+    Exit Function
+Fail:
+    CropPng = ""
+End Function
