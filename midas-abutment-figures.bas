@@ -8,7 +8,7 @@ Private Declare PtrSafe Function ShowWindow Lib "user32" (ByVal h As LongPtr, By
 ' ============================================================================
 '  MIDAS_KA_SEKIL - pictures of the abutment model open in Civil NX into the figure pages of the
 '  abutment workbook (8'6 KA1 / KA2): model view, load views and plate moment / shear contours on
-'  1_RAPOR, pile moment diagrams on 2A_KAZIK. Owner 2026-11-19 (plan: docs/global-input/abutment-figures-plan.md).
+'  1_RAPOR, pile moment diagrams on 2A_KAZIK. Owner 2026-11-19 (plan: docs/plans/abutment-figures-plan.md).
 '
 '  Macro window (MAKROLAR) > MIDAS sonuclari > Kenar ayak sekilleri, or MIDAS_KA_SEKIL_AL.
 '  Window field 'islem': 1 all (default), 2 model + loads, 3 results; field 'res': screen size
@@ -50,6 +50,16 @@ Private Declare PtrSafe Function ShowWindow Lib "user32" (ByVal h As LongPtr, By
 '  footing from above. Zoom so the shown part fills FILL of the kept part of the image: zoom 100
 '  fits the projected box of the shown part into the window x FIT_MARGIN, each step scales by
 '  exp(ZOOM_RATE) (measured 2026-11-20).
+'  2026-12-10a (owner): model and load pictures from the span side (HORIZONTAL + 180). Load pictures with every
+'  element active, captured at their own size (WIDTH / HEIGHT: the Civil NX window changes size and is maximized
+'  again) and cut out off-centre to the walls + footing or the seat band: Civil NX centres the view on the projected
+'  box of the active model and zooms about that centre (measured on the A2 model: box predicted within 15 px of an
+'  8000 px image); the capture size gives the cut-out about LOAD_PX_PT pixels per point of its frame, so the value
+'  font keeps its size. Result pictures leave out the rigid junction plates (group RJT) and the rigid links. A
+'  picture takes the frame of the module's picture (KS_ name) lying most in its cell, which the owner may move or
+'  resize, else the cell, measured with the figure sheet active (on an inactive sheet the shape positions are
+'  off by about 2 %); cover crop through PictureFormat.Crop (CropLeft / CropTop with LockAspectRatio off
+'  stretched and over-cropped the pictures at 150 % display scaling).
 '  Measured 2026-11-20 on an analysed model: PlateForces/Moments with CB + MINMAX, Local, Avg.Nodal, contour,
 '  values and legend is accepted; TYPE_OF_DISPLAY.UNDEFORMED as a bare boolean is refused ('second query is
 '  wrong', no file), so it is not sent (default: no undeformed shape). OPTIONS LOCAL_UCS Local is needed: with the
@@ -67,8 +77,8 @@ Private Declare PtrSafe Function ShowWindow Lib "user32" (ByVal h As LongPtr, By
 ' ============================================================================
 
 Private Const SCRIPT_ID As String = "midas-abutment-figures"
-Private Const SCRIPT_VERSION As String = "2026-11-20a"
-Private Const SCRIPT_CHANGELOG As String = "New: model, load, plate moment / shear and pile moment-diagram pictures of the abutment model open in Civil NX into the figure pages of 1_RAPOR and 2A_KAZIK; zoom fits the projected box; ear-wall page hidden through its gate when the model has no ear walls"
+Private Const SCRIPT_VERSION As String = "2026-12-10a"
+Private Const SCRIPT_CHANGELOG As String = "Model and load pictures from the span side; load pictures with nothing deactivated, cut out to the walls or the seat with room above the seat for the load values; the pile label STR-1A takes STR-1a-Maks; result pictures without the rigid junction plates and rigid links; a picture keeps the frame of the picture already in its cell; pictures placed with their sheet active (they drifted down the page before); crop that does not stretch at 150 % display scaling. 2026-11-20a: New: model, load, plate moment / shear and pile moment-diagram pictures of the abutment model open in Civil NX into the figure pages of 1_RAPOR and 2A_KAZIK; zoom fits the projected box; ear-wall page hidden through its gate when the model has no ear walls"
 Private Const SCRIPT_NEEDS As String = "midas-core"   ' UPDATE adds this module when the workbook lacks it
 ' macro-window row(s) of this module (PANEL reads them): order|group|title|macro|sheet|text|fields[|modules]
 '@TOOL 86|MIDAS sonu\u00E7lar\u0131|Kenar ayak \u015Fekilleri|MIDAS_KA_SEKIL_AL||Civil NX'te a\u00E7\u0131k kenar ayak modelinin model, y\u00FCkleme ve sonu\u00E7 (moment, kesme) g\u00F6r\u00FCnt\u00FClerini al\u0131p 1_RAPOR \u015Fekil sayfalar\u0131na, kaz\u0131k diyagramlar\u0131n\u0131 2A_KAZIK'a yerle\u015Ftirir. Modele bir \u015Fey yazmaz.|islem~\u0130\u015Flem~c~Hepsi/Model + y\u00FCkler/Sonu\u00E7lar;res~\u00C7\u00F6z\u00FCn\u00FCrl\u00FCk (px)~c~Ekran boyutu/4000 px/3000 px/2000 px
@@ -90,9 +100,12 @@ Private Const PILE_CAM_B As Double = 285            ' camera from the side (+X),
 Private Const PILE_CAM_E As Double = 15             ' camera along the bridge, turned 15 deg
 Private Const PILE_CAM_V As Double = 10
 Private Const PILE_SCALE As Double = 2              ' diagram scale
+Private Const PILE_MAKS_LABEL As String = "STR-1A"   ' the one pile label that takes its -Maks case (owner 2026-12-10)
+Private Const SEAT_FILL_H As Double = 0.6         ' share of a seat picture's height the seat fills at most
+Private Const SEAT_TOP_ROOM As Double = 0.35       ' share of a seat picture's height left above the seat
 Private Const SEAT_BAND As Double = 1.5             ' m of the stem below the seat shown with the seat loads
-Private Const CAM_MODEL_H As Double = 30, CAM_MODEL_V As Double = 25
-Private Const CAM_LOAD_H As Double = 20, CAM_LOAD_V As Double = 20
+Private Const CAM_MODEL_H As Double = 210, CAM_MODEL_V As Double = 25   ' span side (owner 2026-12-10)
+Private Const CAM_LOAD_H As Double = 200, CAM_LOAD_V As Double = 20
 Private Const N_COLOR As Long = 12
 Private Const GAP_PT As Double = 3                  ' space between the pictures of a slot row
 Private Const WAIT_S As Long = 30
@@ -100,6 +113,10 @@ Private Const FILL_RES As Double = 0.92
 Private Const FILL_LOAD As Double = 0.8             ' room for the load arrows and values
 Private Const FIT_MARGIN As Double = 1.15           ' zoom 100 = projected box x 1.15 (measured 2026-11-20)
 Private Const ZOOM_RATE As Double = 0.0203
+Private Const LOAD_PX_PT As Double = 2              ' load pictures at screen size: capture pixels per point of the frame
+Private Const MAX_PX As Long = 8000                 ' largest capture side (8000 x 4640 taken in 5.8 s, 2026-12-10)
+Private Const GRP_RIGID As String = "RJT"           ' rigid junction plates of MIDAS_KENARAYAK, left out of the result pictures
+Private Const BND_OFF As String = """BOUNDARY"":{""RIGID_LINK"":false}"
 Private Const LOADS_OFF As String = """LOAD"":{""NODAL_LOAD"":false,""PRESSURE_LOAD"":false,""NODAL_BODY_FORCE"":false,""BEAM_LOAD"":false}"
 
 Private Type TPic
@@ -120,6 +137,13 @@ Private Type TPic
     eList As String        ' ACTIVE elements, "" = all
     nKey As String         ' node set for the zoom
     fillShare As Double
+    frameAll As Boolean    ' every element active; the picture is cut out to the node set nKey
+    capW As Long           ' frameAll: capture size (px) and the cut-out in it (px)
+    capH As Long
+    cropX As Double
+    cropY As Double
+    cropW As Double
+    cropH As Double
     extra As String        ' DISPLAY / RESULT_GRAPHIC part of the request
     rgSet As String        ' result display set through view/RESULTGRAPHIC before the capture ("" = none)
     done As Boolean
@@ -129,7 +153,8 @@ Private mPic() As TPic, mN As Long
 Private mCase As Object, mComb As Object, mGrp As Object, mElN As Object, mXYZ As Object, mSets As Object, mPanels As Object
 Private mScripted As Boolean, mLog As String
 Private mResW As Long, mAspect As Double, mLastMode As String, mNoResult As String, mOnly As String
-Private mWm As Double, mHm As Double, mD As Double
+Private mWm As Double, mHm As Double, mD As Double, mCr As Double, mCu As Double
+Private mRjt As Object, mPlaced As Object, mResized As Boolean, mPrevSheet As Object
 ' current slot of BuildList
 Private cFig As String, cSheet As String, cSlot As Long, cAddr As String, cWin As Long, cNWin As Long
 
@@ -166,6 +191,7 @@ Public Function MIDAS_KA_SEKIL_PLACETEST(ByVal tableDir As String, ByVal img As 
     Dim msg As String, i As Long, res As String, n As Long, s As String
     On Error GoTo Fail
     mScripted = True: mLog = ""
+    Set mPlaced = CreateObject("Scripting.Dictionary")
     msg = LoadFacts(tableDir)
     If msg <> "" Then s = msg: GoTo Quit
     BuildList 1
@@ -177,6 +203,7 @@ Public Function MIDAS_KA_SEKIL_PLACETEST(ByVal tableDir As String, ByVal img As 
     Next i
     s = "placed " & n & s
 Quit:
+    RestoreSheet
     MIDAS_KA_SEKIL_PLACETEST = s
     If Len(reportFile) > 0 Then WriteUtf8 reportFile, s
     Exit Function
@@ -191,7 +218,8 @@ Private Function RunAll(ByVal what As Long, ByVal pxW As Long, ByVal ask As Bool
     Dim live As Boolean, folder As String, res As String, rep As String, stopped As Boolean, resp As String
     On Error GoTo Fail
     mScripted = Not ask: mLog = ""
-    mResW = pxW: mAspect = 0: mLastMode = "": mNoResult = ""
+    mResW = pxW: mAspect = 0: mLastMode = "": mNoResult = "": mResized = False
+    Set mPlaced = CreateObject("Scripting.Dictionary")
     live = (Len(tableDir) = 0)
     If SheetOf(SH_REP) Is Nothing Then RunAll = "STOPPED: this workbook has no sheet " & SH_REP & ".": Exit Function
     If live Then
@@ -224,7 +252,7 @@ Private Function RunAll(ByVal what As Long, ByVal pxW As Long, ByVal ask As Bool
     If nCap = 0 Then RunAll = "STOPPED: no picture can be made from this model (" & tag & ")." & SkipLines(): Exit Function
     If ask Then
         s = "Model: " & tag & vbCrLf & "Civil NX will show and capture " & nCap & " views" & IIf(nSkip > 0, " (" & nSkip & " cannot be made from this model and stay as they are)", "") & "." & vbCrLf & _
-            IIf(mResW > 0, "Pictures up to " & mResW & " px wide: the Civil NX window changes size for each capture and is maximized again after it.", "Pictures at the size of the Civil NX view: its window is not changed.") & vbCrLf & _
+            IIf(mResW > 0, "Pictures up to " & mResW & " px wide: the Civil NX window changes size for each capture and is maximized again after it.", "Pictures at the size of the Civil NX view; the load pictures at their own size (the Civil NX window changes size for them and is maximized again).") & vbCrLf & _
             "The pictures on the figure pages of " & SH_REP & " / " & SH_PILE & " are replaced." & SkipLines() & vbCrLf & vbCrLf & _
             "Set the font size of the values in Civil NX first (Display Option): the pictures use the size set there." & vbCrLf & vbCrLf & "Continue?"
         If UiMsg(s, vbOKCancel + vbQuestion, MSG_TITLE) <> vbOK Then RunAll = "Stopped: nothing was captured.": Exit Function
@@ -248,13 +276,15 @@ Private Function RunAll(ByVal what As Long, ByVal pxW As Long, ByVal ask As Bool
     ' the whole model again, loads off
     Call Api("POST", "view/CAPTURE", "{""Argument"":{""EXPORT_PATH"":""" & PathJ(folder & "\_view.png") & """,""SET_MODE"":""pre"",""SET_HIDDEN"":false," & _
              """ANGLE"":{""HORIZONTAL"":" & JNum(CAM_MODEL_H) & ",""VERTICAL"":" & JNum(CAM_MODEL_V) & "},""ACTIVE"":{""ACTIVE_MODE"":""All""},""DISPLAY"":{" & LOADS_OFF & "}}}", resp)
-    If mResW > 0 Then MaximizeCivil
+    If mResized Then MaximizeCivil
+    RestoreSheet
     Prog 100, "Done"
     RunAll = IIf(nOk = nCap And Not stopped, "Done: ", "Finished with problems: ") & nOk & " of " & nCap & " pictures placed. Model: " & tag & vbCrLf & _
              "  Picture " & IIf(mResW > 0, "up to " & mResW & " px wide", "at screen size") & IIf(stopped, vbCrLf & "  Stopped by the user.", "") & rep & SkipLines()
     Exit Function
 Fail:
-    If mResW > 0 Then MaximizeCivil
+    If mResized Then MaximizeCivil
+    RestoreSheet
     RunAll = "STOPPED: " & Err.Description
 End Function
 
@@ -387,7 +417,7 @@ Private Sub AddLoad(ByVal lc As String, ByVal kind As String)
         ElseIf Not mSets.Exists(setKey) Then
             .skip = "no wall groups (PERDE, ALIN ...) in the model"
         Else
-            .eList = CStr(mSets(setKey & "#E"))
+            .frameAll = True     ' nothing deactivated (owner 2026-12-10): the set only frames the picture
             .extra = """DISPLAY"":{""NODE"":{""NODE"":false},""LOAD"":{""CASE_SELECTION"":{""TYPE"":""ST"",""NAME"":" & QS(CStr(mCase(UCase$(lc)))) & "}," & _
                      """LOAD_VALUE"":{""FORMAT"":""Fixed"",""PLACE"":0},""NODAL_LOAD"":" & IIf(kind = "N", "true", "false") & ",""PRESSURE_LOAD"":" & IIf(kind = "P", "true", "false") & _
                      ",""NODAL_BODY_FORCE"":false,""BEAM_LOAD"":false}}"
@@ -413,7 +443,7 @@ Private Sub AddRes(ByVal part As String, ByVal q As String, ByVal d As String, B
         With mPic(k)
             .pan = i: .nPan = pans.Count
             .post = True: .hor = CDbl(pn(3)): .vert = CDbl(pn(4)): .eList = CStr(pn(0)): .nKey = CStr(pn(1))
-            .extra = """DISPLAY"":{""NODE"":{""NODE"":false}," & LOADS_OFF & "},""RESULT_GRAPHIC"":{""CURRENT_MODE"":""PlateForces/Moments""," & _
+            .extra = """DISPLAY"":{""NODE"":{""NODE"":false}," & LOADS_OFF & "," & BND_OFF & "},""RESULT_GRAPHIC"":{""CURRENT_MODE"":""PlateForces/Moments""," & _
                      """LOAD_CASE_COMB"":{""TYPE"":""CB"",""MINMAX"":""" & mm & """,""NAME"":" & QS(env) & ",""STEP_INDEX"":1}," & _
                      """OPTIONS"":{""LOCAL_UCS"":{""TYPE"":""Local""},""AVERAGE_NODAL"":{""TYPE"":""Avg.Nodal""}},""COMPONENTS"":{""COMP"":""" & comp & """}," & _
                      """TYPE_OF_DISPLAY"":{" & ContourJ() & ",""VALUES"":{""OPT_CHECK"":true,""VALUE_EXP"":false,""DECIMAL_PT"":0,""SET_ORIENT"":0},""LEGEND"":{""OPT_CHECK"":false}}}"
@@ -457,7 +487,7 @@ Private Sub AddPile(ByVal dirKey As String)
         nm = PileCase(lab, tp, isEnv, why)
         If nm = "" Then .skip = why: Exit Sub
         .what = .what & ", " & nm
-        .extra = """DISPLAY"":{""NODE"":{""NODE"":false}," & LOADS_OFF & "},""RESULT_GRAPHIC"":{""CURRENT_MODE"":""BeamDiagrams""," & _
+        .extra = """DISPLAY"":{""NODE"":{""NODE"":false}," & LOADS_OFF & "," & BND_OFF & "},""RESULT_GRAPHIC"":{""CURRENT_MODE"":""BeamDiagrams""," & _
                  """LOAD_CASE_COMB"":{""TYPE"":""" & tp & """," & IIf(isEnv, """MINMAX"":""All"",", "") & """NAME"":" & QS(nm) & "}," & _
                  """COMPONENTS"":{""PART"":""Total"",""COMP"":""" & IIf(dirKey = "B", PILE_COMP_B, PILE_COMP_E) & """}," & _
                  """DISPLAY_OPTIONS"":{""FIDELITY"":""5Points"",""FILL"":""Solid"",""SCALE"":" & JNum(PILE_SCALE) & "}," & _
@@ -499,6 +529,12 @@ Private Function PileCase(ByVal lab As String, ByRef tp As String, ByRef isEnv A
         If Left$(CStr(k), Len(t)) = t Then n = n + 1: one = CStr(k): hits = hits & IIf(hits = "", "", ", ") & mCase(k)
     Next k
     If n = 1 Then
+        If mComb.Exists(one) Then PileCase = CStr(mComb(one)(0)): tp = "CB": isEnv = CBool(mComb(one)(1)) Else PileCase = CStr(mCase(one)): tp = "ST"
+        Exit Function
+    End If
+    ' the pile label STR-1A takes STR-1a-Maks (owner 2026-12-10, that label only)
+    If t = PILE_MAKS_LABEL And n = 2 And (mComb.Exists(t & "-MAKS") Or mCase.Exists(t & "-MAKS")) And (mComb.Exists(t & "-MIN") Or mCase.Exists(t & "-MIN")) Then
+        one = t & "-MAKS"
         If mComb.Exists(one) Then PileCase = CStr(mComb(one)(0)): tp = "CB": isEnv = CBool(mComb(one)(1)) Else PileCase = CStr(mCase(one)): tp = "ST"
         Exit Function
     End If
@@ -726,6 +762,13 @@ Private Sub MakeSets()
     Set d = CreateObject("Scripting.Dictionary")
     For Each k In mXYZ.keys: d(k) = 1: Next k
     Set mSets("ALL") = d
+    ' rigid junction plates (owner 2026-12-10: not in the result pictures)
+    Set mRjt = CreateObject("Scripting.Dictionary")
+    If mGrp.Exists(GRP_RIGID) Then
+        For Each e In mGrp(GRP_RIGID)
+            mRjt(CStr(CLng(e))) = 1
+        Next e
+    End If
     ' walls + footing
     Set d = CreateObject("Scripting.Dictionary"): eL = ""
     For Each g In Array("TEMEL", "PERDE", "RICAT", "ALIN", "KULAK")
@@ -810,7 +853,8 @@ Private Sub AddNodes(d As Object, ByVal e As Long)
 End Sub
 
 ' the panels of a part: Collection of Array(eList, nKey, locX, hor, vert, label, longIsX); Nothing = no such group.
-' Wing and ear walls: one panel per side (small x = sol, large x = sag); the others one panel.
+' Wing and ear walls: one panel per side (small x = sol, large x = sag); the others one panel. Rigid junction
+' plates (group RJT) are left out.
 Private Function PanelsOf(ByVal part As String) As Collection
     Dim out As Collection, e As Variant, nds As Variant, j As Long, n As Long, xc As Double, x0 As Double, x1 As Double, first As Boolean
     Dim side As Long, nSide As Long, eL As String, d As Object, key As String, cnt As Long, xMid As Double
@@ -822,7 +866,7 @@ Private Function PanelsOf(ByVal part As String) As Collection
     If Not mGrp.Exists(part) Then Exit Function
     first = True
     For Each e In mGrp(part)
-        If ElemX(CLng(e), xc) Then
+        If ElemX(CLng(e), xc) And Not mRjt.Exists(CStr(CLng(e))) Then
             If first Then x0 = xc: x1 = xc: first = False
             If xc < x0 Then x0 = xc
             If xc > x1 Then x1 = xc
@@ -836,7 +880,7 @@ Private Function PanelsOf(ByVal part As String) As Collection
     For side = 1 To nSide
         Set d = CreateObject("Scripting.Dictionary"): eL = "": cnt = 0
         For Each e In mGrp(part)
-            If ElemX(CLng(e), xc) Then
+            If ElemX(CLng(e), xc) And Not mRjt.Exists(CStr(CLng(e))) Then
                 If nSide = 1 Or (side = 1 And xc <= xMid) Or (side = 2 And xc > xMid) Then
                     eL = eL & IIf(eL = "", "", ",") & CLng(e)
                     AddNodes d, CLng(e): cnt = cnt + 1
@@ -919,25 +963,31 @@ End Function
 Private Function DoPic(p As TPic, ByVal folder As String) As String
     Dim r As Range, lf As Double, tp As Double, wd As Double, ht As Double, f As String, asp As Double, frameAsp As Double
     Dim w As Long, h As Long, zoom As Long, z2 As Long, pw As Long, ph As Long, pass As Long, body As String, resp As String, ok As Boolean, md As String
+    Dim own As Shape
     If p.post And mNoResult <> "" Then DoPic = "skipped: " & mNoResult: Exit Function
     Set r = SlotRange(p)
-    CellRect p, r, lf, tp, wd, ht
+    TargetRect p, r, lf, tp, wd, ht, own
     frameAsp = wd / ht
     f = folder & "\" & PicName(p) & ".png"
-    If mResW > 0 Then
-        w = CLng(mResW * wd / r.Width)
-        If w < 600 Then w = 600
-        h = CLng(w / frameAsp)
-        If h < 300 Then h = 300
-        asp = w / h
-    ElseIf mAspect > 0 Then
-        asp = mAspect
+    If p.frameAll Then
+        FramePlan p, r, wd, ht, zoom
+        w = p.capW: h = p.capH
     Else
-        asp = frameAsp
+        If mResW > 0 Then
+            w = CLng(mResW * wd / r.Width)
+            If w < 600 Then w = 600
+            h = CLng(w / frameAsp)
+            If h < 300 Then h = 300
+            asp = w / h
+        ElseIf mAspect > 0 Then
+            asp = mAspect
+        Else
+            asp = frameAsp
+        End If
+        Extents p.nKey, p.hor, p.vert
+        zoom = ZoomFor(asp, frameAsp, p.fillShare)
     End If
-    Extents p.nKey, p.hor, p.vert
-    zoom = ZoomFor(asp, frameAsp, p.fillShare)
-    Logp "Civil NX: " & PicName(p) & ", " & p.what & ", zoom " & zoom
+    Logp "Civil NX: " & PicName(p) & ", " & p.what & ", zoom " & zoom & IIf(w > 0, ", " & w & " x " & h & " px", "")
     ' Civil NX drops ZOOM_LEVEL on the capture that switches between model and result view
     ' (measured 2026-11-09): that capture is sent once as a warm-up
     md = IIf(p.post, "post", "pre")
@@ -949,7 +999,7 @@ Private Function DoPic(p As TPic, ByVal folder As String) As String
         body = BodyOf(p, PathJ(f), w, h, zoom)
         If Not Api("POST", "view/CAPTURE", body, resp) Then DoPic = Rejected(p, resp): Exit Function
         ok = WaitForFile(f, WAIT_S)
-        If mResW > 0 Then MaximizeCivil
+        If w > 0 Then MaximizeCivil: mResized = True
         mLastMode = md
     End If
     For pass = 1 To 2
@@ -960,9 +1010,9 @@ Private Function DoPic(p As TPic, ByVal folder As String) As String
         body = BodyOf(p, PathJ(f), w, h, zoom)
         If Not Api("POST", "view/CAPTURE", body, resp) Then DoPic = Rejected(p, resp): Exit Function
         ok = WaitForFile(f, WAIT_S)
-        If mResW > 0 Then MaximizeCivil
+        If w > 0 Then MaximizeCivil: mResized = True
         If Not ok Then DoPic = "FAIL: Civil NX accepted the request, but no image appeared": Exit Function
-        If mResW > 0 Or mAspect > 0 Then Exit For
+        If w > 0 Or mAspect > 0 Then Exit For
         If Not PngSize(f, pw, ph) Then Exit For
         mAspect = pw / ph                          ' screen size: the first image tells the picture shape
         z2 = ZoomFor(mAspect, frameAsp, p.fillShare)
@@ -971,6 +1021,58 @@ Private Function DoPic(p As TPic, ByVal folder As String) As String
     Next pass
     DoPic = PlacePic(p, f)
 End Function
+
+' a load picture with every element active (owner 2026-12-10). Civil NX centres the view on the projected box
+' of the whole model and zooms about that centre (measured 2026-12-10), so the part (node set nKey) is cut out
+' of a larger capture: the largest zoom that keeps the part's frame inside the image, a capture size that gives
+' the frame about LOAD_PX_PT pixels per point of its cell (or the chosen picture width), and the frame's place
+' in the image: x = w / 2 - (r - centre) s, y = h / 2 - (u - centre) s, s = pixels per metre
+Private Sub FramePlan(p As TPic, r As Range, ByVal wd As Double, ByVal ht As Double, ByRef zoom As Long)
+    Dim fa As Double, asp As Double, wAll As Double, hAll As Double, cr As Double, cu As Double, v As Double, vw As Double
+    Dim cw As Double, ch As Double, dx As Double, dy As Double, k As Double, k2 As Double, tw As Double, w As Double, h As Double, s As Double
+    zoom = 100
+    p.capW = 0: p.capH = 0: p.cropX = 0: p.cropY = 0: p.cropW = 0: p.cropH = 0
+    If wd <= 0 Or ht <= 0 Or p.fillShare <= 0 Then Exit Sub
+    fa = wd / ht
+    asp = fa
+    If asp < 1 Then asp = 1
+    If asp > 2.5 Then asp = 2.5
+    Extents "ALL", p.hor, p.vert
+    wAll = mWm: hAll = mHm: cr = mCr: cu = mCu
+    Extents p.nKey, p.hor, p.vert
+    If wAll <= 0 Or hAll <= 0 Or (mWm <= 0 And mHm <= 0) Then Exit Sub
+    v = hAll
+    If wAll / asp > v Then v = wAll / asp
+    v = v * FIT_MARGIN                            ' visible height of the image at zoom 100 (m)
+    vw = v * asp
+    cw = mWm
+    If mHm * fa > cw Then cw = mHm * fa
+    cw = cw / p.fillShare: ch = cw / fa           ' the cut-out (m)
+    dx = mCr - cr: dy = mCu - cu
+    If p.nKey = "SEAT" Then                      ' room above the seat for the arrows and values (owner 2026-12-10)
+        If mHm / SEAT_FILL_H * fa > cw Then cw = mHm / SEAT_FILL_H * fa: ch = cw / fa
+        dy = (mCu + mHm / 2# + SEAT_TOP_ROOM * ch - ch / 2#) - cu
+    End If
+    k = (vw / 2#) / (Abs(dx) + cw / 2#)
+    k2 = (v / 2#) / (Abs(dy) + ch / 2#)
+    If k2 < k Then k = k2
+    k = k * 0.98
+    zoom = Int(100# + Log(k) / ZOOM_RATE)
+    If zoom < 25 Then zoom = 25
+    If zoom > 200 Then zoom = 200
+    k = Exp(ZOOM_RATE * (zoom - 100))
+    If mResW > 0 Then tw = mResW * wd / r.Width Else tw = wd * LOAD_PX_PT
+    If tw < 600 Then tw = 600
+    h = tw * v / (cw * k): w = h * asp
+    If w > MAX_PX Then h = h * MAX_PX / w: w = MAX_PX
+    If h > MAX_PX Then w = w * MAX_PX / h: h = MAX_PX
+    If h < 300 Then w = w * 300 / h: h = 300
+    p.capW = CLng(w): p.capH = CLng(h)
+    s = p.capH / v * k
+    p.cropW = cw * s: p.cropH = ch * s
+    p.cropX = p.capW / 2# - dx * s - p.cropW / 2#
+    p.cropY = p.capH / 2# - dy * s - p.cropH / 2#
+End Sub
 
 ' a rejected capture; the first rejected result view ends the result pictures of this run
 Private Function Rejected(p As TPic, ByVal resp As String) As String
@@ -1026,27 +1128,82 @@ Private Sub CellRect(p As TPic, r As Range, ByRef lf As Double, ByRef tp As Doub
     tp = r.Top: ht = r.Height
 End Sub
 
-' image file f into the cell of p: cropped (centred) to the cell, sized, thin black border; then the
-' pictures that sat in the cell and the hand-pasted pictures of the slot row are deleted
+' the frame of a picture: the module's picture (KS_ name) that lies most in its cell, when there is one (the
+' owner may have moved or resized it, owner 2026-12-10), else the cell. A picture placed in this run is not
+' taken again; a picture much wider or taller than the cell (one that spans two windows) is not taken.
+Private Sub TargetRect(p As TPic, r As Range, ByRef lf As Double, ByRef tp As Double, ByRef wd As Double, ByRef ht As Double, ByRef own As Shape)
+    Dim ws As Worksheet, shp As Shape, ov As Double, best As Double, a As Double, c As Double
+    Set ws = ThisWorkbook.Worksheets(p.sheet)
+    UseSheet ws
+    CellRect p, r, lf, tp, wd, ht
+    Set own = Nothing
+    c = wd * ht
+    For Each shp In ws.Shapes
+        If shp.Type = msoPicture Or shp.Type = msoLinkedPicture Then
+            If Left$(shp.Name, Len(PIC_PRE)) = PIC_PRE And Not Placed(shp) Then
+                a = shp.Width * shp.Height
+                If a > 0 And shp.Width <= 1.3 * wd And shp.Height <= 1.6 * ht Then
+                    ov = Overlap(shp.Left, shp.Width, lf, wd) * Overlap(shp.Top, shp.Height, tp, ht)
+                    If ov >= 0.3 * IIf(a < c, a, c) And ov > best Then best = ov: Set own = shp
+                End If
+            End If
+        End If
+    Next shp
+    If Not own Is Nothing Then lf = own.Left: tp = own.Top: wd = own.Width: ht = own.Height
+End Sub
+
+' Shape.Top / Left of a sheet that is not the active one are off from Range.Top / Left (measured 2026-12-10:
+' about 2 % at window zoom 70, a picture put at the top of row 1000 sat in row 1020; with the sheet active
+' 0 rows at zoom 70 / 85 / 100 / 130): the figure sheet is activated while pictures are measured and placed
+Private Sub UseSheet(ws As Worksheet)
+    On Error Resume Next
+    If mPrevSheet Is Nothing Then Set mPrevSheet = ActiveSheet
+    If Not ActiveWorkbook Is ThisWorkbook Then ThisWorkbook.Activate
+    If Not ActiveSheet Is ws Then ws.Activate
+End Sub
+
+Private Sub RestoreSheet()
+    On Error Resume Next
+    If Not mPrevSheet Is Nothing Then
+        If Not ActiveSheet Is mPrevSheet Then mPrevSheet.Activate
+    End If
+    Set mPrevSheet = Nothing
+End Sub
+
+Private Function Placed(shp As Shape) As Boolean
+    If mPlaced Is Nothing Then Set mPlaced = CreateObject("Scripting.Dictionary")
+    Placed = mPlaced.Exists(CStr(shp.ID))
+End Function
+
+' image file f into the frame of p (TargetRect): cover crop centred, or for a load picture the cut-out of FramePlan,
+' sized to the frame through PictureFormat.Crop (DPI-safe), thin black border; then the picture whose frame was
+' taken, the pictures whose centre is in the cell and the hand-pasted pictures of the slot row are deleted
 Private Function PlacePic(p As TPic, ByVal f As String) As String
-    Dim ws As Worksheet, r As Range, lf As Double, tp As Double, wd As Double, ht As Double, newShp As Shape, shp As Shape
-    Dim w0 As Double, h0 As Double, fa As Double, c As Double, cx As Double, cy As Double, old As Collection, o As Variant, inCell As Boolean, inSlot As Boolean
+    Dim ws As Worksheet, r As Range, lf As Double, tp As Double, wd As Double, ht As Double, newShp As Shape, shp As Shape, own As Shape
+    Dim cl As Double, ct As Double, cwd As Double, cht As Double, w0 As Double, h0 As Double, sc As Double, ox As Double, oy As Double
+    Dim pw As Long, ph As Long, cx As Double, cy As Double, old As Collection, o As Variant, inCell As Boolean, inSlot As Boolean
     Set ws = ThisWorkbook.Worksheets(p.sheet)
     Set r = SlotRange(p)
-    CellRect p, r, lf, tp, wd, ht
+    TargetRect p, r, lf, tp, wd, ht, own
+    CellRect p, r, cl, ct, cwd, cht
     If wd < 5 Or ht < 5 Then PlacePic = "FAIL: the slot " & NAME_PRE & p.fig & "_" & p.slotNo & " is too small": Exit Function
-    ' old pictures: one of this module whose centre is in the cell, or a hand-pasted one that lies
-    ' at least 20 % inside the slot row (a pasted picture can straddle two slots of the new layout)
+    ' old pictures: the one whose frame is taken, one whose centre is in the cell, or a hand-pasted one that
+    ' lies at least 20 % inside the slot row (a pasted picture can straddle two slots of the new layout)
     Set old = New Collection
     For Each shp In ws.Shapes
         If shp.Type = msoPicture Or shp.Type = msoLinkedPicture Then
-            cx = shp.Left + shp.Width / 2#: cy = shp.Top + shp.Height / 2#
-            inCell = (cx >= lf And cx <= lf + wd And cy >= tp And cy <= tp + ht)
-            inSlot = False
-            If Left$(shp.Name, Len(PIC_PRE)) <> PIC_PRE And shp.Width * shp.Height > 0 Then
-                inSlot = (Overlap(shp.Left, shp.Width, r.Left, r.Width) * Overlap(shp.Top, shp.Height, r.Top, r.Height) >= 0.2 * shp.Width * shp.Height)
+            If Not Placed(shp) Then
+                cx = shp.Left + shp.Width / 2#: cy = shp.Top + shp.Height / 2#
+                inCell = (cx >= cl And cx <= cl + cwd And cy >= ct And cy <= ct + cht)
+                If Not own Is Nothing Then
+                    If shp.ID = own.ID Then inCell = True
+                End If
+                inSlot = False
+                If Left$(shp.Name, Len(PIC_PRE)) <> PIC_PRE And shp.Width * shp.Height > 0 Then
+                    inSlot = (Overlap(shp.Left, shp.Width, r.Left, r.Width) * Overlap(shp.Top, shp.Height, r.Top, r.Height) >= 0.2 * shp.Width * shp.Height)
+                End If
+                If inCell Or inSlot Then old.Add shp
             End If
-            If inCell Or inSlot Then old.Add shp
         End If
     Next shp
     On Error Resume Next
@@ -1056,21 +1213,26 @@ Private Function PlacePic(p As TPic, ByVal f As String) As String
         Exit Function
     End If
     On Error GoTo 0
-    w0 = newShp.Width: h0 = newShp.Height: fa = wd / ht
-    If w0 / h0 > fa Then
-        c = (w0 - h0 * fa) / 2#
-        newShp.PictureFormat.CropLeft = c
-        newShp.PictureFormat.CropRight = c
+    w0 = newShp.Width: h0 = newShp.Height
+    ox = 0: oy = 0
+    If p.frameAll And p.cropW > 0 And p.cropH > 0 And PngSize(f, pw, ph) Then
+        sc = wd / (p.cropW * w0 / pw)                ' the cut-out fills the frame width
+        ox = (pw / 2# - (p.cropX + p.cropW / 2#)) * (w0 / pw) * sc
+        oy = (ph / 2# - (p.cropY + p.cropH / 2#)) * (h0 / ph) * sc
     Else
-        c = (h0 - w0 / fa) / 2#
-        newShp.PictureFormat.CropTop = c
-        newShp.PictureFormat.CropBottom = c
+        sc = wd / w0
+        If ht / h0 > sc Then sc = ht / h0
     End If
-    newShp.LockAspectRatio = msoFalse
-    newShp.Width = wd
-    newShp.Height = ht
-    newShp.Left = lf
-    newShp.Top = tp
+    With newShp.PictureFormat.Crop
+        .PictureWidth = w0 * sc
+        .PictureHeight = h0 * sc
+        .ShapeWidth = wd
+        .ShapeHeight = ht
+        .ShapeLeft = lf
+        .ShapeTop = tp
+        .PictureOffsetX = ox
+        .PictureOffsetY = oy
+    End With
     newShp.LockAspectRatio = msoTrue
     newShp.Placement = xlMove
     With newShp.Line
@@ -1080,6 +1242,7 @@ Private Function PlacePic(p As TPic, ByVal f As String) As String
         o.Delete
     Next o
     newShp.Name = PicName(p)
+    mPlaced(CStr(newShp.ID)) = 1
 End Function
 
 ' length of the overlap of [a, a + la] and [b, b + lb]
@@ -1096,7 +1259,7 @@ Private Sub Extents(ByVal key As String, ByVal hor As Double, ByVal vert As Doub
     Dim dg As Double, bt As Double, el As Double, rx As Double, ry As Double, ux As Double, uy As Double, uz As Double
     Dim k As Variant, p As Variant, pr As Double, pu As Double, first As Boolean
     Dim r0 As Double, r1 As Double, u0 As Double, u1 As Double, x0 As Double, x1 As Double, y0 As Double, y1 As Double, z0 As Double, z1 As Double
-    mWm = 0: mHm = 0: mD = 0
+    mWm = 0: mHm = 0: mD = 0: mCr = 0: mCu = 0
     If Not mSets.Exists(key) Then Exit Sub
     dg = 4 * Atn(1) / 180
     bt = (270 - hor) * dg: el = vert * dg
@@ -1124,7 +1287,7 @@ Private Sub Extents(ByVal key As String, ByVal hor As Double, ByVal vert As Doub
             If p(2) > z1 Then z1 = p(2)
         End If
     Next k
-    mWm = r1 - r0: mHm = u1 - u0
+    mWm = r1 - r0: mHm = u1 - u0: mCr = (r0 + r1) / 2#: mCu = (u0 + u1) / 2#
     mD = Sqr((x1 - x0) ^ 2 + (y1 - y0) ^ 2 + (z1 - z0) ^ 2)
 End Sub
 
@@ -1197,9 +1360,16 @@ Private Function PlanText(ByVal tag As String) As String
                 s = s & " | NOT MADE: " & .skip & vbCrLf
             Else
                 nCap = nCap + 1
-                Extents .nKey, .hor, .vert
-                zoom = ZoomFor(wd / ht, wd / ht, .fillShare)
-                s = s & " | " & Format$(mWm, "0.00") & " x " & Format$(mHm, "0.00") & " m, zoom " & zoom & vbCrLf & "    " & BodyShort(BodyOf(mPic(i), "C:\\T\\" & PicName(mPic(i)) & ".png", 0, 0, zoom)) & vbCrLf
+                If .frameAll Then
+                    FramePlan mPic(i), r, wd, ht, zoom
+                    s = s & " | " & Format$(mWm, "0.00") & " x " & Format$(mHm, "0.00") & " m, zoom " & zoom & ", capture " & .capW & " x " & .capH & " px, cut-out " & _
+                        Format$(.cropX, "0") & " / " & Format$(.cropY, "0") & " / " & Format$(.cropW, "0") & " x " & Format$(.cropH, "0") & " px" & vbCrLf & _
+                        "    " & BodyShort(BodyOf(mPic(i), "C:\\T\\" & PicName(mPic(i)) & ".png", .capW, .capH, zoom)) & vbCrLf
+                Else
+                    Extents .nKey, .hor, .vert
+                    zoom = ZoomFor(wd / ht, wd / ht, .fillShare)
+                    s = s & " | " & Format$(mWm, "0.00") & " x " & Format$(mHm, "0.00") & " m, zoom " & zoom & vbCrLf & "    " & BodyShort(BodyOf(mPic(i), "C:\\T\\" & PicName(mPic(i)) & ".png", 0, 0, zoom)) & vbCrLf
+                End If
                 If Len(.rgSet) > 0 Then s = s & "    view/RESULTGRAPHIC first: {""Argument"":" & .rgSet & "}" & vbCrLf
             End If
         End With
