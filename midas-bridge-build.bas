@@ -58,12 +58,14 @@ Option Explicit
 '  Sabit (default: abutment bearing bottoms fixed, payloads as 2026-12-03a) / Kazikli model (seismic model only): every
 '  KAZIKLI abutment of the sheet KA_YAY (pulled from KA1 / KA2 by KA_YAY_CEK) is built under its bearings (tied by one seat
 '  rigid link per abutment, as the owner's example model) after the
-'  pier foundations; see the ABUTMENT GATE section.
+'  pier foundations; see the ABUTMENT GATE section. 2026-12-11b (EK-2 p-y plan stage B4, abutment half): each end
+'  carries an abutment type (KA1-KA4, G_KA_TIPI); a type used at both ends is built at its other end as a copy of its
+'  design end (KA_SECIM), on that end's own axis and skew; abutment p-y bands come from EK-2 (stale-stamp stop).
 ' ============================================================================
 
 Private Const SCRIPT_ID As String = "midas-bridge-build"
-Private Const SCRIPT_VERSION As String = "2026-12-04a"
-Private Const SCRIPT_CHANGELOG As String = "Abutment gate (owner 2026-12-04): window field Kenar ayak (Sismik) = Sabit / Kazikli model; Kazikli model builds every KAZIKLI abutment of the sheet KA_YAY (pulled from KA1 / KA2) under its bearings in the seismic model (one seat rigid link per abutment: bearing bottoms + stem top): walls, footing and piles (weightless), masses in Y only, self weight as DC nodal loads, fill in EV, walls PSSF, pile springs as the piers. 2026-12-03a: window fields only where they apply (PANEL 2026-12-03a). 2026-12-01a: foundation gate Temel = Sabit / Kazik grubu (footing plates, piles and springs from TEMEL_YAY, fill as EV); node local axes; confirm box; earthquake level DD1 / DD2 / DD2a / DD3"
+Private Const SCRIPT_VERSION As String = "2026-12-11b"
+Private Const SCRIPT_CHANGELOG As String = "Abutments by type (KA_YAY_CEK 2026-12-11a): the end type must match G_KA_TIPI, a type at both ends is built at its other end as a copy of its design end (KA_SECIM), abutment p-y bands from EK-2 with the same stale-stamp stop. 2026-12-11a: Pile p-y bands come from EK-2 (TEMEL_YAY_CEK 2026-12-11a): stop when EK-2 was saved after the pull or the pull has no EK-2 stamp. 2026-12-04a: Abutment gate (owner 2026-12-04): window field Kenar ayak (Sismik) = Sabit / Kazikli model; Kazikli model builds every KAZIKLI abutment of the sheet KA_YAY (pulled from KA1 / KA2) under its bearings in the seismic model (one seat rigid link per abutment: bearing bottoms + stem top): walls, footing and piles (weightless), masses in Y only, self weight as DC nodal loads, fill in EV, walls PSSF, pile springs as the piers."
 Private Const SCRIPT_NEEDS As String = "midas-core"   ' UPDATE adds this module when the workbook lacks it
 ' macro-window row(s) of this module (PANEL reads them): order|group|title|macro|sheet|text|fields[|modules]
 '@TOOL 60|MIDAS modelleri|K\u00F6pr\u00FC genel modeli|MIDAS_KOPRU_OLUSTUR||Civil NX'te a\u00E7\u0131k modele t\u00FCm k\u00F6pr\u00FC modelini kurar. A\u00E7\u0131k model silinir.|model~Model~c~Statik/Sismik/RTI;mesh~Eleman boyu (m)~n~1.5;link~Mesnet link boyu (m)~n~0.35;kfix~Sabit yatay rijitlik kh (kN/m)~n~100000;ll~Hareketli y\u00FCk (RTI)~c~Do\u011Frusal (MV)/Do\u011Frusal olmayan~model=3;dd~Deprem d\u00FCzeyi (Sismik)~c~DD2a/DD1/DD2/DD3~model=2;temel~Temel (Statik/Sismik)~c~Sabit/Kaz\u0131k grubu~model=1,2;tmesh~Temel a\u011F boyu (m)~n~1~temel=2;kenar~Kenar ayak (Sismik)~c~Sabit/Kaz\u0131kl\u0131 model~model=2;kmesh~Kenar ayak a\u011F boyu (m)~n~1~kenar=2;yay~Yay tipi (Kaz\u0131k)~c~p-y ba\u015Flang\u0131\u00E7/Sekant/Lineer kh~temel=2/kenar=2;pm~Pm (Kaz\u0131k)~c~Sat\u0131r (ger\u00E7ek)/Ortalama~yay=1,2
@@ -225,6 +227,7 @@ Private nSpring As Long, spBuf() As String, sprId() As Long, sprX() As Double, s
 Private Const KY_SHEET As String = "KA_YAY"     ' hidden pull sheet of the main workbook (KA_YAY_CEK)
 Private Const KA_WTOL As Double = 0.01          ' a bearing bottom this far beyond a wing-wall axis is reported (warning only)
 Private kaReq As Long, kaMesh As Double, kaOn As Boolean, kaMod(1 To 2) As Boolean, kaStamp As String, kaG(1 To 2) As Long
+Private kaTyp(1 To 2) As String              ' abutment type of each end (KA_YAY stamp column J, KA_YAY_CEK 2026-12-11a); "" = older pull
 Private kaV(1 To 2) As Object, kaD(1 To 2) As Double, kaFPl(1 To 2) As Double, kaPEv(1 To 2) As Double, kaPEvOn(1 To 2) As Double
 Private kaWOut(1 To 2) As Double, kaGFill As Double, kaInfo(1 To 2) As String
 Private kaNLo(1 To 2) As Long, kaLo() As Long, kaLoY() As Double, kaW As Object, kaF As Object, kaNCo As Long, kaNMas As Long, kaNPs As Long, kaNEv As Long
@@ -2954,8 +2957,10 @@ Private Sub ReadTemelYay(wb As Workbook)
     For gi = 1 To nTg
         Call ReadLayersG(gi, rG, fdYay = 3)
     Next gi
-    ' p-y bands (owner G5: a missing or empty band stops the build, naming the groups)
+    ' p-y bands (owner G5: a missing or empty band stops the build, naming the groups); since 2026-12-11a they come from
+    ' EK-2 (EK-2 p-y plan stage B4, owner Q12): its stamp (M_TY_DAMGA row 2) must be there and not older than the file
     If fdYay <> 3 Then
+        TyEk2Stamp rS
         For gi = 1 To nTg
             If tgBand(gi) <= 0 Then
                 emptyB = emptyB & IIf(emptyB = "", "", ", ") & tgNo(gi)
@@ -2966,7 +2971,7 @@ Private Sub ReadTemelYay(wb As Workbook)
             End If
         Next gi
         If emptyB <> "" Then Err.Raise vbObjectError + 84, , "Yay tipi " & YayName() & " needs the p-y curves of every pile group, but the PY band is missing or empty for group(s) " & emptyB & _
-            ": fill the PY sheet of 8'8 and pull again, or pick Lineer kh."
+            ": fill the group's band in the PY sheet of EK-2 and pull again (TEMEL_YAY_CEK), or pick Lineer kh."
     End If
 End Sub
 
@@ -3954,6 +3959,11 @@ Private Sub ReadAbutments(wb As Workbook)
     For k = 1 To rK.Rows.Count
         If FdTxt(rK.Cells(k, 1).Value) <> "" Then keys(FdTxt(rK.Cells(k, 1).Value)) = k
     Next k
+    ' abutment type of each end, also of an end without a file (stage B4: a type at both ends shares one design end)
+    For side = 1 To 2
+        kaTyp(side) = ""
+        If rS.Columns.Count >= 10 Then kaTyp(side) = UCase$(Replace(FdTxt(rS.Cells(side, 10).Value), " ", ""))
+    Next side
     For side = 1 To 2
         st = FdFold(FdTxt(rS.Cells(side, 6).Value))
         If st = "" Or st = "YOK" Then
@@ -3986,6 +3996,8 @@ Private Sub ReadAbutments(wb As Workbook)
                 pull = FdTxt(v)
             End If
             kaStamp = kaStamp & IIf(kaStamp = "", "", "; ") & "A" & side & " pulled " & pull & " from " & Mid$(pth, InStrRev(pth, "\") + 1) & " (save " & Format(t0, "yyyy-mm-dd hh:nn") & ")"
+            KaTypeCheck wb, side
+            If fdYay <> 3 Then KyEk2Stamp rS, side
             Set kaV(side) = CreateObject("Scripting.Dictionary"): kaV(side).CompareMode = vbTextCompare
             For Each kk In keys.Keys
                 kaV(side)(kk) = rK.Cells(keys(kk), 1 + side).Value
@@ -4013,13 +4025,61 @@ Private Sub ReadAbutments(wb As Workbook)
                 col = 1 + (side - 1) * PY_BW
                 If NumOr0(ws.Cells(rP.Row, col).Value) <> side Then Err.Raise vbObjectError + 92, , KY_SHEET & ": the PY band of A" & side & " (column " & col & ") does not hold " & side & " in its header row (M_KY_PY): pull again."
                 If Not ReadBand(gi, ws, col) Then Err.Raise vbObjectError + 92, , "Yay tipi " & YayName() & " needs the p-y curves of the abutment piles, but the PY band of A" & side & " in " & KY_SHEET & _
-                    " holds no p-y curve: fill the PY sheet of the KA workbook and pull again, or pick Lineer kh."
+                    " holds no p-y curve: fill the band of type " & KaTypName(side) & " in the PY sheet of EK-2 and pull again (KA_YAY_CEK), or pick Lineer kh."
             End If
             If Abs(kaPEv(side)) > FD_EPS Or Abs(kaPEvOn(side)) > FD_EPS Then needEv = True
         End If
     Next side
     ' EV factors (owner P5): the TEMEL_YAY table whenever either gate is on (with Temel = Kazik grubu ReadTemelYay set them)
     If needEv And Not fndOn Then KaTyFactors wb
+End Sub
+
+' a type used at both ends (both stamps carry it, KA_YAY_CEK 2026-12-11a)
+Private Function KaShared() As Boolean
+    KaShared = (kaTyp(1) <> "" And kaTyp(1) = kaTyp(2))
+End Function
+
+Private Function KaTypName(ByVal side As Long) As String
+    If kaTyp(side) = "" Then KaTypName = "KA" & side Else KaTypName = kaTyp(side)
+End Function
+
+' the end's type in G_KA_TIPI (main workbook; no name or an empty cell = KA<end>, as KA_YAY_CEK) must be the one pulled:
+' a table changed after the pull stops (the Q12 rule)
+Private Sub KaTypeCheck(wb As Workbook, ByVal side As Long)
+    Dim r As Range, want As String, got As String
+    On Error Resume Next
+    Set r = wb.Names("G_KA_TIPI").RefersToRange
+    On Error GoTo 0
+    If Not r Is Nothing Then
+        If side <= r.Cells.Count Then want = UCase$(Replace(FdTxt(r.Cells(side).Value), " ", ""))
+    End If
+    If want = "" Then want = "KA" & side
+    got = KaTypName(side)
+    If want <> got Then Err.Raise vbObjectError + 95, , "G_KA_TIPI gives A" & side & " type " & want & ", but " & KY_SHEET & " A" & side & " was pulled as " & got & IIf(kaTyp(side) = "", " (a pull before abutment types)", "") & ": pull again (KA_YAY_CEK)."
+    If kaTyp(side) <> "" Then kaStamp = kaStamp & ", type " & kaTyp(side)
+End Sub
+
+' KA_YAY stamp columns H:I (KA_YAY_CEK 2026-12-11a): the EK-2 file of the abutment p-y bands must not be newer than the
+' pull (owner Q12); a pull without them took its bands from the KA PY sheet
+Private Sub KyEk2Stamp(rS As Range, ByVal side As Long)
+    Dim pth As String, v As Variant, t0 As Double, tf As Double
+    If rS.Columns.Count >= 9 Then pth = FdTxt(rS.Cells(side, 8).Value)
+    If pth = "" Then Err.Raise vbObjectError + 91, , KY_SHEET & " A" & side & " was pulled before the abutment p-y bands moved to EK-2 (no EK-2 stamp, M_KY_DAMGA columns H:I): pull again (KA_YAY_CEK 2026-12-11a or later)."
+    v = rS.Cells(side, 9).Value
+    If VarType(v) = vbDate Then
+        t0 = CDbl(v)
+    ElseIf IsNumeric(v) And Not IsEmpty(v) And Not IsError(v) Then
+        t0 = CDbl(v)
+    Else
+        Err.Raise vbObjectError + 91, , KY_SHEET & ": the EK-2 stamp of A" & side & " (M_KY_DAMGA column I) holds no EK-2 file time: run KA_YAY_CEK again."
+    End If
+    tf = 0
+    On Error Resume Next
+    If Len(Dir$(pth)) > 0 Then tf = CDbl(FileDateTime(pth))
+    On Error GoTo 0
+    If tf > t0 + 1# / 86400# Then Err.Raise vbObjectError + 91, , "EK-2 saved after the pull: pull again (KA_YAY_CEK). " & pth & " was saved " & Format(tf, "yyyy-mm-dd hh:nn:ss") & _
+        ", " & KY_SHEET & " A" & side & " holds its save of " & Format(t0, "yyyy-mm-dd hh:nn:ss") & "."
+    kaStamp = kaStamp & ", p-y band from " & Mid$(pth, InStrRev(pth, "\") + 1) & " (EK-2 save " & Format(t0, "yyyy-mm-dd hh:nn") & ")"
 End Sub
 
 Private Function KaVal(ByVal side As Long, ByVal nm As String) As Variant
@@ -4043,10 +4103,18 @@ End Function
 
 ' the values of one abutment the springs, masses and loads need (its geometry is checked by KgBuild in BuildModel)
 Private Sub KaReadSide(ByVal side As Long, ByVal gi As Long, wb As Workbook)
-    Dim w As String, a As Double, b As Double, i As Long, n As Long, d As Variant, kv As Variant, msg As String, ax As Long, sp As Long, gab As Long, sk As Double
+    Dim w As String, a As Double, b As Double, i As Long, n As Long, d As Variant, kv As Variant, msg As String, ax As Long, sp As Long, gab As Long, sk As Double, sel As String
     w = KY_SHEET & " A" & side & ": "
     ax = IIf(side = 1, 0, nSp): sp = IIf(side = 1, 1, nSp)
-    If FdFold(FdTxt(KaVal(side, "KA_SECIM"))) <> "A" & side Then Err.Raise vbObjectError + 93, , w & "KA_SECIM is '" & FdTxt(KaVal(side, "KA_SECIM")) & "', the slot holds another abutment's file: pull again."
+    ' design end (owner 2026-12-11): a type at one end is designed there; a type at both ends keeps one design end and
+    ' the other end is its copy, built on its own axis and skew (poll 'Copy, warn')
+    sel = FdFold(FdTxt(KaVal(side, "KA_SECIM")))
+    If KaShared() Then
+        If sel <> "A1" And sel <> "A2" Then Err.Raise vbObjectError + 93, , w & "KA_SECIM is '" & FdTxt(KaVal(side, "KA_SECIM")) & "'; type " & kaTyp(side) & " is used at both ends, so its design end must be A1 or A2: fix it in the KA workbook and pull again."
+        If sel <> "A" & side Then FWarn "Kenar ayak A" & side & ": type " & kaTyp(side) & " is designed at " & sel & " (KA_SECIM), so A" & side & " is a copy of that abutment, built on axis " & ax & " with its own skew (owner 2026-12-11); KA_YAY_CEK warned where the pier-table row of A" & side & " differs."
+    ElseIf sel <> "A" & side Then
+        Err.Raise vbObjectError + 93, , w & "KA_SECIM is '" & FdTxt(KaVal(side, "KA_SECIM")) & "', the slot holds another abutment's file: pull again."
+    End If
     tgNo(gi) = side: tgName(gi) = "A" & side: tgPiers(gi) = "A" & side
     ' pile grid in the spring frame: X = boyuna (along the bridge), Y = enine (owner poll 2026-12-04)
     a = KaNum(side, "KA_KAZIK_ADET_BOYUNA"): b = KaNum(side, "KA_KAZIK_ADET_ENINE")
@@ -4373,6 +4441,32 @@ Private Function KaSummary() As String
         IIf(EvOn(), ", EV factors " & FacList(), "") & vbCrLf & "  " & kaStamp
     KaSummary = s
 End Function
+
+' TEMEL_YAY part 2, row 2 (TEMEL_YAY_CEK 2026-12-11a): the EK-2 file of the p-y bands must not be newer than the pull
+' (owner Q12: stop, 'EK-2 saved after the pull: pull again'); a pull without this row took its bands from the 8'8 PY sheet
+Private Sub TyEk2Stamp(rS As Range)
+    Dim pth As String, v As Variant, t0 As Double, tf As Double
+    If rS.Rows.Count < 2 Then Err.Raise vbObjectError + 81, , TY_SHEET & " was pulled before the p-y bands moved to EK-2 (no EK-2 stamp, M_TY_DAMGA row 2): pull again (TEMEL_YAY_CEK 2026-12-11a or later)."
+    If StrComp(FdTxt(rS.Cells(2, 1).Value), "EK-2", vbTextCompare) <> 0 Then Err.Raise vbObjectError + 81, , TY_SHEET & ": M_TY_DAMGA row 2 is not the EK-2 stamp: pull again (TEMEL_YAY_CEK 2026-12-11a or later)."
+    pth = FdTxt(rS.Cells(2, 2).Value)
+    v = rS.Cells(2, 3).Value
+    If VarType(v) = vbDate Then
+        t0 = CDbl(v)
+    ElseIf IsNumeric(v) And Not IsEmpty(v) And Not IsError(v) Then
+        t0 = CDbl(v)
+    Else
+        Err.Raise vbObjectError + 81, , TY_SHEET & ": the EK-2 stamp (M_TY_DAMGA row 2) holds no EK-2 file time: run TEMEL_YAY_CEK again."
+    End If
+    If Len(pth) > 0 Then
+        tf = 0
+        On Error Resume Next
+        If Len(Dir$(pth)) > 0 Then tf = CDbl(FileDateTime(pth))
+        On Error GoTo 0
+        If tf > t0 + 1# / 86400# Then Err.Raise vbObjectError + 81, , "EK-2 saved after the pull: pull again (TEMEL_YAY_CEK). " & pth & " was saved " & Format(tf, "yyyy-mm-dd hh:nn:ss") & _
+            ", " & TY_SHEET & " holds its save of " & Format(t0, "yyyy-mm-dd hh:nn:ss") & "."
+    End If
+    tyStamp = tyStamp & "; p-y bands from " & Mid$(pth, InStrRev(pth, "\") + 1) & " (EK-2 save " & Format(t0, "yyyy-mm-dd hh:nn") & ")"
+End Sub
 
 ' TEMEL_YAY part 2, stamp: the 8'8 file must not be newer than the pull (also read for the EV factors of the abutment gate)
 Private Sub TyStampRead(rS As Range)

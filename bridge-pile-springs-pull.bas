@@ -13,11 +13,17 @@ Option Explicit
 '  look), cleared and written again on every pull, values only (texts as texts, no formula). Workbook names, replaced on
 '  every pull:
 '    M_TY_PY    = TEMEL_YAY row 2 (the group-number header row of the PY bands, as M_PY_GRUP in 8'8)
-'    M_TY_DAMGA = the stamp row (A 'TEMEL_YAY', B 8'8 full path, C its saved time, D the pull time, E this tool + version)
+'    M_TY_DAMGA = the stamp rows 1320-1321 (A 'TEMEL_YAY' / 'EK-2', B the 8'8 / EK-2 full path, C its saved time, D the
+'               pull time, E this tool + version); row 1321 = EK-2 since 2026-12-11a (EK-2 p-y plan stage B2)
 '    M_TY_GRUP  = the group rows written (A:AL), one per T_GRUP_TABLO row with a group number, at most 20
 '    M_TY_AYAK  = the pier rows written (A:D), one per labelled row of the 8'8 pier table G_AYAK_TABLOSU
-'  Part 1 (rows 1-1310): the values of the 8'8 PY sheet (found by its workbook name M_PY_GRUP) at the same addresses,
-'    copied as an array (.Value), never through the clipboard. No PY sheet: part 1 empty, every band column 0, warned.
+'  Part 1 (rows 1-1310), since 2026-12-11a from the EK-2 workbook (owner Q7, docs/plans/ek2-py-inputs-plan.md stage B2):
+'    for the k-th group of T_GRUP_TABLO the EK-2 band of the KIN_GRUP_TABLO row with Kaynak 8'8 and Kaynak grup no =
+'    the group (band key in the row of EK-2 M_PY_GRUP = its No), its 11 columns as values at columns 11(k-1)+1 .. 11k,
+'    the header-row cell = the 8'8 group number (so MIDAS_KOPRU reads part 1 as before). A group without an EK-2 row or
+'    band: band column 0, warned. The 8'8 PY sheet is not read. Geometry check (Q6): block A D / sX / sY of each band
+'    must equal the 8'8 pile diameter (first pier of the group) and T_KAZIK_ARALIK_X / _Y, else the pull stops.
+'    EK-2 = the EK2_GEN_*.xlsm next to this workbook (a dialog in the window when there is none or more than one).
 '  Part 3 columns: A group, B group name (T_GRUP_TABLO column 2), C:D T_KAZIK_ADET_X / _Y, E:F T_KAZIK_ARALIK_X / _Y,
 '    G T_KAZIK_BOY, H T_KAZIK_ELEMAN, I T_KAZIK_UC_KV, J T_AG_BOYU, K T_RIJITLIK_KAZIK, L T_DOLGU_YUKSEKLIK,
 '    M T_BIRIM_AGIRLIK_DOLGU, N:Y the 6 T_ZEMIN_TABAKA pairs (bottom depth, kh), Z:AE the EV row and AF:AK the DC row of
@@ -29,25 +35,31 @@ Option Explicit
 '  The pull stops (and writes nothing) when a name is missing, a group-row name is not on the sheet of T_GRUP_TABLO or
 '  does not cover a group's row, T_YUK_KATSAYI is not 2 x 6, the 8'8 file has no group or no pier, or the pier rows
 '  would reach the reserved phase-2 block (row 1400).
-'  Entries: TEMEL_YAY_CEK_AC (macro window), TEMEL_YAY_CEK_RUN srcPath [, silent] (scripted; silent = no dialog,
-'  returns 'OK' + the summary or 'FAIL: ' + the reason).
+'  Entries: TEMEL_YAY_CEK_AC (macro window), TEMEL_YAY_CEK_RUN srcPath [, silent [, ek2Path]] (scripted; silent = no
+'  dialog; ek2Path "" = the EK-2 file next to this workbook; returns 'OK' + the summary or 'FAIL: ' + the reason).
 '  Not in the manifest yet (tools/bridge_py/ until the owner releases it).
 ' ============================================================================
 
 Private Const SCRIPT_ID As String = "bridge-pile-springs-pull"
-Private Const SCRIPT_VERSION As String = "2026-12-01a"
-Private Const SCRIPT_CHANGELOG As String = "New: pulls the PY bands, the group-row T_ inputs and the pier table of the closed 8'8 foundation workbook into the hidden sheet TEMEL_YAY (names M_TY_PY, M_TY_DAMGA, M_TY_GRUP, M_TY_AYAK) for the pile-group gate of MIDAS_KOPRU"
+Private Const SCRIPT_VERSION As String = "2026-12-11a"
+Private Const SCRIPT_CHANGELOG As String = "PY bands from the EK-2 workbook next to this file (KIN_GRUP_TABLO Kaynak 8'8 rows, placed at the 8'8 group order), stop when a band's D / sX / sY differ from 8'8; EK-2 stamp in row 1321. 2026-12-01a: New: pulls the PY bands, the group-row T_ inputs and the pier table of the closed 8'8 foundation workbook into the hidden sheet TEMEL_YAY (names M_TY_PY, M_TY_DAMGA, M_TY_GRUP, M_TY_AYAK) for the pile-group gate of MIDAS_KOPRU"
 ' macro-window row(s) of this module (PANEL reads them): order|group|title|macro|sheet|text|fields[|modules]
-'@TOOL 59|MIDAS modelleri|Temel yaylar\u0131 (8'8'den \u00E7ek)|TEMEL_YAY_CEK_AC||8'8 temel dosyas\u0131ndan (salt okunur a\u00E7\u0131l\u0131r, kaydedilmeden kapat\u0131l\u0131r) PY bantlar\u0131n\u0131, grup girdilerini (T_ adlar\u0131) ve ayak tablosunu gizli TEMEL_YAY sayfas\u0131na \u00E7eker; K\u00F6pr\u00FC genel modelinin kaz\u0131k grubu se\u00E7ene\u011Fi bunlar\u0131 okur. Dosya sorulur, varsay\u0131lan bu dosyan\u0131n yan\u0131ndaki 8'8.|
+'@TOOL 59|MIDAS modelleri|Temel yaylar\u0131 (8'8'den \u00E7ek)|TEMEL_YAY_CEK_AC||8'8 temel dosyas\u0131ndan (salt okunur a\u00E7\u0131l\u0131r, kaydedilmeden kapat\u0131l\u0131r) grup girdilerini (T_ adlar\u0131) ve ayak tablosunu gizli TEMEL_YAY sayfas\u0131na \u00E7eker; K\u00F6pr\u00FC genel modelinin kaz\u0131k grubu se\u00E7ene\u011Fi bunlar\u0131 okur. PY bantlar\u0131 EK-2 dosyas\u0131n\u0131n PY sayfas\u0131ndan al\u0131n\u0131r. Dosyalar sorulur, varsay\u0131lan bu dosyan\u0131n yan\u0131ndaki 8'8 ve EK-2.|
 
 Private Const MSG_TITLE As String = "TEMEL_YAY_CEK"
 Private Const SH_TY As String = "TEMEL_YAY"
 Private Const SRC_PATTERN As String = "8'8_GEN_*.xlsm"
+Private Const EK2_PATTERN As String = "EK2_GEN_*.xlsm"
+Private Const N_EK2_TAB As String = "KIN_GRUP_TABLO"   ' EK-2: No, Grup adi, Not, Kaynak, Kaynak grup no, Kinematik
+Private Const EK2_SRC As String = "8'8"
+Private Const PY_BW As Long = 11               ' band width (PY_SAYFA BW)
+Private Const PY_A0 As Long = 4                ' block A: D / sX / sY in row A0+1, band columns +1 / +3 / +5 (EK2_PY)
+Private Const GEO_TOL As Double = 0.0000005
 Private Const FD_PICKER As Long = 3            ' msoFileDialogFilePicker
 ' ---- TEMEL_YAY layout: the rows of the contract (bridge-py-gate-plan.md 13.2); the sheet's own layout, not inputs ----
 Private Const ROW_PY_LAST As Long = 1310       ' part 1 = rows 1 .. this
 Private Const ROW_PY_HDR As Long = 2           ' group-number header row of the bands (PY_SAYFA R_HDR) = M_TY_PY
-Private Const ROW_STAMP As Long = 1320         ' part 2 = M_TY_DAMGA (columns 1-5)
+Private Const ROW_STAMP As Long = 1320         ' part 2 = M_TY_DAMGA (columns 1-5): 8'8 row, EK-2 the next (1321)
 Private Const NCOL_STAMP As Long = 5
 Private Const ROW_G_HDR As Long = 1322         ' part 3 header
 Private Const ROW_G0 As Long = 1323            ' part 3 first data row
@@ -103,10 +115,12 @@ Private warnTxt As String
 ' ============================================================================
 ' macro window (PANEL row above) or Alt+F8: asks the 8'8 file, pulls, reports in the window log / a message box
 Public Sub TEMEL_YAY_CEK_AC()
-    Dim p As String, rep As String, ok As Boolean
+    Dim p As String, e As String, rep As String, ok As Boolean
     p = PickSource()
     If p = "" Then Exit Sub
-    rep = Pull(p, False, ok)
+    e = PickEk2()
+    If e = "" Then Exit Sub
+    rep = Pull(p, e, False, ok)
     If ok Then
         UiMsg rep, IIf(warnTxt <> "", vbExclamation, vbInformation), MSG_TITLE
     Else
@@ -116,10 +130,13 @@ End Sub
 
 ' scripted (tests): srcPath = the 8'8 file (a copy); silent = no dialog of any kind. Returns "OK" + vbLf + the summary,
 ' or "FAIL: " + the reason (it says whether TEMEL_YAY was left unchanged or was being written)
-Public Function TEMEL_YAY_CEK_RUN(ByVal srcPath As String, Optional ByVal silent As Boolean = True) As String
+Public Function TEMEL_YAY_CEK_RUN(ByVal srcPath As String, Optional ByVal silent As Boolean = True, Optional ByVal ek2Path As String = "") As String
     Dim rep As String, ok As Boolean
     If Len(Trim$(srcPath)) = 0 And Not silent Then srcPath = PickSource()
-    rep = Pull(srcPath, silent, ok)
+    If Len(Trim$(ek2Path)) = 0 Then
+        If silent Then ek2Path = Ek2NextTo() Else ek2Path = PickEk2()
+    End If
+    rep = Pull(srcPath, ek2Path, silent, ok)
     If ok Then
         TEMEL_YAY_CEK_RUN = "OK" & vbLf & rep
     Else
@@ -137,8 +154,9 @@ End Function
 ' ============================================================================
 '  the pull: read everything from the source first, close it, then write the sheet and the names
 ' ============================================================================
-Private Function Pull(ByVal srcPath As String, ByVal silent As Boolean, ByRef ok As Boolean) As String
+Private Function Pull(ByVal srcPath As String, ByVal ek2Path As String, ByVal silent As Boolean, ByRef ok As Boolean) As String
     Dim wbS As Workbook, opened As Boolean, busy As Boolean, srcName As String, srcFull As String
+    Dim wbE As Workbook, openedE As Boolean, ek2Full As String, ek2Saved As Date, ek2Txt As String
     Dim calcMode As XlCalculation, scrUpd As Boolean, evts As Boolean, alerts As Boolean
     Dim prevWb As Workbook, prevSh As Object
     Dim savedT As Date, pullT As Date
@@ -152,6 +170,9 @@ Private Function Pull(ByVal srcPath As String, ByVal silent As Boolean, ByRef ok
     srcPath = Trim$(srcPath)
     If srcPath = "" Then Err.Raise vbObjectError + 1, , "No 8'8 file given."
     If StrComp(srcPath, ThisWorkbook.FullName, vbTextCompare) = 0 Then Err.Raise vbObjectError + 2, , "That is this workbook itself; choose the 8'8 foundation workbook."
+    ek2Path = Trim$(ek2Path)
+    If ek2Path = "" Then Err.Raise vbObjectError + 3, , "No EK-2 file given (the p-y bands are read from its PY sheet): put the one " & EK2_PATTERN & " next to this workbook or choose it."
+    If StrComp(ek2Path, ThisWorkbook.FullName, vbTextCompare) = 0 Or StrComp(ek2Path, srcPath, vbTextCompare) = 0 Then Err.Raise vbObjectError + 3, , "The EK-2 file must be the EK-2 workbook, not this one or the 8'8 file."
 
     On Error Resume Next
     Set prevWb = ActiveWorkbook
@@ -172,13 +193,21 @@ Private Function Pull(ByVal srcPath As String, ByVal silent As Boolean, ByRef ok
     srcName = wbS.Name: srcFull = wbS.FullName
     savedT = SavedTime(srcFull)
 
-    If Not silent Then UiProgress 30, "8'8 okunuyor"
-    ReadPY wbS, pyV, pyCols, pyShName
+    If Not silent Then UiProgress 20, U("EK-2 a\u00E7\u0131l\u0131yor")
+    Set wbE = OpenSource(ek2Path, openedE)
+    ek2Full = wbE.FullName
+    ek2Saved = SavedTime(ek2Full)
+
+    If Not silent Then UiProgress 30, "8'8 / EK-2 okunuyor"
+    ReadPY wbE, wbS, pyV, pyCols, pyShName, ek2Txt
     ReadGroups wbS, pyV, pyCols, gOut, nG, bandTxt
     ReadPiers wbS, aOut, nA, nAgrp
+    GeoCheck pyV, gOut, nG, aOut, nA, wbE.Name
 
     If opened Then opened = False: wbS.Close SaveChanges:=False
     Set wbS = Nothing
+    If openedE Then openedE = False: wbE.Close SaveChanges:=False
+    Set wbE = Nothing
 
     ' ---- write ----
     If Not silent Then UiProgress 60, U("TEMEL_YAY yaz\u0131l\u0131yor")
@@ -191,10 +220,11 @@ Private Function Pull(ByVal srcPath As String, ByVal silent As Boolean, ByRef ok
         ws.Range(ws.Cells(1, 1), ws.Cells(ROW_PY_LAST, pyCols)).Value = Textified(pyV)
     End If
     ' part 2
-    ReDim st(1 To 1, 1 To NCOL_STAMP)
+    ReDim st(1 To 2, 1 To NCOL_STAMP)
     st(1, 1) = SH_TY: st(1, 2) = srcFull: st(1, 3) = savedT: st(1, 4) = pullT: st(1, 5) = MSG_TITLE & " " & SCRIPT_VERSION
-    ws.Range(ws.Cells(ROW_STAMP, 1), ws.Cells(ROW_STAMP, NCOL_STAMP)).Value = Textified(st)
-    ws.Range(ws.Cells(ROW_STAMP, 3), ws.Cells(ROW_STAMP, 4)).NumberFormat = "yyyy-mm-dd hh:mm:ss"
+    st(2, 1) = "EK-2": st(2, 2) = ek2Full: st(2, 3) = ek2Saved: st(2, 4) = pullT: st(2, 5) = MSG_TITLE & " " & SCRIPT_VERSION
+    ws.Range(ws.Cells(ROW_STAMP, 1), ws.Cells(ROW_STAMP + 1, NCOL_STAMP)).Value = Textified(st)
+    ws.Range(ws.Cells(ROW_STAMP, 3), ws.Cells(ROW_STAMP + 1, 4)).NumberFormat = "yyyy-mm-dd hh:mm:ss"
     ' part 3
     hdr = HeaderRow(U("Grup|Grup ad\u0131|nPx|nPy|sPx (m)|sPy (m)|Kaz\u0131k boyu (m)|Eleman boyu (m)|U\u00E7 kv|Temel a\u011F boyu (m)|Kaz\u0131k EQ katsay\u0131s\u0131|" & _
         "Dolgu y\u00FCksekli\u011Fi (m)|Dolgu birim a\u011F\u0131rl\u0131\u011F\u0131 (kN/m3)|" & _
@@ -210,7 +240,7 @@ Private Function Pull(ByVal srcPath As String, ByVal silent As Boolean, ByRef ok
     ws.Range(ws.Cells(ROW_A0, 1), ws.Cells(ROW_A0 + nA - 1, NCOL_A)).Value = Textified(aOut)
     ' names (workbook level, replaced)
     SetName M_TY_PY, ws.Rows(ROW_PY_HDR)
-    SetName M_TY_DAMGA, ws.Range(ws.Cells(ROW_STAMP, 1), ws.Cells(ROW_STAMP, NCOL_STAMP))
+    SetName M_TY_DAMGA, ws.Range(ws.Cells(ROW_STAMP, 1), ws.Cells(ROW_STAMP + 1, NCOL_STAMP))
     SetName M_TY_GRUP, ws.Range(ws.Cells(ROW_G0, 1), ws.Cells(ROW_G0 + nG - 1, NCOL_G))
     SetName M_TY_AYAK, ws.Range(ws.Cells(ROW_A0, 1), ws.Cells(ROW_A0 + nA - 1, NCOL_A))
     If ws.Visible <> xlSheetHidden Then ws.Visible = xlSheetHidden
@@ -218,8 +248,9 @@ Private Function Pull(ByVal srcPath As String, ByVal silent As Boolean, ByRef ok
 
     rep = "TEMEL_YAY " & IIf(made, "made and written", "written again") & " from " & srcName & vbLf & _
         "  stamp: saved " & Format$(savedT, "yyyy-mm-dd hh:nn:ss") & ", pulled " & Format$(pullT, "yyyy-mm-dd hh:nn:ss") & ", " & MSG_TITLE & " " & SCRIPT_VERSION & vbLf & _
+        "  EK-2: " & Mid$(ek2Full, InStrRev(ek2Full, "\") + 1) & ", saved " & Format$(ek2Saved, "yyyy-mm-dd hh:nn:ss") & ek2Txt & vbLf & _
         "  groups written: " & nG & " (rows " & ROW_G0 & "-" & ROW_G0 + nG - 1 & ")" & vbLf & _
-        "  PY bands" & IIf(pyCols > 0, " (sheet " & pyShName & ", columns 1-" & pyCols & ")", " (no PY sheet)") & ":" & bandTxt & vbLf & _
+        "  PY bands" & IIf(pyCols > 0, " (EK-2 sheet " & pyShName & ", written at columns 1-" & pyCols & ")", " (none)") & ":" & bandTxt & vbLf & _
         "  piers written: " & nA & " (rows " & ROW_A0 & "-" & ROW_A0 + nA - 1 & "), " & nAgrp & " with a foundation group"
     If warnTxt <> "" Then rep = rep & vbLf & "Warnings:" & warnTxt
     Pull = rep
@@ -227,6 +258,7 @@ Private Function Pull(ByVal srcPath As String, ByVal silent As Boolean, ByRef ok
 CleanUp:
     On Error Resume Next
     If opened Then opened = False: wbS.Close SaveChanges:=False
+    If openedE Then openedE = False: wbE.Close SaveChanges:=False
     If busy Then
         Application.Calculation = calcMode
         Application.EnableEvents = evts
@@ -253,25 +285,101 @@ End Function
 ' ============================================================================
 '  reading the source
 ' ============================================================================
-' part 1: PY!A1:<last used column>1310 as values; no M_PY_GRUP = nothing (pyCols 0)
-Private Sub ReadPY(wb As Workbook, ByRef pyV As Variant, ByRef pyCols As Long, ByRef pyShName As String)
-    Dim nm As Name, hdr As Range, ws As Worksheet
-    pyCols = 0: pyShName = "": pyV = Empty
-    Set nm = WbName(wb, N_PY)
-    If nm Is Nothing Then
-        AddWarn wb.Name & " has no PY sheet (workbook name " & N_PY & "): part 1 is empty and every band column is 0."
-        Exit Sub
-    End If
+' part 1 from EK-2 (stage B2): the band of each 8'8 group (T_GRUP_TABLO order, at most MAX_GROUPS) at columns
+' 11(k-1)+1 .., header cell = the 8'8 group number; a group without an EK-2 row or band stays empty (band column 0)
+Private Sub ReadPY(wbE As Workbook, wbS As Workbook, ByRef pyV As Variant, ByRef pyCols As Long, ByRef pyShName As String, ByRef ek2Txt As String)
+    Dim nm As Name, hdr As Range, ws As Worksheet, eV As Variant, eCols As Long, tb As Variant, gv As Variant
+    Dim out() As Variant, gList() As Double, nG As Long, i As Long, k As Long, j As Long, r As Long, c As Long, c0 As Long, eNo As Long, nHit As Long, v As Variant
+    pyCols = 0: pyShName = "": pyV = Empty: ek2Txt = ""
+    Set nm = WbName(wbE, N_PY)
+    If nm Is Nothing Then Err.Raise vbObjectError + 10, , wbE.Name & " has no PY sheet (workbook name " & N_PY & "): choose the EK-2 workbook with the p-y bands."
     On Error Resume Next
     Set hdr = nm.RefersToRange
     On Error GoTo 0
-    If hdr Is Nothing Then Err.Raise vbObjectError + 10, , "The name " & N_PY & " of " & wb.Name & " does not point at cells (#REF?)."
-    If hdr.Row <> ROW_PY_HDR Then Err.Raise vbObjectError + 11, , N_PY & " of " & wb.Name & " points at row " & hdr.Row & "; the PY layout (PY_SAYFA) has the group numbers in row " & ROW_PY_HDR & "."
+    If hdr Is Nothing Then Err.Raise vbObjectError + 10, , "The name " & N_PY & " of " & wbE.Name & " does not point at cells (#REF?)."
+    If hdr.Row <> ROW_PY_HDR Then Err.Raise vbObjectError + 11, , N_PY & " of " & wbE.Name & " points at row " & hdr.Row & "; the PY layout (PY_SAYFA) has the group numbers in row " & ROW_PY_HDR & "."
     Set ws = hdr.Worksheet
     pyShName = ws.Name
-    pyCols = ws.UsedRange.Column + ws.UsedRange.Columns.Count - 1
-    If pyCols < 1 Then pyCols = 1
-    pyV = ws.Range(ws.Cells(1, 1), ws.Cells(ROW_PY_LAST, pyCols)).Value
+    eCols = ws.UsedRange.Column + ws.UsedRange.Columns.Count - 1
+    If eCols < 1 Then eCols = 1
+    eCols = eCols + PY_BW                    ' the last band's spacer column is empty, so read past the used range
+    eV = ws.Range(ws.Cells(1, 1), ws.Cells(ROW_PY_LAST, eCols)).Value
+    tb = Arr2(SrcRange(wbE, N_EK2_TAB))
+    If UBound(tb, 2) < 5 Then Err.Raise vbObjectError + 12, , N_EK2_TAB & " of " & wbE.Name & " has no Kaynak / Kaynak grup no columns: install the EK-2 PY stage first."
+    gv = Arr2(SrcRange(wbS, N_GTAB))
+    ReDim gList(1 To MAX_GROUPS)
+    For i = 1 To UBound(gv, 1)
+        If IsNum(gv(i, 1)) And nG < MAX_GROUPS Then nG = nG + 1: gList(nG) = CDbl(gv(i, 1))
+    Next i
+    If nG = 0 Then Exit Sub
+    pyCols = PY_BW * nG
+    ReDim out(1 To ROW_PY_LAST, 1 To pyCols)
+    For k = 1 To nG
+        c0 = 1 + PY_BW * (k - 1)
+        nHit = 0: eNo = 0
+        For i = 1 To UBound(tb, 1)
+            If StrComp(CellTxt(tb(i, 4)), EK2_SRC, vbTextCompare) = 0 And IsNum(tb(i, 5)) And IsNum(tb(i, 1)) Then
+                If CDbl(tb(i, 5)) = gList(k) Then nHit = nHit + 1: eNo = CLng(tb(i, 1))
+            End If
+        Next i
+        If nHit > 1 Then Err.Raise vbObjectError + 13, , N_EK2_TAB & " of " & wbE.Name & " holds Kaynak " & EK2_SRC & " group " & JNum(gList(k)) & " in more than one row."
+        c = 0
+        If nHit = 1 Then
+            For j = 1 To eCols
+                v = eV(ROW_PY_HDR, j)
+                If IsNum(v) Then
+                    If CDbl(v) = eNo Then c = j: Exit For
+                End If
+            Next j
+        End If
+        If nHit = 0 Then
+            ek2Txt = ek2Txt & vbLf & "    group " & JNum(gList(k)) & ": no EK-2 row"
+        ElseIf c = 0 Then
+            AddWarn "EK-2 No " & eNo & " (8'8 group " & JNum(gList(k)) & ") has no band in " & pyShName & " row " & ROW_PY_HDR & ": no PY band."
+            ek2Txt = ek2Txt & vbLf & "    group " & JNum(gList(k)) & ": EK-2 No " & eNo & ", no band"
+        Else
+            If c + PY_BW - 1 > eCols Then Err.Raise vbObjectError + 14, , "The EK-2 band of No " & eNo & " (column " & c & ") is cut off at column " & eCols & "."
+            For r = 1 To ROW_PY_LAST
+                For j = 0 To PY_BW - 1
+                    out(r, c0 + j) = eV(r, c + j)
+                Next j
+            Next r
+            out(ROW_PY_HDR, c0) = gList(k)
+            ek2Txt = ek2Txt & vbLf & "    group " & JNum(gList(k)) & " <- EK-2 No " & eNo & " (column " & c & ")"
+        End If
+    Next k
+    pyV = out
+End Sub
+
+' owner Q6: block A D / sX / sY of every band = the 8'8 pile diameter (first pier of the group) and T_KAZIK_ARALIK_X / _Y
+Private Sub GeoCheck(pyV As Variant, gOut() As Variant, ByVal nG As Long, aOut() As Variant, ByVal nA As Long, ByVal ek2Name As String)
+    Dim k As Long, i As Long, bc As Long, m As Long, mine(0 To 2) As Double, x As Double, v As Variant, lab As Variant, diff As String, one As String
+    lab = Array("D", "sX", "sY")
+    For k = 1 To nG
+        bc = CLng(gOut(k, GC_BAND))
+        If bc > 0 Then
+            mine(0) = 0
+            For i = 1 To nA
+                If IsNum(aOut(i, 2)) Then
+                    If CDbl(aOut(i, 2)) = CDbl(gOut(k, 1)) Then
+                        If IsNum(aOut(i, 4)) Then mine(0) = CDbl(aOut(i, 4))
+                        Exit For
+                    End If
+                End If
+            Next i
+            mine(1) = 0: mine(2) = 0
+            If IsNum(gOut(k, GC_ROW0 + 2)) Then mine(1) = CDbl(gOut(k, GC_ROW0 + 2))
+            If IsNum(gOut(k, GC_ROW0 + 3)) Then mine(2) = CDbl(gOut(k, GC_ROW0 + 3))
+            one = ""
+            For m = 0 To 2
+                v = pyV(PY_A0 + 1, bc + 1 + 2 * m)
+                If IsNum(v) Then x = CDbl(v) Else If CellTxt(v) = "" And Not IsError(v) Then x = 0 Else x = -1
+                If x < 0 Or Abs(x - mine(m)) > GEO_TOL Then one = one & IIf(one = "", "", ", ") & lab(m) & " " & IIf(x < 0, "'" & CellTxt(v) & "'", JNum(x)) & " (8'8 " & JNum(mine(m)) & ")"
+            Next m
+            If one <> "" Then diff = diff & IIf(diff = "", "", "; ") & "group " & JNum(CDbl(gOut(k, 1))) & ": " & one
+        End If
+    Next k
+    If diff <> "" Then Err.Raise vbObjectError + 15, , "EK-2 (" & ek2Name & ") band geometry differs from 8'8: " & diff & ". Run 'Geometriyi kaynaktan cek' in EK-2, save it and pull again."
 End Sub
 
 ' part 3: one row per T_GRUP_TABLO row with a group number (at most 20); bandTxt = one summary line per group
@@ -440,6 +548,38 @@ Private Function PickSource() As String
     End With
 End Function
 
+' the one EK2_GEN_*.xlsm next to this workbook; "" when there is none or more than one
+Private Function Ek2NextTo() As String
+    Dim f As String, n As Long, hit As String
+    On Error Resume Next
+    If ThisWorkbook.Path <> "" Then
+        f = Dir$(ThisWorkbook.Path & "\" & EK2_PATTERN)
+        Do While f <> ""
+            If Left$(f, 2) <> "~$" Then n = n + 1: hit = ThisWorkbook.Path & "\" & f
+            f = Dir$()
+        Loop
+    End If
+    Err.Clear
+    On Error GoTo 0
+    If n = 1 Then Ek2NextTo = hit
+End Function
+
+' EK-2 file dialog, default = the one next to this workbook; "" = cancelled
+Private Function PickEk2() As String
+    Dim fd As Object, def As String
+    def = Ek2NextTo()
+    If def = "" And ThisWorkbook.Path <> "" Then def = ThisWorkbook.Path & "\"
+    Set fd = Application.FileDialog(FD_PICKER)
+    With fd
+        .Title = U("EK-2 dosyas\u0131n\u0131 se\u00E7in (p-y bantlar\u0131; salt okunur a\u00E7\u0131l\u0131r, kaydedilmeden kapat\u0131l\u0131r)")
+        .AllowMultiSelect = False
+        .Filters.Clear
+        .Filters.Add "Excel", "*.xlsm;*.xlsx"
+        If def <> "" Then .InitialFileName = def
+        If .Show = -1 Then PickEk2 = CStr(.SelectedItems(1))
+    End With
+End Function
+
 ' the source workbook: an open copy is used as it is (opened = False, warned), else opened read-only and hidden
 Private Function OpenSource(ByVal path As String, ByRef opened As Boolean) As Workbook
     Dim wb As Workbook, nm As String
@@ -470,7 +610,7 @@ Private Function SavedTime(ByVal path As String) As Date
         SavedTime = fso.GetFile(path).DateLastModified
     Else
         SavedTime = Now
-        AddWarn "The 8'8 file is not on disk (" & path & "): the stamp holds the pull time as its saved time."
+        AddWarn "The file is not on disk (" & path & "): the stamp holds the pull time as its saved time."
     End If
 End Function
 

@@ -1,44 +1,56 @@
 Attribute VB_Name = "KA_YAY_CEK"
 Option Explicit
 ' ============================================================================
-'  KA_YAY_CEK - staging module, abutment gate stage S2 (owner 2026-12-04, docs/global-input/bridge-abutment-gate-plan.md,
-'  decision Q4: the KA_ values are pulled from the closed KA1 / KA2 workbooks into a hidden sheet of the main workbook
-'  with a stamp; KA_ names stay local to the KA files).
+'  KA_YAY_CEK - abutment pull of the bridge model (owner 2026-12-04, docs/global-input/bridge-abutment-gate-plan.md,
+'  decision Q4: the KA_ values are pulled from the closed KA workbooks into a hidden sheet of the main workbook with a
+'  stamp; KA_ names stay local to the KA files). 2026-12-11a = EK-2 p-y plan stage B3 (docs/plans/ek2-py-inputs-plan.md):
+'  the PY bands come from the EK-2 workbook, the KA files are picked by abutment type.
 ' ----------------------------------------------------------------------------
-'  Sources: the KA workbooks (8'6_GEN_..._KA1 / _KA2), one per abutment, asked in a file dialog each (default = the
-'  8'6_GEN_*KA1*.xlsm / *KA2*.xlsm next to this workbook), opened read-only and hidden without updating links (events
-'  and calculation off, so the saved values are read), closed without saving; a copy already open in this Excel is used
-'  as it is and left open (warned). The slot is the file's own KA_SECIM (A1 / A2), never its file name: a file whose
-'  KA_SECIM is not the slot it was given for stops the pull.
+'  Abutment types (owner 2026-12-11): KA1-KA4 are abutment types, one KA workbook each (8'6*_KAn.xlsm). The main
+'  workbook's end -> type table G_KA_TIPI (INPUT, rows A1 / A2) says which type each bridge end uses; the same type at
+'  both ends is allowed. Without G_KA_TIPI (or with an empty cell) A1 = KA1 and A2 = KA2 are taken (warned).
+'  Slots stay the two bridge ends: A1 = axis 0, A2 = the last axis. Each slot is filled from the file of its end's type;
+'  a type used at both ends fills both slots from its one file (the same file twice).
+'  Design end = the file's own KA_SECIM: a type used at one end only must be designed at that end (else stop); a type
+'  used at both ends keeps one design end (KA_SECIM A1 or A2, the owner picks the governing end) and the other end gets
+'  a copy of it, built by MIDAS_KOPRU on its own axis and skew (owner poll 2026-12-11 'Copy, warn': warned here).
+'  Sources: the KA workbooks, asked in a file dialog per type (default = the one 8'6*_KAn.xlsm next to this workbook),
+'  and the EK-2 workbook (default = the one EK2_GEN_*.xlsm next to this workbook), all opened read-only and hidden
+'  without updating links (events and calculation off, so the saved values are read), closed without saving; a copy
+'  already open in this Excel is used as it is and left open (warned).
 '  Target: sheet KA_YAY of this workbook, made when missing, hidden (xlSheetHidden). Its own layout (not inputs):
-'    part 1 rows 1-1310: the PY band of each KA file as values, A1 in columns 1-11, A2 in columns 12-22 (the 8'8 PY
+'    part 1 rows 1-1310: the PY band of each end's type as values, A1 in columns 1-11, A2 in columns 12-22 (the 8'8 PY
 '      band layout of tools/foundation_build/PY_SAYFA.bas, so MIDAS_KOPRU ReadBand reads it as it reads TEMEL_YAY);
-'      the header-row cell of a band holds the abutment number (1 = A1, 2 = A2), the next cell 'Kenar ayak A1 / A2'.
-'      No PY sheet in the KA file (no name M_PY_GRUP): the band stays empty, warned.
-'    part 2 rows 1320-1321 (M_KY_DAMGA): A abutment, B KA file full path, C its saved time, D pull time, E tool +
-'      version, F state (KAZIKLI / YUZEYSEL = KA_TEMEL_TIPI, YOK = no file: that abutment stays fixed, Q4), G the band
-'      summary.
+'      since 2026-12-11a from EK-2: the band of the KIN_GRUP_TABLO row whose Kaynak is the type (KAn), found by its No in
+'      the EK-2 M_PY_GRUP row; its block A D / sX / sY must equal the KA file's KA_KAZIK_CAP / KA_KAZIK_ARALIK_BOYUNA /
+'      _ENINE (KAZIKLI only; else stop: run 'Geometriyi kaynaktan cek' in EK-2). The header-row cell of a band holds
+'      the end number (1 = A1, 2 = A2), the next cell 'Kenar ayak A1 / A2'. No EK-2 row or band: the band stays empty.
+'    part 2 rows 1320-1321 (M_KY_DAMGA): A end, B KA file full path, C its saved time, D pull time, E tool + version,
+'      F state (KAZIKLI / YUZEYSEL = KA_TEMEL_TIPI, YOK = no file: that end stays fixed, Q4), G the band summary,
+'      since 2026-12-11a H EK-2 full path, I EK-2 saved time, J the end's type (KAn).
 '    part 3 from row 1324 (M_KY_KA): A key, B A1 value, C A2 value, D the main workbook's own value where one exists
-'      (G_ names and the pier-table row of the abutment), for the difference warnings. Keys = the KA_ names of KA_LIST
+'      (G_ names and the pier-table row of the end), for the difference warnings. Keys = the KA_ names of KA_LIST
 '      (single cells), 'KA_ZEMIN_TABAKA r.c' (8 x 2), 'G_YATAY_GABARI 1..4' and the G_ names of G_LIST (the KA file's
-'      copies, by DEGER CAGIR). The rows are fixed by the lists, so a pull of one abutment writes only its column.
-'  A pull writes only the abutments it was given; the other block stays as it was. Values are copied as they are (an
-'  empty cell stays empty); the checks of the values belong to MIDAS_KOPRU (S3).
-'  Warnings (no stop): a KA value that differs from the main workbook's pier-table row of that abutment (Yukseklik,
-'  Temel Tip, footing Kalinlik / En / Boy, Kazik Capi) or a G_ copy that differs from the main workbook's own value
-'  (the KA file was not refreshed by DEGER CAGIR); KAZIKLI without a PY band; an optional KA_ name missing.
-'  Stops (nothing written): a required KA_ name missing, KA_SECIM not the slot, the same file for both slots,
-'  KA_YAY with a layout this module did not write.
-'  Entries: KA_YAY_CEK_AC (macro window), KA_YAY_CEK_RUN a1Path, a2Path [, silent] (scripted): a path = pull it,
-'  "" = leave that abutment as it is, "-" = no file (state YOK, block emptied). Returns 'OK' + the summary or 'FAIL: '.
-'  Not in the manifest (tools/bridge_py/ until S6).
+'      copies, by DEGER CAGIR). The rows are fixed by the lists, so a pull of one end writes only its column.
+'  A pull writes only the ends it was given; the other block stays as it was. Values are copied as they are (an empty
+'  cell stays empty); the checks of the values belong to MIDAS_KOPRU.
+'  Warnings (no stop): a KA value that differs from the main workbook's pier-table row of that end (Yukseklik, Temel
+'  Tip, footing Kalinlik / En / Boy, Kazik Capi; the non-design end of a shared type included) or a G_ copy that
+'  differs from the main workbook's own value (the KA file was not refreshed by DEGER CAGIR); KAZIKLI without a PY
+'  band; an optional KA_ name missing; a file name that does not end in _<type>.xlsm; no G_KA_TIPI.
+'  Stops (nothing written): a required KA_ name missing, KA_SECIM not the end (type at one end) or not A1 / A2 (type at
+'  both ends), the same file for two types, two files for one type, a G_KA_TIPI value other than KA1-KA4, no EK-2 file,
+'  EK-2 band geometry not the KA file's, KA_YAY with a layout this module did not write.
+'  Entries: KA_YAY_CEK_AC (macro window), KA_YAY_CEK_RUN a1Path, a2Path [, silent [, ek2Path]] (scripted): a path =
+'  pull it, "" = leave that end as it is (a type at both ends: "" takes the other end's path), "-" = no file (state
+'  YOK, block emptied); ek2Path "" = the EK-2 file next to this workbook. Returns 'OK' + the summary or 'FAIL: '.
 ' ============================================================================
 
 Private Const SCRIPT_ID As String = "bridge-abutment-pull"
-Private Const SCRIPT_VERSION As String = "2026-12-04b"
-Private Const SCRIPT_CHANGELOG As String = "Also pulls KA_P_EV and KA_P_EV_ON (fill on the heel and the toe, owner P4); new: pulls the KA_ inputs and the PY band of the closed KA1 / KA2 abutment workbooks into the hidden sheet KA_YAY (names M_KY_PY, M_KY_DAMGA, M_KY_KA) for the abutment gate of MIDAS_KOPRU"
+Private Const SCRIPT_VERSION As String = "2026-12-11a"
+Private Const SCRIPT_CHANGELOG As String = "Abutment types: each end takes the KA file of its type in G_KA_TIPI (KA1-KA4, a type at both ends fills both from one file, design end = KA_SECIM); PY bands from the EK-2 workbook (KIN_GRUP_TABLO Kaynak KAn), stop when their D / sX / sY differ from the KA file; EK-2 path, time and type in the stamp. 2026-12-04b: Also pulls KA_P_EV and KA_P_EV_ON (fill on the heel and the toe, owner P4); new: pulls the KA_ inputs and the PY band of the closed KA1 / KA2 abutment workbooks into the hidden sheet KA_YAY (names M_KY_PY, M_KY_DAMGA, M_KY_KA) for the abutment gate of MIDAS_KOPRU"
 ' macro-window row(s) of this module (PANEL reads them): order|group|title|macro|sheet|text|fields[|modules]
-'@TOOL 58|MIDAS modelleri|Kenar ayak yaylar\u0131 (KA'dan \u00E7ek)|KA_YAY_CEK_AC||Kenar ayak dosyalar\u0131ndan (KA1, KA2; salt okunur a\u00E7\u0131l\u0131r, kaydedilmeden kapat\u0131l\u0131r) kenar ayak geometrisini, kaz\u0131k ve zemin girdilerini (KA_ adlar\u0131) ve PY band\u0131n\u0131 gizli KA_YAY sayfas\u0131na \u00E7eker; K\u00F6pr\u00FC genel modelinin kenar ayak se\u00E7ene\u011Fi bunlar\u0131 okur. Her kenar ayak i\u00E7in dosya sorulur; iptal = o kenar ayak oldu\u011Fu gibi kal\u0131r.|
+'@TOOL 58|MIDAS modelleri|Kenar ayak yaylar\u0131 (KA'dan \u00E7ek)|KA_YAY_CEK_AC||Her k\u00F6pr\u00FC ucunun kenar ayak tipine g\u00F6re (G_KA_TIPI: KA1-KA4) kenar ayak dosyas\u0131ndan (salt okunur a\u00E7\u0131l\u0131r, kaydedilmeden kapat\u0131l\u0131r) kenar ayak geometrisini, kaz\u0131k ve zemin girdilerini (KA_ adlar\u0131), EK-2 dosyas\u0131n\u0131n PY sayfas\u0131ndan da tipin PY band\u0131n\u0131 gizli KA_YAY sayfas\u0131na \u00E7eker; K\u00F6pr\u00FC genel modelinin kenar ayak se\u00E7ene\u011Fi bunlar\u0131 okur. Her tip i\u00E7in dosya sorulur (iki u\u00E7ta ayn\u0131 tip = tek dosya); iptal = o u\u00E7 oldu\u011Fu gibi kal\u0131r.|
 
 Private Const MSG_TITLE As String = "KA_YAY_CEK"
 Private Const SH_KY As String = "KA_YAY"
@@ -48,7 +60,7 @@ Private Const ROW_PY_LAST As Long = 1310       ' part 1 = rows 1 .. this
 Private Const ROW_PY_HDR As Long = 2           ' band header row (PY_SAYFA R_HDR) = M_KY_PY
 Private Const PY_BW As Long = 11               ' band width (PY_SAYFA BW): A1 band columns 1-11, A2 band 12-22
 Private Const ROW_STAMP As Long = 1320         ' part 2: A1 row, A2 the next
-Private Const NCOL_STAMP As Long = 7
+Private Const NCOL_STAMP As Long = 10           ' 8-10 since 2026-12-11a: EK-2 path, EK-2 saved time, type
 Private Const ROW_K_HDR As Long = 1323         ' part 3 header
 Private Const ROW_K0 As Long = 1324            ' part 3 first key row
 Private Const NCOL_K As Long = 4
@@ -63,6 +75,12 @@ Private Const N_LAY_COLS As Long = 2
 Private Const N_GAB As String = "G_YATAY_GABARI"
 Private Const N_GAB_N As Long = 4
 Private Const N_PIERS As String = "G_AYAK_TABLOSU"
+Private Const N_KATIP As String = "G_KA_TIPI"        ' main workbook: end -> abutment type (A1, A2 rows), KA1-KA4
+' ---- EK-2 (stage B3) ----
+Private Const EK2_PATTERN As String = "EK2_GEN_*.xlsm"
+Private Const N_EK2_TAB As String = "KIN_GRUP_TABLO"   ' EK-2: No, Grup adi, Not, Kaynak, Kaynak grup no, Kinematik
+Private Const PY_A0 As Long = 4                ' block A: D / sX / sY in row A0+1, band columns +1 / +3 / +5 (EK2_PY)
+Private Const GEO_TOL As Double = 0.0000005
 ' single-cell KA_ names, in this order; '?' in front = optional (missing = empty + warning), else missing stops
 Private Const KA_LIST As String = "KA_SECIM,KA_TEMEL_TIPI,KA_YUKSEKLIK,KA_TEMEL_KALINLIK,KA_TEMEL_EN,KA_TEMEL_BOY,KA_KAZIK_CAP," & _
     "KA_ALIN_KALINLIK,KA_PERDE_KALINLIK,KA_RICAT_KALINLIK,?KA_RICAT_IC_KALINLIK,KA_KULAK_KALINLIK,KA_ALIN_YUKSEKLIK,KA_PERDE_YUKSEKLIK," & _
@@ -96,11 +114,27 @@ Private nKeys As Long
 ' ============================================================================
 '  entries
 ' ============================================================================
-' macro window (PANEL row above) or Alt+F8: asks the A1 and the A2 file, pulls, reports
+' macro window (PANEL row above) or Alt+F8: asks the file of each end's type (once for a type at both ends) and EK-2,
+' pulls, reports
 Public Sub KA_YAY_CEK_AC()
-    Dim p(1 To 2) As String, i As Long, rep As String, ok As Boolean, had As Boolean
+    Dim p(1 To 2) As String, i As Long, rep As String, ok As Boolean, had As Boolean, kaT(1 To 2) As String, tt As String, bothEnds As Boolean, e As String
+    warnTxt = ""
+    On Error Resume Next
+    EndTypes kaT, tt
+    If Err.Number <> 0 Then
+        rep = Err.Description
+        On Error GoTo 0
+        UiMsg "Stopped: " & rep, vbCritical, MSG_TITLE
+        Exit Sub
+    End If
+    On Error GoTo 0
+    bothEnds = (kaT(1) = kaT(2))
     For i = 1 To 2
-        p(i) = PickSource(i)
+        If bothEnds And i = 2 Then
+            p(2) = p(1)
+        Else
+            p(i) = PickSource(i, kaT(i), bothEnds)
+        End If
         If p(i) = "" Then
             had = SlotFilled(i)
             If had Then
@@ -110,7 +144,11 @@ Public Sub KA_YAY_CEK_AC()
         End If
     Next i
     If p(1) = "" And p(2) = "" Then Exit Sub
-    rep = Pull(p(1), p(2), False, ok)
+    If (p(1) <> "" And p(1) <> "-") Or (p(2) <> "" And p(2) <> "-") Then
+        e = PickEk2()
+        If e = "" Then Exit Sub
+    End If
+    rep = Pull(p(1), p(2), False, ok, e)
     If ok Then
         UiMsg rep, IIf(warnTxt <> "", vbExclamation, vbInformation), MSG_TITLE
     Else
@@ -118,10 +156,11 @@ Public Sub KA_YAY_CEK_AC()
     End If
 End Sub
 
-' scripted (tests): a path = pull it, "" = leave that abutment as it is, "-" = no file; silent = no dialog of any kind
-Public Function KA_YAY_CEK_RUN(ByVal a1Path As String, ByVal a2Path As String, Optional ByVal silent As Boolean = True) As String
+' scripted (tests): a path = pull it, "" = leave that end as it is, "-" = no file; silent = no dialog of any kind;
+' ek2Path "" = the one EK2_GEN_*.xlsm next to this workbook
+Public Function KA_YAY_CEK_RUN(ByVal a1Path As String, ByVal a2Path As String, Optional ByVal silent As Boolean = True, Optional ByVal ek2Path As String = "") As String
     Dim rep As String, ok As Boolean
-    rep = Pull(a1Path, a2Path, silent, ok)
+    rep = Pull(a1Path, a2Path, silent, ok, ek2Path)
     If ok Then
         KA_YAY_CEK_RUN = "OK" & vbLf & rep
     Else
@@ -137,24 +176,33 @@ Public Function KA_YAY_CEK_RUN(ByVal a1Path As String, ByVal a2Path As String, O
 End Function
 
 ' scripted with a report file (UTF-8), for xl_run
-Public Sub KA_YAY_CEK_REPORT(ByVal reportFile As String, ByVal a1Path As String, ByVal a2Path As String)
-    WriteReport reportFile, KA_YAY_CEK_RUN(a1Path, a2Path, True)
+Public Sub KA_YAY_CEK_REPORT(ByVal reportFile As String, ByVal a1Path As String, ByVal a2Path As String, Optional ByVal ek2Path As String = "")
+    WriteReport reportFile, KA_YAY_CEK_RUN(a1Path, a2Path, True, ek2Path)
 End Sub
 
 ' ============================================================================
 '  the pull: read every given source first (closing each), then write the sheet and the names
 ' ============================================================================
-Private Function Pull(ByVal a1Path As String, ByVal a2Path As String, ByVal silent As Boolean, ByRef ok As Boolean) As String
+Private Function Pull(ByVal a1Path As String, ByVal a2Path As String, ByVal silent As Boolean, ByRef ok As Boolean, Optional ByVal ek2Path As String = "") As String
     Dim pth(1 To 2) As String, act(1 To 2) As Long        ' act: 0 keep, 1 pull, 2 clear (no file)
     Dim pyV(1 To 2) As Variant, pyN(1 To 2) As Boolean, kv(1 To 2) As Variant, savedT(1 To 2) As Date, full(1 To 2) As String, typ(1 To 2) As String
     Dim mainV As Variant, i As Long, j As Long, opened As Boolean, wbS As Workbook, busy As Boolean, writing As Boolean
     Dim calcMode As XlCalculation, scrUpd As Boolean, evts As Boolean, alerts As Boolean, prevWb As Workbook, prevSh As Object
     Dim ws As Worksheet, made As Boolean, pullT As Date, st() As Variant, a() As Variant, rep As String, c0 As Long, bandTxt(1 To 2) As String
+    Dim kaT(1 To 2) As String, typTxt As String, bothEnds As Boolean, sel(1 To 2) As String, mirrored As Boolean
+    Dim wbE As Workbook, openedE As Boolean, ek2Full As String, ek2Saved As Date, eV As Variant, eCols As Long, tb As Variant, eSh As String, ek2Txt(1 To 2) As String
 
     On Error GoTo Fail
     ok = False: warnTxt = ""
     BuildKeys
+    EndTypes kaT, typTxt
+    bothEnds = (kaT(1) = kaT(2))
     pth(1) = Trim$(a1Path): pth(2) = Trim$(a2Path)
+    ' a type used at both ends: both ends come from its one file (owner 2026-12-11)
+    If bothEnds Then
+        If pth(1) = "" And pth(2) <> "" And pth(2) <> "-" Then pth(1) = pth(2): mirrored = True
+        If pth(2) = "" And pth(1) <> "" And pth(1) <> "-" Then pth(2) = pth(1): mirrored = True
+    End If
     For i = 1 To 2
         If pth(i) = "" Then
             act(i) = 0
@@ -162,12 +210,24 @@ Private Function Pull(ByVal a1Path As String, ByVal a2Path As String, ByVal sile
             act(i) = 2
         Else
             act(i) = 1
-            If StrComp(pth(i), ThisWorkbook.FullName, vbTextCompare) = 0 Then Err.Raise vbObjectError + 2, , "A" & i & ": that is this workbook itself; choose the KA workbook of the abutment."
+            If StrComp(pth(i), ThisWorkbook.FullName, vbTextCompare) = 0 Then Err.Raise vbObjectError + 2, , "A" & i & ": that is this workbook itself; choose the KA workbook of type " & kaT(i) & "."
         End If
     Next i
     If act(1) = 0 And act(2) = 0 Then Err.Raise vbObjectError + 1, , "No KA file given for A1 or A2."
     If act(1) = 1 And act(2) = 1 Then
-        If StrComp(pth(1), pth(2), vbTextCompare) = 0 Then Err.Raise vbObjectError + 3, , "The same file is given for A1 and A2: " & pth(1)
+        If StrComp(pth(1), pth(2), vbTextCompare) = 0 Then
+            If Not bothEnds Then Err.Raise vbObjectError + 3, , "The same file is given for A1 (type " & kaT(1) & ") and A2 (type " & kaT(2) & "): each end takes the file of its own type (" & N_KATIP & "): " & pth(1)
+        ElseIf bothEnds Then
+            Err.Raise vbObjectError + 3, , "A1 and A2 both use type " & kaT(1) & " (" & N_KATIP & "), so both come from its one KA file, but two files were given: " & pth(1) & " / " & pth(2)
+        End If
+    End If
+    If act(1) = 1 Or act(2) = 1 Then
+        ek2Path = Trim$(ek2Path)
+        If ek2Path = "" Then ek2Path = Ek2NextTo()
+        If ek2Path = "" Then Err.Raise vbObjectError + 4, , "No EK-2 file given (the abutment p-y bands are read from its PY sheet): put the one " & EK2_PATTERN & " next to this workbook or choose it."
+        If StrComp(ek2Path, ThisWorkbook.FullName, vbTextCompare) = 0 Or StrComp(ek2Path, pth(1), vbTextCompare) = 0 Or StrComp(ek2Path, pth(2), vbTextCompare) = 0 Then
+                Err.Raise vbObjectError + 4, , "The EK-2 file must be the EK-2 workbook, not this one or a KA file."
+        End If
     End If
 
     On Error Resume Next
@@ -185,18 +245,44 @@ Private Function Pull(ByVal a1Path As String, ByVal a2Path As String, ByVal sile
     Application.Calculation = xlCalculationManual
 
     mainV = MainValues()
+    ' EK-2 first (stage B3): its PY sheet and KIN_GRUP_TABLO, read once
+    If act(1) = 1 Or act(2) = 1 Then
+        If Not silent Then UiProgress 5, U("EK-2 a\u00E7\u0131l\u0131yor")
+        Set wbE = OpenSource(ek2Path, openedE)
+        ek2Full = wbE.FullName
+        ek2Saved = SavedTime(ek2Full)
+        ReadEk2 wbE, eV, eCols, tb, eSh
+        If openedE Then openedE = False: wbE.Close SaveChanges:=False
+        Set wbE = Nothing
+    End If
     For i = 1 To 2
         If act(i) = 1 Then
-            If Not silent Then UiProgress 10 + 30 * (i - 1), "A" & i & U(" dosyas\u0131 okunuyor")
-            Set wbS = OpenSource(pth(i), opened)
-            full(i) = wbS.FullName
-            savedT(i) = SavedTime(full(i))
-            ReadKA wbS, i, kv(i), typ(i)
-            ReadPY wbS, i, pyV(i), pyN(i)
-            If opened Then opened = False: wbS.Close SaveChanges:=False
-            Set wbS = Nothing
+            If i = 2 And act(1) = 1 And StrComp(pth(1), pth(2), vbTextCompare) = 0 Then
+                ' a type at both ends: the second end is a copy of what was read for the first
+                full(2) = full(1): savedT(2) = savedT(1): kv(2) = kv(1): typ(2) = typ(1)
+            Else
+                If Not silent Then UiProgress 10 + 30 * (i - 1), "A" & i & U(" dosyas\u0131 okunuyor")
+                Set wbS = OpenSource(pth(i), opened)
+                full(i) = wbS.FullName
+                savedT(i) = SavedTime(full(i))
+                ReadKA wbS, i, kv(i), typ(i)
+                If opened Then opened = False: wbS.Close SaveChanges:=False
+                Set wbS = Nothing
+                If Not FileIsType(full(i), kaT(i)) Then AddWarn "A" & i & ": the file name " & Mid$(full(i), InStrRev(full(i), "\") + 1) & " does not end in _" & kaT(i) & ".xlsm (type of A" & i & " in " & N_KATIP & "): check that it is the " & kaT(i) & " workbook."
+            End If
+            ' design end = the file's KA_SECIM (owner 2026-12-11)
+            sel(i) = UCase$(CellTxt(kv(i)(KeyIx(N_SEL))))
+            If bothEnds Then
+                If sel(i) <> "A1" And sel(i) <> "A2" Then Err.Raise vbObjectError + 20, , Mid$(full(i), InStrRev(full(i), "\") + 1) & " (type " & kaT(i) & ") has " & N_SEL & " '" & sel(i) & "': its design end must be A1 or A2."
+                If sel(i) <> "A" & i Then AddWarn "A" & i & " uses type " & kaT(i) & ", designed at " & sel(i) & " (" & N_SEL & "): A" & i & " gets a copy of that abutment, built on its own axis and skew (owner 2026-12-11)."
+            ElseIf sel(i) <> "A" & i Then
+                Err.Raise vbObjectError + 20, , Mid$(full(i), InStrRev(full(i), "\") + 1) & " is given for A" & i & " (type " & kaT(i) & ", used at A" & i & " only) but its " & N_SEL & " is '" & sel(i) & _
+                    "': a type used at one end is designed at that end; choose the " & kaT(i) & " file of A" & i & " or set its " & N_SEL & " to A" & i & "."
+            End If
+            BandFromEk2 eV, eCols, tb, eSh, kaT(i), i, pyV(i), pyN(i), ek2Txt(i)
+            If pyN(i) And UCase$(typ(i)) = "KAZIKLI" Then GeoCheck i, kaT(i), pyV(i), kv(i), Mid$(ek2Full, InStrRev(ek2Full, "\") + 1)
             bandTxt(i) = BandInfo(pyV(i), pyN(i))
-            If UCase$(typ(i)) = "KAZIKLI" And Not BandHasPy(pyV(i), pyN(i)) Then AddWarn "A" & i & ": KA_TEMEL_TIPI is KAZIKLI but its PY band holds no p-y curve: Yay tipi p-y (initial / secant) will stop on it; Lineer kh does not need the band."
+            If UCase$(typ(i)) = "KAZIKLI" And Not BandHasPy(pyV(i), pyN(i)) Then AddWarn "A" & i & ": KA_TEMEL_TIPI is KAZIKLI but the EK-2 PY band of " & kaT(i) & " holds no p-y curve: Yay tipi p-y (initial / secant) will stop on it; Lineer kh does not need the band."
             Compare i, kv(i), mainV
         End If
     Next i
@@ -207,6 +293,8 @@ Private Function Pull(ByVal a1Path As String, ByVal a2Path As String, ByVal sile
     writing = True
     Set ws = TargetSheet(made)
     If made Then WriteFrame ws Else CheckFrame ws
+    ws.Range(ws.Cells(ROW_STAMP - 1, 1), ws.Cells(ROW_STAMP - 1, NCOL_STAMP)).Value = StampHeader()
+    ws.Range(ws.Cells(ROW_STAMP - 1, 1), ws.Cells(ROW_STAMP - 1, NCOL_STAMP)).Font.Bold = True
     For i = 1 To 2
         If act(i) > 0 Then
             c0 = 1 + PY_BW * (i - 1)
@@ -219,9 +307,11 @@ Private Function Pull(ByVal a1Path As String, ByVal a2Path As String, ByVal sile
             If act(i) = 1 Then
                 st(1, 2) = full(i): st(1, 3) = savedT(i): st(1, 4) = pullT: st(1, 5) = MSG_TITLE & " " & SCRIPT_VERSION
                 st(1, 6) = UCase$(typ(i)): st(1, 7) = bandTxt(i)
+                st(1, 8) = ek2Full: st(1, 9) = ek2Saved: st(1, 10) = kaT(i)
             Else
                 st(1, 2) = "": st(1, 3) = Empty: st(1, 4) = pullT: st(1, 5) = MSG_TITLE & " " & SCRIPT_VERSION
                 st(1, 6) = "YOK": st(1, 7) = "no KA file: A" & i & " stays fixed"
+                st(1, 8) = "": st(1, 9) = Empty: st(1, 10) = kaT(i)
             End If
             ws.Range(ws.Cells(ROW_STAMP + i - 1, 1), ws.Cells(ROW_STAMP + i - 1, NCOL_STAMP)).Value = Textified(st)
             ReDim a(1 To nKeys, 1 To 1)
@@ -239,6 +329,7 @@ Private Function Pull(ByVal a1Path As String, ByVal a2Path As String, ByVal sile
     Next j
     ws.Range(ws.Cells(ROW_K0, 4), ws.Cells(ROW_K0 + nKeys - 1, 4)).Value = Textified(a)
     ws.Range(ws.Cells(ROW_STAMP, 3), ws.Cells(ROW_STAMP + 1, 4)).NumberFormat = "yyyy-mm-dd hh:mm:ss"
+    ws.Range(ws.Cells(ROW_STAMP, 9), ws.Cells(ROW_STAMP + 1, 9)).NumberFormat = "yyyy-mm-dd hh:mm:ss"
     SetName M_KY_PY, ws.Rows(ROW_PY_HDR)
     SetName M_KY_DAMGA, ws.Range(ws.Cells(ROW_STAMP, 1), ws.Cells(ROW_STAMP + 1, NCOL_STAMP))
     SetName M_KY_KA, ws.Range(ws.Cells(ROW_K0, 1), ws.Cells(ROW_K0 + nKeys - 1, NCOL_K))
@@ -246,11 +337,15 @@ Private Function Pull(ByVal a1Path As String, ByVal a2Path As String, ByVal sile
     If Not silent Then UiProgress 100, "Tamam"
 
     rep = SH_KY & IIf(made, " made and written", " written") & " (" & nKeys & " keys, rows " & ROW_K0 & "-" & ROW_K0 + nKeys - 1 & ")"
+    rep = rep & vbLf & "  types: " & typTxt & IIf(mirrored, "; both ends from the one file of " & kaT(1), "")
+    If ek2Full <> "" Then rep = rep & vbLf & "  EK-2: " & Mid$(ek2Full, InStrRev(ek2Full, "\") + 1) & ", saved " & Format$(ek2Saved, "yyyy-mm-dd hh:nn:ss")
     For i = 1 To 2
         Select Case act(i)
             Case 0: rep = rep & vbLf & "  A" & i & ": left as it was (" & StampText(ws, i) & ")"
             Case 2: rep = rep & vbLf & "  A" & i & ": no file, block emptied (state YOK: stays fixed)"
-            Case 1: rep = rep & vbLf & "  A" & i & ": from " & Mid$(full(i), InStrRev(full(i), "\") + 1) & ", saved " & Format$(savedT(i), "yyyy-mm-dd hh:nn:ss") & ", " & UCase$(typ(i)) & vbLf & "    PY band: " & bandTxt(i)
+            Case 1
+                rep = rep & vbLf & "  A" & i & " (" & kaT(i) & ", design end " & sel(i) & "): from " & Mid$(full(i), InStrRev(full(i), "\") + 1) & ", saved " & Format$(savedT(i), "yyyy-mm-dd hh:nn:ss") & ", " & UCase$(typ(i)) & vbLf & _
+                    "    PY band: " & ek2Txt(i) & ": " & bandTxt(i)
         End Select
     Next i
     rep = rep & vbLf & "  pulled " & Format$(pullT, "yyyy-mm-dd hh:nn:ss") & ", " & MSG_TITLE & " " & SCRIPT_VERSION
@@ -260,6 +355,7 @@ Private Function Pull(ByVal a1Path As String, ByVal a2Path As String, ByVal sile
 CleanUp:
     On Error Resume Next
     If opened Then opened = False: wbS.Close SaveChanges:=False
+    If openedE Then openedE = False: wbE.Close SaveChanges:=False
     If busy Then
         Application.Calculation = calcMode
         Application.EnableEvents = evts
@@ -281,6 +377,36 @@ Fail:
     End If
     ok = False
     Resume CleanUp
+End Function
+
+' end -> abutment type from this workbook's G_KA_TIPI (A1, A2); no name or an empty cell = KA<end> (warned)
+Private Sub EndTypes(ByRef kaT() As String, ByRef txt As String)
+    Dim r As Range, i As Long, v As String
+    Set r = SrcCell(ThisWorkbook, N_KATIP, True)
+    For i = 1 To 2
+        v = ""
+        If Not r Is Nothing Then
+            If i <= r.Cells.Count Then v = UCase$(Replace(CellTxt(r.Cells(i).Value), " ", ""))
+        End If
+        If v = "" Then
+            v = "KA" & i
+            If r Is Nothing Then
+                If i = 1 Then AddWarn "This workbook has no " & N_KATIP & " (end -> abutment type table): A1 = KA1 and A2 = KA2 are taken."
+            Else
+                AddWarn N_KATIP & " of A" & i & " is empty: KA" & i & " is taken."
+            End If
+        ElseIf Not (v Like "KA[1-4]") Then
+            Err.Raise vbObjectError + 5, , N_KATIP & " of A" & i & " is '" & v & "': pick KA1, KA2, KA3 or KA4."
+        End If
+        kaT(i) = v
+    Next i
+    txt = "A1 = " & kaT(1) & ", A2 = " & kaT(2) & IIf(r Is Nothing, " (no " & N_KATIP & ")", " (" & N_KATIP & ")")
+End Sub
+
+Private Function FileIsType(ByVal path As String, ByVal kaType As String) As Boolean
+    Dim tail As String
+    tail = "_" & kaType & ".xlsm"
+    FileIsType = (StrComp(Right$(path, Len(tail)), tail, vbTextCompare) = 0)
 End Function
 
 ' ============================================================================
@@ -320,12 +446,10 @@ End Function
 ' ============================================================================
 '  reading
 ' ============================================================================
-' values of every key in the KA file (1..nKeys); slot check by KA_SECIM; typ = KA_TEMEL_TIPI
+' values of every key in the KA file (1..nKeys); typ = KA_TEMEL_TIPI (the KA_SECIM rules are in Pull since 2026-12-11a)
 Private Sub ReadKA(wb As Workbook, ByVal slot As Long, ByRef kv As Variant, ByRef typ As String)
-    Dim p As Variant, i As Long, j As Long, nm As String, opt As Boolean, r As Range, v() As Variant, sel As String, rr As Long, cc As Long
+    Dim p As Variant, i As Long, j As Long, nm As String, opt As Boolean, r As Range, v() As Variant, rr As Long, cc As Long
     ReDim v(1 To nKeys)
-    sel = UCase$(CellTxt(SrcCell(wb, N_SEL, False).Value))
-    If sel <> "A" & slot Then Err.Raise vbObjectError + 20, , wb.Name & " is given for A" & slot & " but its " & N_SEL & " is '" & sel & "': choose the KA file of A" & slot & " (the slot is the file's own " & N_SEL & ")."
     p = Split(KA_LIST, ",")
     j = 0
     For i = 0 To UBound(p)
@@ -369,33 +493,86 @@ Private Sub ReadKA(wb As Workbook, ByVal slot As Long, ByRef kv As Variant, ByRe
     kv = v
 End Sub
 
-' PY band of the KA file (the band whose header-row cell is the first number of the M_PY_GRUP row) as rows 1-1310 x 11
-Private Sub ReadPY(wb As Workbook, ByVal slot As Long, ByRef pyV As Variant, ByRef has As Boolean)
-    Dim nm As Name, hdr As Range, ws As Worksheet, c As Long, last As Long, v As Variant
-    has = False: pyV = Empty
-    Set nm = WbName(wb, N_PY)
-    If nm Is Nothing Then
-        AddWarn "A" & slot & ": " & wb.Name & " has no PY sheet (name " & N_PY & "): its band is empty."
-        Exit Sub
-    End If
+' EK-2 (stage B3): the values of its PY sheet (found by M_PY_GRUP, read past the used range: the last band's spacer
+' column is empty) and its KIN_GRUP_TABLO
+Private Sub ReadEk2(wbE As Workbook, ByRef eV As Variant, ByRef eCols As Long, ByRef tb As Variant, ByRef eSh As String)
+    Dim nm As Name, hdr As Range, ws As Worksheet
+    Set nm = WbName(wbE, N_PY)
+    If nm Is Nothing Then Err.Raise vbObjectError + 30, , wbE.Name & " has no PY sheet (workbook name " & N_PY & "): choose the EK-2 workbook with the p-y bands."
     On Error Resume Next
     Set hdr = nm.RefersToRange
     On Error GoTo 0
-    If hdr Is Nothing Then Err.Raise vbObjectError + 30, , "The name " & N_PY & " of " & wb.Name & " does not point at cells (#REF?)."
-    If hdr.Row <> ROW_PY_HDR Then Err.Raise vbObjectError + 31, , N_PY & " of " & wb.Name & " points at row " & hdr.Row & "; the PY layout has the band header in row " & ROW_PY_HDR & "."
+    If hdr Is Nothing Then Err.Raise vbObjectError + 30, , "The name " & N_PY & " of " & wbE.Name & " does not point at cells (#REF?)."
+    If hdr.Row <> ROW_PY_HDR Then Err.Raise vbObjectError + 31, , N_PY & " of " & wbE.Name & " points at row " & hdr.Row & "; the PY layout has the band numbers in row " & ROW_PY_HDR & "."
     Set ws = hdr.Worksheet
-    last = ws.UsedRange.Column + ws.UsedRange.Columns.Count - 1
-    For c = 1 To last Step PY_BW
-        v = ws.Cells(ROW_PY_HDR, c).Value
-        If IsNumber(v) Then Exit For
-    Next c
-    If c > last Then
-        AddWarn "A" & slot & ": the PY sheet of " & wb.Name & " has no band (no number in row " & ROW_PY_HDR & "): its band is empty."
+    eSh = ws.Name
+    eCols = ws.UsedRange.Column + ws.UsedRange.Columns.Count - 1
+    If eCols < 1 Then eCols = 1
+    eCols = eCols + PY_BW
+    eV = ws.Range(ws.Cells(1, 1), ws.Cells(ROW_PY_LAST, eCols)).Value
+    tb = Arr2(SrcCell(wbE, N_EK2_TAB, False))
+    If UBound(tb, 2) < 5 Then Err.Raise vbObjectError + 32, , N_EK2_TAB & " of " & wbE.Name & " has no Kaynak / Kaynak grup no columns: install the EK-2 PY stage first."
+End Sub
+
+' the band of type kaType: the KIN_GRUP_TABLO row with Kaynak = kaType (one at most), its No in the M_PY_GRUP row;
+' none = an empty band (warned)
+Private Sub BandFromEk2(eV As Variant, ByVal eCols As Long, tb As Variant, ByVal eSh As String, ByVal kaType As String, ByVal slot As Long, ByRef pyV As Variant, ByRef has As Boolean, ByRef txt As String)
+    Dim i As Long, nHit As Long, eNo As Long, c As Long, j As Long, r As Long, out() As Variant, v As Variant
+    has = False: pyV = Empty: txt = ""
+    For i = 1 To UBound(tb, 1)
+        If StrComp(CellTxt(tb(i, 4)), kaType, vbTextCompare) = 0 And IsNumber(tb(i, 1)) Then nHit = nHit + 1: eNo = CLng(tb(i, 1))
+    Next i
+    If nHit > 1 Then Err.Raise vbObjectError + 33, , "EK-2 " & N_EK2_TAB & " holds Kaynak " & kaType & " in more than one row."
+    If nHit = 0 Then
+        AddWarn "A" & slot & ": EK-2 " & N_EK2_TAB & " has no row with Kaynak " & kaType & ": its band is empty."
+        txt = "no EK-2 row for " & kaType
         Exit Sub
     End If
-    If c > 1 Then AddWarn "A" & slot & ": the band of " & wb.Name & " starts at column " & c & " (expected 1): that band is taken."
-    pyV = ws.Range(ws.Cells(1, c), ws.Cells(ROW_PY_LAST, c + PY_BW - 1)).Value
+    For j = 1 To eCols
+        v = eV(ROW_PY_HDR, j)
+        If IsNumber(v) Then
+            If CDbl(v) = eNo Then c = j: Exit For
+        End If
+    Next j
+    If c = 0 Then
+        AddWarn "A" & slot & ": EK-2 No " & eNo & " (" & kaType & ") has no band in " & eSh & " row " & ROW_PY_HDR & ": its band is empty."
+        txt = "EK-2 No " & eNo & " (" & kaType & "), no band"
+        Exit Sub
+    End If
+    If c + PY_BW - 1 > eCols Then Err.Raise vbObjectError + 34, , "The EK-2 band of No " & eNo & " (column " & c & ") is cut off at column " & eCols & "."
+    ReDim out(1 To ROW_PY_LAST, 1 To PY_BW)
+    For r = 1 To ROW_PY_LAST
+        For j = 0 To PY_BW - 1
+            out(r, j + 1) = eV(r, c + j)
+        Next j
+    Next r
+    pyV = out
     has = True
+    txt = "EK-2 No " & eNo & " (" & kaType & ", " & eSh & " column " & c & ")"
+End Sub
+
+' block A row A0+1 of the band: D / sX / sY (the EK2_PY geometry pull: KA_KAZIK_CAP, KA_KAZIK_ARALIK_BOYUNA, _ENINE) must
+' be the KA file's own (the TEMEL_YAY_CEK 2026-12-11a rule); a difference stops the pull
+Private Sub GeoCheck(ByVal slot As Long, ByVal kaType As String, pyV As Variant, kv As Variant, ByVal ek2Name As String)
+    Dim m As Long, lab As Variant, nms As Variant, v As Variant, x As Double, mine As Double, one As String
+    lab = Array("D", "sX", "sY")
+    nms = Array("KA_KAZIK_CAP", "KA_KAZIK_ARALIK_BOYUNA", "KA_KAZIK_ARALIK_ENINE")
+    For m = 0 To 2
+        v = kv(KeyIx(CStr(nms(m))))
+        If IsNumber(v) Then mine = CDbl(v) Else mine = 0
+        v = pyV(PY_A0 + 1, 2 + 2 * m)
+        If IsError(v) Then
+            x = -1
+        ElseIf IsNumber(v) Then
+            x = CDbl(v)
+        ElseIf CellTxt(v) = "" Then
+            x = 0
+        Else
+            x = -1
+        End If
+        If x < 0 Or Abs(x - mine) > GEO_TOL Then one = one & IIf(one = "", "", ", ") & lab(m) & " " & IIf(x < 0, "'" & CellTxt(v) & "'", Trim$(Str$(x))) & " (KA " & nms(m) & " " & Trim$(Str$(mine)) & ")"
+    Next m
+    If one <> "" Then Err.Raise vbObjectError + 35, , "EK-2 (" & ek2Name & ") band of " & kaType & " differs from the KA file of A" & slot & ": " & one & ". Run 'Geometriyi kaynaktan cek' in EK-2, save it and pull again."
 End Sub
 
 ' this workbook's own value per key (part 3 column D): the G_ keys only, Empty elsewhere (the pier-table compare of the
@@ -454,8 +631,7 @@ End Sub
 Private Sub WriteFrame(ws As Worksheet)
     Dim a() As Variant, j As Long, h As Variant
     ws.Cells(1, 1).Value = "'" & SH_KY & U(": kenar ayak girdileri ve PY bantlar\u0131 (KA_YAY_CEK ile \u00E7ekilir, elle de\u011Fi\u015Ftirmeyin)")
-    h = HeaderRow(U("Kenar ayak|KA dosyas\u0131|Kaydedilme|\u00C7ekilme|Ara\u00E7|Durum|PY band\u0131"), NCOL_STAMP)
-    ws.Range(ws.Cells(ROW_STAMP - 1, 1), ws.Cells(ROW_STAMP - 1, NCOL_STAMP)).Value = h
+    ws.Range(ws.Cells(ROW_STAMP - 1, 1), ws.Cells(ROW_STAMP - 1, NCOL_STAMP)).Value = StampHeader()
     ws.Range(ws.Cells(ROW_STAMP - 1, 1), ws.Cells(ROW_STAMP - 1, NCOL_STAMP)).Font.Bold = True
     ws.Cells(ROW_STAMP, 1).Value = "A1": ws.Cells(ROW_STAMP, 6).Value = "YOK"
     ws.Cells(ROW_STAMP + 1, 1).Value = "A2": ws.Cells(ROW_STAMP + 1, 6).Value = "YOK"
@@ -479,6 +655,10 @@ Private Sub CheckFrame(ws As Worksheet)
         If StrComp(CellTxt(ws.Cells(ROW_K0 + j - 1, 1).Value), keys(j), vbTextCompare) <> 0 Then Err.Raise vbObjectError + 61, , SH_KY & " row " & ROW_K0 + j - 1 & " holds '" & CellTxt(ws.Cells(ROW_K0 + j - 1, 1).Value) & "', this version expects '" & keys(j) & "': delete the sheet " & SH_KY & " and pull both abutments again."
     Next j
 End Sub
+
+Private Function StampHeader() As Variant
+    StampHeader = HeaderRow(U("Kenar ayak|KA dosyas\u0131|Kaydedilme|\u00C7ekilme|Ara\u00E7|Durum|PY band\u0131|EK-2 dosyas\u0131|EK-2 kaydedilme|Tip"), NCOL_STAMP)
+End Function
 
 Private Function SlotFilled(ByVal slot As Long) As Boolean
     Dim ws As Worksheet
@@ -540,25 +720,64 @@ End Function
 ' ============================================================================
 '  source file
 ' ============================================================================
-' default = the 8'6_GEN_*KA<slot>*.xlsm next to this workbook; "" = cancelled
-Private Function PickSource(ByVal slot As Long) As String
-    Dim fd As Object, def As String, f As String
-    On Error Resume Next
-    If ThisWorkbook.Path <> "" Then
-        f = Dir$(ThisWorkbook.Path & "\8'6_GEN_*KA" & slot & "*.xlsm")
-        If f <> "" Then def = ThisWorkbook.Path & "\" & f Else def = ThisWorkbook.Path & "\"
-    End If
-    If Err.Number <> 0 Then def = ""
-    Err.Clear
-    On Error GoTo 0
+' default = the one 8'6*_<type>.xlsm next to this workbook; "" = cancelled
+Private Function PickSource(ByVal slot As Long, ByVal kaType As String, ByVal bothEnds As Boolean) As String
+    Dim fd As Object, def As String
+    def = KaNextTo(kaType)
+    If def = "" And ThisWorkbook.Path <> "" Then def = ThisWorkbook.Path & "\"
     Set fd = Application.FileDialog(FD_PICKER)
     With fd
-        .Title = U("A") & slot & U(" kenar ayak dosyas\u0131n\u0131 se\u00E7in (salt okunur a\u00E7\u0131l\u0131r; iptal = A") & slot & U(" oldu\u011Fu gibi kal\u0131r)")
+        If bothEnds Then
+            .Title = U("A1 ve A2 kenar ayak dosyas\u0131n\u0131 se\u00E7in (tip ") & kaType & U(", iki u\u00E7 da bu dosyadan; salt okunur a\u00E7\u0131l\u0131r; iptal = oldu\u011Fu gibi kal\u0131r)")
+        Else
+            .Title = U("A") & slot & U(" kenar ayak dosyas\u0131n\u0131 se\u00E7in (tip ") & kaType & U("; salt okunur a\u00E7\u0131l\u0131r; iptal = A") & slot & U(" oldu\u011Fu gibi kal\u0131r)")
+        End If
         .AllowMultiSelect = False
         .Filters.Clear
         .Filters.Add "Excel", "*.xlsm;*.xlsx"
         If def <> "" Then .InitialFileName = def
         If .Show = -1 Then PickSource = CStr(.SelectedItems(1))
+    End With
+End Function
+
+' the one 8'6*_<type>.xlsm next to this workbook (the EK2_PY rule); "" when there is none or more than one
+Private Function KaNextTo(ByVal kaType As String) As String
+    KaNextTo = OneNextTo("8'6*_" & kaType & ".xlsm")
+End Function
+
+' the one EK2_GEN_*.xlsm next to this workbook; "" when there is none or more than one
+Private Function Ek2NextTo() As String
+    Ek2NextTo = OneNextTo(EK2_PATTERN)
+End Function
+
+Private Function OneNextTo(ByVal pat As String) As String
+    Dim f As String, n As Long, hit As String
+    On Error Resume Next
+    If ThisWorkbook.Path <> "" Then
+        f = Dir$(ThisWorkbook.Path & "\" & pat)
+        Do While f <> ""
+            If Left$(f, 2) <> "~$" Then n = n + 1: hit = ThisWorkbook.Path & "\" & f
+            f = Dir$()
+        Loop
+    End If
+    Err.Clear
+    On Error GoTo 0
+    If n = 1 Then OneNextTo = hit
+End Function
+
+' EK-2 file dialog, default = the one next to this workbook; "" = cancelled
+Private Function PickEk2() As String
+    Dim fd As Object, def As String
+    def = Ek2NextTo()
+    If def = "" And ThisWorkbook.Path <> "" Then def = ThisWorkbook.Path & "\"
+    Set fd = Application.FileDialog(FD_PICKER)
+    With fd
+        .Title = U("EK-2 dosyas\u0131n\u0131 se\u00E7in (kenar ayak p-y bantlar\u0131; salt okunur a\u00E7\u0131l\u0131r, kaydedilmeden kapat\u0131l\u0131r)")
+        .AllowMultiSelect = False
+        .Filters.Clear
+        .Filters.Add "Excel", "*.xlsm;*.xlsx"
+        If def <> "" Then .InitialFileName = def
+        If .Show = -1 Then PickEk2 = CStr(.SelectedItems(1))
     End With
 End Function
 
@@ -590,7 +809,7 @@ Private Function SavedTime(ByVal path As String) As Date
         SavedTime = fso.GetFile(path).DateLastModified
     Else
         SavedTime = Now
-        AddWarn "The KA file is not on disk (" & path & "): the stamp holds the pull time as its saved time."
+        AddWarn "The file is not on disk (" & path & "): the stamp holds the pull time as its saved time."
     End If
 End Function
 
@@ -659,6 +878,18 @@ Private Function SrcCell(wb As Workbook, ByVal nm As String, ByVal optional_ As 
     Set SrcCell = n.RefersToRange
     On Error GoTo 0
     If SrcCell Is Nothing Then Err.Raise vbObjectError + 71, , "Name " & nm & " of " & wb.Name & " does not point at cells (#REF?)."
+End Function
+
+' the values of r as a 1-based 2-D array, also for a single cell
+Private Function Arr2(r As Range) As Variant
+    Dim a() As Variant
+    If r.Cells.Count = 1 Then
+        ReDim a(1 To 1, 1 To 1)
+        a(1, 1) = r.Value
+        Arr2 = a
+    Else
+        Arr2 = r.Value
+    End If
 End Function
 
 Private Function WbName(wb As Workbook, ByVal nm As String) As Name

@@ -8,8 +8,8 @@ Option Explicit
 ' ============================================================================
 
 Private Const SCRIPT_ID As String = "manuals"
-Private Const SCRIPT_VERSION As String = "2026-12-08b"
-Private Const SCRIPT_CHANGELOG As String = "MIDAS_DYN 2026-12-08b: mode-shape figures on 3_DYN_Y include the right-hand Civil NX legend captured at the slot aspect ratio. 2026-12-08a: New manual MIDAS_DYN (midas-dyn-read: frequencies, EN 1990 Annex A2 displacements and 4 model / mode-shape pictures from the dynamic superstructure model into 3_DYN and 3_DYN_Y). 2026-12-04d: MIDAS_KOPRU section 10c: Kenar ayak gate, KA_YAY pull and KA PY band. 2026-12-04b: MIDAS_USTYAPI: extra LM71 cases only when they differ from LM71. 2026-12-04a: MIDAS_TEMEL: Zemin yaylari 4 = p-y initial. 2026-12-03b: MAKROLAR window, MIDAS_TEMEL, MIDAS_KAZIK, TEMEL_GRUP, TDTH; MIDAS_KOPRU pile gate and TEMEL_YAY_CEK"
+Private Const SCRIPT_VERSION As String = "2026-12-11a"
+Private Const SCRIPT_CHANGELOG As String = "2026-12-11a: MIDAS_KOPRU sections 10b / 10c and MIDAS_TEMEL: p-y bands from the PY sheet of the EK-2 workbook, end -> abutment type table G_KA_TIPI (INPUT N148:N150), EK-2 stamps and their stops. MIDAS_DYN 2026-12-08c: picked-width model views never narrower than the Civil NX view; stop instead of 0 mm on missing cases; post mode kept after a stop. 2026-12-08b: mode-shape figures on 3_DYN_Y include the right-hand Civil NX legend captured at the slot aspect ratio. 2026-12-08a: New manual MIDAS_DYN (midas-dyn-read: frequencies, EN 1990 Annex A2 displacements and 4 model / mode-shape pictures from the dynamic superstructure model into 3_DYN and 3_DYN_Y). 2026-12-04d: MIDAS_KOPRU section 10c: Kenar ayak gate, KA_YAY pull and KA PY band. 2026-12-04b: MIDAS_USTYAPI: extra LM71 cases only when they differ from LM71. 2026-12-04a: MIDAS_TEMEL: Zemin yaylari 4 = p-y initial."
 
 Public Sub KILAVUZ_AC()
     Dim d As String
@@ -462,7 +462,7 @@ Private Function P2_1() As String
     s = s & "</nav>" & vbLf
     s = s & "<main>" & vbLf
     s = s & "<h1 id=""midas_dyn-reference-manual"">MIDAS_DYN - reference manual</h1>" & vbLf
-    s = s & "<p>Macro <code>scripts/midas/MIDAS_DYN.bas</code>, version <strong>2026-12-08b</strong> (SCRIPT_ID <code>midas-dyn-read</code>, needs <code>midas-core</code>)." & vbLf
+    s = s & "<p>Macro <code>scripts/midas/MIDAS_DYN.bas</code>, version <strong>2026-12-08c</strong> (SCRIPT_ID <code>midas-dyn-read</code>, needs <code>midas-core</code>)." & vbLf
     s = s & "It reads modal frequencies, EN 1990 Annex A2 traffic-safety and passenger-comfort displacements, and four" & vbLf
     s = s & "model / mode-shape figures from the analysed <strong>dynamic superstructure model</strong> open in <strong>MIDAS Civil NX</strong>" & vbLf
     s = s & "through the MAPI REST API into the span's <code>3&lt;X&gt;_DYN</code> and <code>3&lt;X&gt;_DYN_Y</code> sheets of the main workbook." & vbLf
@@ -505,7 +505,7 @@ Private Function P2_1() As String
     s = s & "<td><strong>&#199;&#246;z&#252;n&#252;rl&#252;k (px)</strong></td>" & vbLf
     s = s & "<td>Ekran boyutu</td>" & vbLf
     s = s & "<td>Ekran boyutu / 4000 px / 3000 px / 2000 px</td>" & vbLf
-    s = s & "<td>Capture width. <code>Ekran boyutu</code> leaves the Civil NX window untouched</td>" & vbLf
+    s = s & "<td>Capture width. <code>Ekran boyutu</code> captures the 2 model views at the window size and the 2 mode shapes 2200 px wide; with a picked width the 2 model views are never narrower than the Civil NX view (measured once per run), so the model is not small. The Civil NX window is maximized after</td>" & vbLf
     s = s & "<td>&#304;&#351;lem = Oku + resimle or Yaln&#305;z resimle</td>" & vbLf
     s = s & "</tr>" & vbLf
     s = s & "</tbody>" & vbLf
@@ -582,7 +582,7 @@ Private Function P2_1() As String
     s = s & "<td><code>3&lt;X&gt;_DYN_Y</code></td>" & vbLf
     s = s & "<td><code>M_DYN_NT</code> (<code>S70</code>)</td>" & vbLf
     s = s & "<td>$n_T$ (Hz)</td>" & vbLf
-    s = s & "<td>Frequency of the mode with the largest torsional modal mass participation <code>ROTN-X (%)</code></td>" & vbLf
+    s = s & "<td>Frequency of the mode with the largest torsional modal mass participation <code>ROTN-X (%)</code>, never the $n_0$ mode</td>" & vbLf
     s = s & "</tr>" & vbLf
     s = s & "<tr>" & vbLf
     s = s & "<td><code>3&lt;X&gt;_DYN_Y</code></td>" & vbLf
@@ -599,7 +599,7 @@ Private Function P2_2() As String
     s = s & "<td><code>3&lt;X&gt;_DYN</code></td>" & vbLf
     s = s & "<td><code>M_DYN_BUKULME</code> (<code>T291:T294</code>)</td>" & vbLf
     s = s & "<td>$d_1 .. d_4$ (mm)</td>" & vbLf
-    s = s & "<td>Governing 4 corner vertical deflections over any <code>3.0 m</code> window between bearings and across all girder pairs spaced by $s'$ (<code>T290</code>), under <code>LM71(min) &#177; CF(ST)</code> (linearly interpolated along each girder profile)</td>" & vbLf
+    s = s & "<td>Governing 4 corner vertical deflections over any <code>3.0 m</code> window from deck end to deck end (overhangs past the bearings included) and across all girder pairs spaced by $s'$ (<code>T290</code>), under <code>LM71(min) &#177; CF(ST)</code> and, on two-track decks, <code>LM71 - S(min) &#177; CF(ST)</code> (one track); the larger twist is written (linearly interpolated along each girder profile)</td>" & vbLf
     s = s & "</tr>" & vbLf
     s = s & "<tr>" & vbLf
     s = s & "<td><code>3&lt;X&gt;_DYN</code></td>" & vbLf
@@ -684,8 +684,12 @@ Private Function P2_2() As String
     s = s & "<ul>" & vbLf
     s = s & "<li>The first capture on a pre/post mode switch is sent once as a warm-up (Civil NX resets <code>ZOOM_LEVEL</code> on the" & vbLf
     s = s & "  mode-switching capture) and then captured at the target zoom.</li>" & vbLf
-    s = s & "<li>Post-processing remains active after Slot 4 so subsequent <code>post/TABLE</code> calls work without an HTTP 400" & vbLf
-    s = s & "  <code>""no analysis result""</code> error (Civil NX blocks <code>post/TABLE</code> while its active view is in <code>""pre""</code> mode).</li>" & vbLf
+    s = s & "<li>Post-processing remains active after Slot 4, and also after a stop or a failed picture, so subsequent <code>post/TABLE</code> calls" & vbLf
+    s = s & "  work without an HTTP 400 <code>""no analysis result""</code> error (Civil NX blocks <code>post/TABLE</code> while its active view is in <code>""pre""</code> mode)." & vbLf
+    s = s & "  The temporary PNGs in <code>%TEMP%\Bridge_DYN_Y</code> are deleted at the end.</li>" & vbLf
+    s = s & "<li>If the <code>DISPLACEMENTG</code> answer has no rows for a needed case (LM71 max / min, the comfort case, or CF / WS-Y / WL / MOVE" & vbLf
+    s = s & "  when the model has them), the macro stops and writes nothing, instead of writing 0 mm. Cases the model does not have" & vbLf
+    s = s & "  are named in the closing message.</li>" & vbLf
     s = s & "<li>Each PNG is cover-cropped to the exact slot rectangle using <code>Shape.PictureFormat.Crop</code> (preserving 1:1" & vbLf
     s = s & "  aspect ratio across Windows display DPI settings) with a <code>0.75 pt</code> solid black border.</li>" & vbLf
     s = s & "</ul>" & vbLf
@@ -1932,23 +1936,26 @@ Private Function P4_6() As String
     s = s & "</tr>" & vbLf
     s = s & "</tbody>" & vbLf
     s = s & "</table></div>" & vbLf
-    s = s & "<p><strong>Where the springs come from.</strong> The pile inputs live in the foundation workbook 8'8. The main workbook reads" & vbLf
+    s = s & "<p><strong>Where the springs come from.</strong> The group inputs live in the foundation workbook 8'8; the p-y / t-z / Q-z bands" & vbLf
+    s = s & "live in the sheet <code>PY</code> of the EK-2 workbook (<code>EK2_GEN_*.xlsm</code>, next to the main workbook), one band per row of its" & vbLf
+    s = s & "<code>KIN_GRUP_TABLO</code>: No 1-4 = abutment types KA1-KA4, No 5-24 = 8'8 foundation groups 1-20. The main workbook reads" & vbLf
     s = s & "them from its hidden sheet <strong>TEMEL_YAY</strong>, which the window tool <strong>Temel yaylar&#305; (8'8'den &#231;ek)</strong> (<code>TEMEL_YAY_CEK</code>)" & vbLf
     s = s & "fills:</p>" & vbLf
     s = s & "<ol>" & vbLf
-    s = s & "<li>Type or change the p-y / t-z / Q-z curves in the 8'8 sheet <code>PY</code> (one band per foundation group), and for" & vbLf
-    s = s & "   Ortalama the two cells under <strong>Ort.</strong> of each band (row 9 = Pm X, row 11 = Pm Y). Save 8'8.</li>" & vbLf
-    s = s & "<li>In the main workbook run <strong>Temel yaylar&#305; (8'8'den &#231;ek)</strong>. It opens 8'8 read-only (default = the 8'8 file next" & vbLf
-    s = s & "   to the main workbook), copies the PY bands, the group inputs (<code>T_</code> names) and the pier table into TEMEL_YAY," & vbLf
-    s = s & "   and closes 8'8 without saving. Every pull rewrites the whole sheet. The stamp row holds the 8'8 path and its" & vbLf
-    s = s & "   save time.</li>" & vbLf
+    s = s & "<li>Type or change the curves in the band of the group in EK-2 <code>PY</code>, and for Ortalama the two cells under <strong>Ort.</strong>" & vbLf
+    s = s & "   of each band (row 9 = Pm X, row 11 = Pm Y). Save EK-2.</li>" & vbLf
+    s = s & "<li>In the main workbook run <strong>Temel yaylar&#305; (8'8'den &#231;ek)</strong>. One run asks for both files (defaults = the 8'8 file" & vbLf
+    s = s & "   and the EK-2 file next to the main workbook). It opens both read-only, copies the EK-2 bands (placed at the 8'8" & vbLf
+    s = s & "   group numbers), the group inputs (<code>T_</code> names) and the pier table from 8'8 into TEMEL_YAY, and closes them" & vbLf
+    s = s & "   without saving. The pull stops when a band's D / sX / sY differ from the 8'8 group geometry. Every pull" & vbLf
+    s = s & "   rewrites the whole sheet. Stamp row 1320 holds the 8'8 path and save time, row 1321 the EK-2 path and save time.</li>" & vbLf
     s = s & "<li>Build the bridge model with Temel = Kaz&#305;k grubu.</li>" & vbLf
     s = s & "</ol>" & vbLf
-    s = s & "<p>Every later save of 8'8 makes the stamp stale, and the build stops until you pull again.</p>" & vbLf
+    s = s & "<p>Every later save of 8'8 or of EK-2 makes the stamp stale, and the build stops until you pull again.</p>" & vbLf
     s = s & "<p>The builder reads the pile length (<code>T_KAZIK_BOY</code>) and the element length (<code>T_KAZIK_ELEMAN</code>) of every foundation" & vbLf
     s = s & "group from TEMEL_YAY, not from 8'8 directly. Pile depth 0 is the pile head, at the footing bottom; the piles hang" & vbLf
     s = s & "down from there, and each pile node takes the nearest p-y curve by depth (exactly halfway: the upper curve). A" & vbLf
-    s = s & "later 8'8 save makes the pulled copy stale: pull again, or the builder stops.</p>" & vbLf
+    s = s & "later save of 8'8 or EK-2 makes the pulled copy stale: pull again, or the builder stops.</p>" & vbLf
     s = s & "<p>Related pages: <a href=""midas-temel-manual.html"">midas-temel-manual.html</a> (the 8'8 foundation model macro)," & vbLf
     s = s & "<a href=""temel-grup-manual.html"">temel-grup-manual.html</a> (foundation group sheets and the PY bands)," & vbLf
     s = s & "<a href=""midas-kazik-manual.html"">midas-kazik-manual.html</a> (pile load reader).</p>" & vbLf
@@ -1986,10 +1993,10 @@ Private Function P4_6() As String
     s = s & "<p>YUZEYSEL piers and the RTI model stay fixed; abutments on piles: &#167;10c. The project comment gets <code>; Kazik &lt;type&gt; Pm &lt;mode&gt;</code>.</p>" & vbLf
     s = s & "<p><strong>The build stops before anything is sent when:</strong></p>" & vbLf
     s = s & "<ul>" & vbLf
-    s = s & "<li>TEMEL_YAY or one of its names is missing (run the pull tool), or 8'8 was saved after the pull;</li>" & vbLf
+    s = s & "<li>TEMEL_YAY or one of its names is missing (run the pull tool), or 8'8 or EK-2 was saved after the pull (or the pull has no EK-2 stamp while p-y bands are used: pull again);</li>" & vbLf
     s = s & "<li>the 8'8 pier table differs from the main one (run DEGER CAGIR in 8'8 and pull again);</li>" & vbLf
     s = s & "<li>a KAZIKLI pier has no foundation group, or a group input is not usable (counts, spacings, lengths, factors);</li>" & vbLf
-    s = s & "<li>p-y ba&#351;lang&#305;&#231; or Sekant is picked and a group's PY band is empty; or Ortalama is picked and a group's Pm average is empty;</li>" & vbLf
+    s = s & "<li>p-y ba&#351;lang&#305;&#231; or Sekant is picked and a group's band in EK-2 <code>PY</code> is empty; or Ortalama is picked and a group's Pm average is empty;</li>" & vbLf
     s = s & "<li>the EV factors differ between foundation groups;</li>" & vbLf
     s = s & "<li>a pier is OVAL or a hollow DAIRESEL (footing not built yet, as in MIDAS_TEMEL).</li>" & vbLf
     s = s & "</ul>" & vbLf
@@ -2044,13 +2051,18 @@ Private Function P4_6() As String
     s = s & "<p><strong>Window fields:</strong> <strong>Kenar ayak (Sismik)</strong> = <strong>Sabit</strong> (default, abutment bearing bottoms fixed, payloads as before)" & vbLf
     s = s & "or <strong>Kaz&#305;kl&#305; model</strong>; <strong>Kenar ayak a&#287; boyu (m)</strong> (default 1). <strong>Yay tipi</strong> and <strong>Pm</strong> are shared with the pile" & vbLf
     s = s & "foundation gate (&#167;10b) and work the same way on the abutment piles. Temel and Kenar ayak are independent.</p>" & vbLf
-    s = s & "<p><strong>Where the inputs come from.</strong> Each abutment file (KA1, later KA2) holds its geometry (<code>KA_</code> names), its pile and soil" & vbLf
-    s = s & "inputs and, on the sheet <strong>PY</strong>, one band of p-y / t-z / Q-z curves (window row <strong>PY e&#287;rilerini i&#231;e aktar</strong> in the KA" & vbLf
-    s = s & "file reads an <code>A1_Py-Tz-Qz.xlsx</code> style file; y_EQ / z / Pm are typed by you). The main workbook reads them from its" & vbLf
-    s = s & "hidden sheet <strong>KA_YAY</strong>, filled by the window row <strong>Kenar ayak yaylar&#305; (KA'dan &#231;ek)</strong> (<code>KA_YAY_CEK</code>): it opens the KA" & vbLf
-    s = s & "files read-only (the slot is the file's own <code>KA_SECIM</code>), copies the <code>KA_</code> values, the PY band and the backfill / concrete" & vbLf
-    s = s & "unit weights, and closes them without saving. An abutment without a file stays fixed (state YOK). A later save of a KA" & vbLf
-    s = s & "file makes the stamp stale and the build stops until you pull again.</p>" & vbLf
+    s = s & "<p><strong>Where the inputs come from.</strong> Each abutment type file (KA1-KA4) holds its geometry (<code>KA_</code> names), its pile and soil" & vbLf
+    s = s & "inputs. The p-y / t-z / Q-z band of a type is one row of the EK-2 <code>PY</code> sheet (the row whose Kaynak is KAn; y_EQ / z / Pm" & vbLf
+    s = s & "are typed by you). Which type stands at which bridge end is set in the main workbook table <code>G_KA_TIPI</code> (INPUT N148:N150," & vbLf
+    s = s & "header <strong>KA Tipi</strong>, N149 = A1, N150 = A2, list KA1-KA4; same type at both ends allowed). No <code>G_KA_TIPI</code> or an empty cell =" & vbLf
+    s = s & "KA1 at A1, KA2 at A2 (warned). The main workbook reads them from its hidden sheet <strong>KA_YAY</strong>, filled by the window row" & vbLf
+    s = s & "<strong>Kenar ayak yaylar&#305; (KA'dan &#231;ek)</strong> (<code>KA_YAY_CEK</code>): each end takes the KA workbook of its type (default <code>8'6*_KAn.xlsm</code> next" & vbLf
+    s = s & "to the main workbook; one file dialog per type), opened read-only; it copies the <code>KA_</code> values and the backfill / concrete" & vbLf
+    s = s & "unit weights, takes the bands from EK-2, and closes the files without saving. A type used at both ends fills both from" & vbLf
+    s = s & "one file: its design end is the file's own <code>KA_SECIM</code>, the other end is built as a copy on its own axis / skew, with a" & vbLf
+    s = s & "warning (pier-table differences only warn). An abutment without a file stays fixed (state YOK). The stamp (columns H:J)" & vbLf
+    s = s & "holds the EK-2 path, its save time and the type. A later save of a KA file or of EK-2 makes the stamp stale and the build" & vbLf
+    s = s & "stops until you pull again.</p>" & vbLf
     s = s & "<p><strong>What is built per KAZIKLI abutment</strong> (A1 = axis 0, A2 = the last axis):</p>" & vbLf
     s = s & "<div class=""tw""><table>" & vbLf
     s = s & "<thead>" & vbLf
@@ -2065,6 +2077,11 @@ Private Function P4_6() As String
     s = s & "<td>Stem, back wall, wing walls (ear walls when <code>KA_KULAK_*</code> &gt; 0), footing and piles as MIDAS_KENARAYAK builds them, placed in the bridge frame: stem mid-plane on the bearing line, seat at the bearing-bottom level, skew of the bridge at that axis (a different <code>KA_VEREVLIK</code> is reported). Wing walls out to out = <code>G_YATAY_GABARI</code> of the end span</td>" & vbLf
     s = s & "</tr>" & vbLf
     s = s & "<tr>" & vbLf
+    P4_6 = s
+End Function
+
+Private Function P4_7() As String
+    Dim s As String
     s = s & "<td>Bearing tie</td>" & vbLf
     s = s & "<td>One rigid link per abutment (as the owner's example model): master = a new node at the centre of the stem top; slaves = every bearing bottom of the axis and every stem-top node from wing-wall axis to wing-wall axis. The bearing bottoms are no longer fixed; the bearing links themselves are unchanged</td>" & vbLf
     s = s & "</tr>" & vbLf
@@ -2073,11 +2090,6 @@ Private Function P4_6() As String
     s = s & "<td>Weightless (pier concrete E): the self weight is a DC load instead (below)</td>" & vbLf
     s = s & "</tr>" & vbLf
     s = s & "<tr>" & vbLf
-    P4_6 = s
-End Function
-
-Private Function P4_7() As String
-    Dim s As String
     s = s & "<td>Stiffness</td>" & vbLf
     s = s & "<td>Wall plates: all 8 plate factors = <code>KA_RIJITLIK_PLAK</code> (empty = 0.5); footing unreduced; piles Iyy = Izz &#215; <code>KA_RIJITLIK_KAZIK</code></td>" & vbLf
     s = s & "</tr>" & vbLf
@@ -2101,8 +2113,9 @@ Private Function P4_7() As String
     s = s & "</table></div>" & vbLf
     s = s & "<p>New groups: <code>SG_KA_KAZIK</code> (abutment piles), <code>SG_KENARAYAK</code> (abutment plates). The project comment gets <code>; KA &lt;type&gt;</code>" & vbLf
     s = s & "(<code>... KA</code> at the end when the piers are on piles too).</p>" & vbLf
-    s = s & "<p><strong>The build stops before anything is sent when:</strong> KA_YAY or its names are missing, a KA file was saved after the pull," & vbLf
-    s = s & "a modelled abutment's PY band is empty for p-y ba&#351;lang&#305;&#231; / Sekant (or a y_EQ is empty for Sekant), <code>KA_RIJITLIK_KAZIK</code> is" & vbLf
+    s = s & "<p><strong>The build stops before anything is sent when:</strong> KA_YAY or its names are missing, a KA file or EK-2 was saved after the" & vbLf
+    s = s & "pull, the pull has no EK-2 stamp (made before the bands moved to EK-2), <code>G_KA_TIPI</code> gives a type other than the one" & vbLf
+    s = s & "pulled (pull again), a modelled abutment's band in EK-2 <code>PY</code> is empty for p-y ba&#351;lang&#305;&#231; / Sekant (or a y_EQ is empty for Sekant), <code>KA_RIJITLIK_KAZIK</code> is" & vbLf
     s = s & "empty, the piles do not fit the footing, or TEMEL_YAY (for the EV factors) is missing. A YUZEYSEL abutment stays fixed" & vbLf
     s = s & "with a warning.</p>" & vbLf
     s = s & "<p><strong>Measured</strong> (2026-12-04, scratch models, seismic DD2a, A1 + a test A2, A1 test curves, p-y ba&#351;lang&#305;&#231;, mesh 2.0 m):" & vbLf
@@ -2226,7 +2239,7 @@ Private Function P5_1() As String
     s = s & "<hr />" & vbLf
     s = s & "<h2 id=""1-foundation-workflow"">1. Foundation workflow</h2>" & vbLf
     s = s & "<ol>" & vbLf
-    s = s & "<li>Type the group inputs in the 8'8 <code>INPUT</code> block (&#167;4) and the soil curves on the <code>PY</code> sheet; see" & vbLf
+    s = s & "<li>Type the group inputs in the 8'8 <code>INPUT</code> block (&#167;4) and the soil curves on the <code>PY</code> sheet of the EK-2 workbook; see" & vbLf
     s = s & "   <a href=""temel-grup-manual.html"">temel-grup-manual.html</a> (PY sheet and import).</li>" & vbLf
     s = s & "<li>Run <strong>Temel modeli</strong> (this page) on the static and on the seismic model.</li>" & vbLf
     s = s & "<li>Read the pile loads from the open model with <a href=""midas-kazik-manual.html"">midas-kazik-manual.html</a>.</li>" & vbLf
@@ -2432,7 +2445,7 @@ Private Function P5_2() As String
     s = s & "<td>Pier, combination, element, end, Pu, My, Mz, Vy, Vz, T; end J rows only</td>" & vbLf
     s = s & "</tr>" & vbLf
     s = s & "<tr>" & vbLf
-    s = s & "<td><code>PY</code> sheet (workbook name <code>M_PY_GRUP</code> = header row)</td>" & vbLf
+    s = s & "<td><code>PY</code> sheet of the EK-2 workbook (<code>EK2_GEN_*.xlsm</code>, opened read-only; workbook name <code>M_PY_GRUP</code> = header row; the band is found through the Kaynak 8'8 / group number row of its <code>KIN_GRUP_TABLO</code>)</td>" & vbLf
     s = s & "<td>The band of the group, only with a p-y gate: p-y curves with their depths, y_ST and y_EQ, t-z layers, Q-z (tip) and Pm (block A). Layout and import: <a href=""temel-grup-manual.html"">temel-grup-manual.html</a></td>" & vbLf
     s = s & "</tr>" & vbLf
     s = s & "</tbody>" & vbLf
@@ -2462,10 +2475,11 @@ Private Function P5_2() As String
     s = s & "<p>The build stops, naming the group and the cell, when:</p>" & vbLf
     s = s & "<ul>" & vbLf
     s = s & "<li>a group is not piled (shallow foundations are out of scope), or the piers of a group differ (&#167;4);</li>" & vbLf
+    s = s & "<li>the band's D / sX / sY differ from the 8'8 group pile diameter / <code>T_KAZIK_ARALIK_X</code> / <code>_Y</code>;</li>" & vbLf
     s = s & "<li>footing h, En, Boy, pile diameter, <code>T_KAZIK_BOY</code>, <code>T_KAZIK_ELEMAN</code> or <code>T_RIJITLIK_KAZIK</code> is not above 0;</li>" & vbLf
     s = s & "<li>the piles do not fit the footing;</li>" & vbLf
     s = s & "<li>a <code>T_ZEMIN_TABAKA</code> pair has one number only or a value not above 0;</li>" & vbLf
-    s = s & "<li>the <code>PY</code> sheet or the band of the group is missing, or the band holds no p-y curve;</li>" & vbLf
+    s = s & "<li>the EK-2 file is not chosen, or its <code>PY</code> sheet or the band of the group is missing, or the band holds no p-y curve;</li>" & vbLf
     s = s & "<li>a p-y curve has fewer than 2 points, a point row follows an empty row, or its depth is negative or does" & vbLf
     s = s & "  not increase;</li>" & vbLf
     s = s & "<li>t-z layers have a gap, or a top that does not equal the previous bottom (the first starts at 0), or a bottom" & vbLf
@@ -2519,12 +2533,12 @@ Private Function P5_2() As String
     s = s & "</tr>" & vbLf
     s = s & "</tbody>" & vbLf
     s = s & "</table></div>" & vbLf
-    s = s & "<p>Measured with the sign test on an empty model, with the column turned and not turned.</p>" & vbLf
     P5_2 = s
 End Function
 
 Private Function P5_3() As String
     Dim s As String
+    s = s & "<p>Measured with the sign test on an empty model, with the column turned and not turned.</p>" & vbLf
     s = s & "<hr />" & vbLf
     s = s & "<h2 id=""8-not-run-yet"">8. Not run yet</h2>" & vbLf
     s = s & "<p>The window path (button click and question boxes), load setup 3 live, a GSD read in setup 2 (more head" & vbLf

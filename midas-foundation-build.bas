@@ -39,7 +39,13 @@ Option Explicit
 '  Pile springs (owner 2026-11-30, docs/global-input/py-springs-plan.md; window field Zemin yaylari, scripted springGate):
 '    1 Dogrusal (default): kh x D x segment and tip kv as above, payloads byte for byte as 2026-11-30a.
 '    2 p-y: static model kh, EQ model the secant of the PY sheet at y_EQ / z_EQ; 3 p-y: both secant (y_ST / z_ST, y_EQ / z_EQ).
-'    p-y springs: PY sheet band of the group (workbook name M_PY_GRUP = its header row; layout of PY_SAYFA.bas, PY_ consts);
+'    p-y springs (EK-2 p-y plan stage B1, owner Q7 / Q9 2026-12-10): the group's band of the PY sheet of the EK-2 workbook
+'    (the one EK2_GEN_*.xlsm next to this workbook; a file dialog in the window when there is none or more than one, a
+'    stop in the scripted entries), opened read-only and hidden (events and calculation off, so its saved values are
+'    read), closed without saving; an open copy is used as it is. Band = the row of EK-2 KIN_GRUP_TABLO with Kaynak 8'8
+'    and Kaynak grup no = this group, its No in the band header row (EK-2 name M_PY_GRUP); layout of PY_SAYFA.bas,
+'    PY_ consts. Geometry check (Q6): block A D / sX / sY of the band must equal this group's pile diameter and
+'    T_KAZIK_ARALIK_X / _Y, else the build stops ('Geometriyi kaynaktan cek' in EK-2). Gate 1 never opens EK-2.
 '    node at depth d: k of the nearest curve (halfway = the upper one) x segment x Pm X / Pm Y of the pile's row counted
 '    from the front (front = largest X / Y); shaft SDz = t-z kz of the layer x segment; tip SDz = Q-z K only. The macro
 '    computes every secant from the points and stops when the PY sheet's own value differs (formula check). Karma with
@@ -71,11 +77,11 @@ Option Explicit
 ' ============================================================================
 
 Private Const SCRIPT_ID As String = "midas-foundation-build"
-Private Const SCRIPT_VERSION As String = "2026-12-03b"
-Private Const SCRIPT_CHANGELOG As String = "Zemin yaylari 4 = p-y initial (p1 / y1 of the first point with y > 0 of each p-y, t-z and Q-z curve, one set for every model, as MIDAS_KOPRU Yay tipi 1; no y / z needed). 2026-12-03a: Window: Pm shows only where a p-y spring set uses it (PANEL 2026-12-03a). 2026-12-01a: Pm choice (owner 2026-12-01): window field Pm (Kazik), 1 Satir (gercek) = the row factors from the front as before, 2 Ortalama = one typed Pm X / Pm Y of the PY band (block A, Ort.) on every pile; p-y springs: window field Zemin yaylari (1 Dogrusal = 2026-11-30a, 2 p-y: static kh + EQ secant, 3 p-y: static and EQ secant) from the PY sheet: nearest curve, row factors from the front, t-z shaft, Q-z tip; Karma with two spring sets YAY_ST / YAY_EQ (measured live on scratch models)"
+Private Const SCRIPT_VERSION As String = "2026-12-11a"
+Private Const SCRIPT_CHANGELOG As String = "p-y bands from the EK-2 file next to this one (its Kaynak 8'8 row), stop when D / sX / sY differ; 8'8 PY not read. 2026-12-03b: Zemin yaylari 4 = p-y initial (p1 / y1 of the first point with y > 0 of each p-y, t-z and Q-z curve, one set for every model, as MIDAS_KOPRU Yay tipi 1; no y / z needed). 2026-12-03a: Window: Pm shows only where a p-y spring set uses it (PANEL 2026-12-03a). 2026-12-01a: Pm choice (owner 2026-12-01): window field Pm (Kazik), 1 Satir (gercek) = the row factors from the front as before, 2 Ortalama = one typed Pm X / Pm Y of the PY band (block A, Ort.) on every pile; p-y springs: window field Zemin yaylari (1 Dogrusal = 2026-11-30a, 2 p-y: static kh + EQ secant, 3 p-y: static and EQ secant) from the PY sheet: nearest curve, row factors from the front, t-z shaft, Q-z tip; Karma with two spring sets YAY_ST / YAY_EQ (measured live on scratch models)"
 Private Const SCRIPT_NEEDS As String = "midas-core"   ' UPDATE adds this module when the workbook lacks it
 ' macro-window row(s) of this module (PANEL reads them): order|group|title|macro|sheet|text|fields[|modules]
-'@TOOL 72|MIDAS modelleri|Temel modeli|MIDAS_TEMEL_OLUSTUR||Civil NX'te a\u00E7\u0131k modele etkin sayfan\u0131n temel grubunun kaz\u0131kl\u0131 temel modelini kurar: temel plak, kaz\u0131klar ve yaylar\u0131, her aya\u011F\u0131n her kombinasyonu bir y\u00FCk durumu, ayak ba\u015F\u0131na zarflar. Etkin sayfa bir grup sayfas\u0131 de\u011Filse grup sorulur. A\u00E7\u0131k model silinir.|yuk~Y\u00FCk kurgusu~c~T\u00FCm ayaklar, ayr\u0131 dolgu/T\u00FCm ayaklar, ortak dolgu/Kritik ayak;model~Model~c~Karma (statik + deprem)/Statik (\u00E7atlamam\u0131\u015F)/Deprem (\u00E7atlam\u0131\u015F);yay~Zemin yaylar\u0131~c~Do\u011Frusal (kh tablosu)/p-y: statik do\u011Frusal, deprem sekant/p-y: statik ve deprem sekant/p-y: ba\u015Flang\u0131\u00E7 (statik ve deprem);pm~Pm (Kaz\u0131k)~c~Sat\u0131r (ger\u00e7ek)/Ortalama~yay=3,4/yay=2&model=1,3
+'@TOOL 72|MIDAS modelleri|Temel modeli|MIDAS_TEMEL_OLUSTUR||Civil NX'te a\u00E7\u0131k modele etkin sayfan\u0131n temel grubunun kaz\u0131kl\u0131 temel modelini kurar: temel plak, kaz\u0131klar ve yaylar\u0131, her aya\u011F\u0131n her kombinasyonu bir y\u00FCk durumu, ayak ba\u015F\u0131na zarflar. Etkin sayfa bir grup sayfas\u0131 de\u011Filse grup sorulur. A\u00E7\u0131k model silinir. p-y bantlar\u0131: yan\u0131ndaki EK-2.|yuk~Y\u00FCk kurgusu~c~T\u00FCm ayaklar, ayr\u0131 dolgu/T\u00FCm ayaklar, ortak dolgu/Kritik ayak;model~Model~c~Karma (statik + deprem)/Statik (\u00E7atlamam\u0131\u015F)/Deprem (\u00E7atlam\u0131\u015F);yay~Zemin yaylar\u0131~c~Do\u011Frusal (kh tablosu)/p-y: statik do\u011Frusal, deprem sekant/p-y: statik ve deprem sekant/p-y: ba\u015Flang\u0131\u00E7 (statik ve deprem);pm~Pm (Kaz\u0131k)~c~Sat\u0131r (ger\u00e7ek)/Ortalama~yay=3,4/yay=2&model=1,3
 
 Private Const MSG_TITLE As String = "MIDAS_TEMEL"
 ' live gate (plan section 5): True since the sign test L0 measured BASE_MAP (2026-11-30, scratch model L0_SIGN, history);
@@ -138,6 +144,15 @@ Private Const C_TKDY As Long = 5
 Private Const C_HTKDY As Long = 6
 ' PY sheet (py-springs-plan 3, 'Installed layout'): copies of the constants of tools/foundation_build/PY_SAYFA.bas
 Private Const N_PY As String = "M_PY_GRUP"
+' EK-2 (stage B1): file next to this workbook, its group table and the band geometry (EK2_PY layout: block A row A0+1,
+' D / sX / sY in band columns +1 / +3 / +5)
+Private Const EK2_PATTERN As String = "EK2_GEN_*.xlsm"
+Private Const EK2_TABLE As String = "KIN_GRUP_TABLO"
+Private Const EK2_SRC As String = "8'8"
+Private Const EK2_C_NO As Long = 1
+Private Const EK2_C_SRC As Long = 4
+Private Const EK2_C_SRCNO As Long = 5
+Private Const GEO_TOL As Double = 0.0000005     ' m: EK-2 band D / sX / sY against this group's
 Private Const PY_A0 As Long = 4
 Private Const PY_B0 As Long = 15
 Private Const PY_NC As Long = 40
@@ -167,6 +182,7 @@ Private ldSetup As Long, critPier As String, grpAll As Object, nCritOut As Long 
 ' pile springs: gate 1-3; spring sets of this model (kind 0 kh, 1 p-y ST, 2 p-y EQ) and their boundary groups
 Private yayGate As Long, nSet As Long, setKind(1 To 2) As Long, setGrp(1 To 2) As String, khOk As Boolean
 Private pyN As Long, pyNo() As Long, pyD() As Double, pyQ() As Double, pyKs() As Double, pyCol As Long, pyShName As String
+Private ek2File As String, ek2Saved As Date, ek2No As Long, ek2Open As Boolean
 Private tzN As Long, tzTop() As Double, tzBot() As Double, tzQ() As Double, tzKs() As Double
 Private qzQ(1 To 3) As Double, qzK(1 To 3) As Double, pmX(1 To 4) As Double, pmY(1 To 4) As Double
 ' Pm choice (owner 2026-12-01, G11): 1 Satir (gercek) = pmX / pmY per row, 2 Ortalama = pmAvgX / pmAvgY on every pile
@@ -1412,27 +1428,148 @@ No:
     warnText = w: nLay = 0
 End Function
 
-' PY sheet band of the group: the group number in the row of M_PY_GRUP (found with WbName: the macro creates no name, F20)
+' p-y band of the group from the EK-2 workbook (stage B1): opened here, closed again also when the read stops
 Private Sub ReadPY(wb As Workbook)
+    Dim ek As Workbook, calc As Long, evts As Boolean, alerts As Boolean, scr As Boolean, eNo As Long, eTx As String
+    ek2File = "": ek2Saved = 0: ek2No = 0: ek2Open = False
+    calc = Application.Calculation: evts = Application.EnableEvents: alerts = Application.DisplayAlerts: scr = Application.ScreenUpdating
+    On Error GoTo Fail
+    Application.ScreenUpdating = False
+    Application.EnableEvents = False          ' no Workbook_Open of EK-2
+    Application.DisplayAlerts = False
+    Application.Calculation = xlCalculationManual   ' EK-2 keeps its saved values (values only, plan section 2)
+    Set ek = Ek2Book(wb)
+    ReadPYBand ek
+    If ek2Open Then ek2Open = False: ek.Close SaveChanges:=False
+    wb.Activate
+    Application.Calculation = calc: Application.EnableEvents = evts: Application.DisplayAlerts = alerts: Application.ScreenUpdating = scr
+    Exit Sub
+Fail:
+    eNo = Err.Number: eTx = Err.Description
+    On Error Resume Next
+    If ek2Open Then ek2Open = False: ek.Close SaveChanges:=False
+    wb.Activate
+    Application.Calculation = calc: Application.EnableEvents = evts: Application.DisplayAlerts = alerts: Application.ScreenUpdating = scr
+    On Error GoTo 0
+    Err.Raise eNo, , eTx
+End Sub
+
+' the EK-2 file next to wb (owner Q9): one EK2_GEN_*.xlsm = it; none or more = a file dialog in the window, a stop in the
+' scripted entries; an open copy is used as it is (warned), else opened read-only and hidden (ek2Open = True)
+Private Function Ek2Book(wb As Workbook) As Workbook
+    Dim f As String, n As Long, hit As String, lst As String, v As Variant, w As Workbook, nm As String, fso As Object
+    On Error Resume Next                    ' Dir$ fails on a web (OneDrive) path: no hit then
+    If wb.Path <> "" Then
+        f = Dir$(wb.Path & "\" & EK2_PATTERN)
+        Do While f <> ""
+            If Left$(f, 2) <> "~$" Then n = n + 1: hit = wb.Path & "\" & f: lst = lst & IIf(lst = "", "", ", ") & f
+            f = Dir$()
+        Loop
+    End If
+    Err.Clear
+    On Error GoTo 0
+    If n <> 1 Then
+        If Not askUser Then Err.Raise vbObjectError + 70, , "Zemin yaylari " & YayName() & " reads the p-y bands of the EK-2 workbook, but " & _
+            IIf(n = 0, "no " & EK2_PATTERN & " is", n & " files (" & lst & ") are") & " in the folder of this workbook (" & wb.Path & "). Put the one EK-2 file next to it."
+        v = Application.GetOpenFilename("Excel (*.xlsm),*.xlsm", , U("EK-2 dosyas\u0131n\u0131 se\u00E7in (p-y bantlar\u0131, PY sayfas\u0131)"))
+        If VarType(v) <> vbString Then Err.Raise vbObjectError + 70, , "No EK-2 file chosen: the p-y bands are read from its PY sheet."
+        hit = CStr(v)
+    End If
+    If StrComp(hit, wb.FullName, vbTextCompare) = 0 Then Err.Raise vbObjectError + 70, , "That is this workbook itself; choose the EK-2 workbook."
+    nm = Mid$(hit, InStrRev(hit, "\") + 1)
+    For Each w In Application.Workbooks
+        If StrComp(w.FullName, hit, vbTextCompare) = 0 Then
+            Set Ek2Book = w
+            If Not w.Saved Then Warn "EK-2 (" & w.Name & ") is open in this Excel with unsaved changes: its open copy was read."
+            Exit For
+        End If
+        If StrComp(w.Name, nm, vbTextCompare) = 0 Then Err.Raise vbObjectError + 70, , "Another file named " & nm & " is open (" & w.FullName & "). Close it first."
+    Next w
+    Set fso = CreateObject("Scripting.FileSystemObject")
+    If Ek2Book Is Nothing Then
+        If Not fso.FileExists(hit) Then Err.Raise vbObjectError + 70, , "EK-2 file not found: " & hit
+        Set Ek2Book = Workbooks.Open(Filename:=hit, UpdateLinks:=0, ReadOnly:=True, AddToMru:=False, Notify:=False)
+        ek2Open = True
+        On Error Resume Next
+        Ek2Book.Windows(1).Visible = False
+        On Error GoTo 0
+    End If
+    ek2File = Ek2Book.FullName
+    If fso.FileExists(ek2File) Then ek2Saved = fso.GetFile(ek2File).DateLastModified
+End Function
+
+' the No of this group in EK-2 KIN_GRUP_TABLO (Kaynak 8'8, Kaynak grup no = grpNo), exactly one row
+Private Function Ek2GroupNo(ek As Workbook) As Long
+    Dim nm As Name, tb As Range, v As Variant, i As Long, hits As String, nHit As Long
+    Set nm = WbName(ek, EK2_TABLE)
+    If nm Is Nothing Then Err.Raise vbObjectError + 71, , ek.Name & " has no group table (workbook name " & EK2_TABLE & ")."
+    On Error Resume Next
+    Set tb = nm.RefersToRange
+    On Error GoTo 0
+    If tb Is Nothing Then Err.Raise vbObjectError + 71, , "The name " & EK2_TABLE & " of " & ek.Name & " does not point at a range."
+    If tb.Columns.Count < EK2_C_SRCNO Then Err.Raise vbObjectError + 71, , EK2_TABLE & " of " & ek.Name & " has no Kaynak / Kaynak grup no columns (" & tb.Columns.Count & " columns): install the EK-2 PY stage first."
+    v = tb.Value
+    For i = 1 To UBound(v, 1)
+        If StrComp(CellTxt(v(i, EK2_C_SRC)), EK2_SRC, vbTextCompare) = 0 And Not IsError(v(i, EK2_C_SRCNO)) And Not IsError(v(i, EK2_C_NO)) Then
+            If IsNumeric(v(i, EK2_C_SRCNO)) And CellTxt(v(i, EK2_C_SRCNO)) <> "" And IsNumeric(v(i, EK2_C_NO)) And CellTxt(v(i, EK2_C_NO)) <> "" Then
+                If CDbl(v(i, EK2_C_SRCNO)) = grpNo Then
+                    nHit = nHit + 1: Ek2GroupNo = CLng(v(i, EK2_C_NO))
+                    hits = hits & IIf(hits = "", "", ", ") & CellTxt(v(i, EK2_C_NO))
+                End If
+            End If
+        End If
+    Next i
+    If nHit = 0 Then Err.Raise vbObjectError + 71, , ek.Name & " " & EK2_TABLE & " has no row with Kaynak " & EK2_SRC & " and Kaynak grup no " & grpNo & ": add the group in EK-2 (INPUT) and build its PY band."
+    If nHit > 1 Then Err.Raise vbObjectError + 71, , ek.Name & " " & EK2_TABLE & " holds Kaynak " & EK2_SRC & " group " & grpNo & " in more than one row (No " & hits & ")."
+End Function
+
+' owner Q6: block A D / sX / sY of the EK-2 band = this group's pile diameter and spacings (empty = 0)
+Private Sub Ek2Geometry(ws As Worksheet)
+    Dim lab As Variant, mine As Variant, k As Long, v As Variant, x As Double, diff As String
+    lab = Array("D", "sX", "sY")
+    mine = Array(pDia, sPx, sPy)
+    For k = 0 To 2
+        v = ws.Cells(PY_A0 + 1, pyCol + 1 + 2 * k).Value
+        If IsError(v) Then
+            diff = diff & IIf(diff = "", "", ", ") & lab(k) & " error value"
+        Else
+            If CellTxt(v) = "" Then
+                x = 0
+            ElseIf IsNumeric(v) Then
+                x = CDbl(v)
+            Else
+                x = -1
+            End If
+            If x < 0 Or Abs(x - mine(k)) > GEO_TOL Then diff = diff & IIf(diff = "", "", ", ") & lab(k) & " " & IIf(x < 0, "'" & CellTxt(v) & "'", JN(x)) & " (here " & JN(CDbl(mine(k))) & ")"
+        End If
+    Next k
+    If diff <> "" Then Err.Raise vbObjectError + 71, , "EK-2 PY band No " & ek2No & " (8'8 group " & grpNo & ", " & pyShName & " block A row " & PY_A0 + 1 & ") differs from this group's geometry: " & diff & _
+        ". Run 'Geometriyi kaynaktan cek' in EK-2 and save it, then build again."
+End Sub
+
+' the band of the group in the PY sheet of EK-2 (found by its name M_PY_GRUP; the band key in that row = the EK-2 No)
+Private Sub ReadPYBand(ek As Workbook)
     Dim nm As Name, ws As Worksheet, hdr As Range, c As Long, cLast As Long, v As Variant, k As Long, n As Long, r As Long, w As Long
     Dim ys() As Double, ps() As Double, np As Long, dep As Double, lastD As Double, q As Double, kk As Double, top As Double, bot As Double, lastBot As Double
     Dim gap As Boolean, used As Boolean, what As String, wn As String
-    Set nm = WbName(wb, N_PY)
-    If nm Is Nothing Then Err.Raise vbObjectError + 70, , "Zemin yaylari " & YayName() & " needs the PY sheet (workbook name " & N_PY & "); this workbook has none."
+    Set nm = WbName(ek, N_PY)
+    If nm Is Nothing Then Err.Raise vbObjectError + 70, , "Zemin yaylari " & YayName() & " needs the PY sheet of EK-2 (workbook name " & N_PY & "); " & ek.Name & " has none."
     On Error Resume Next
     Set hdr = nm.RefersToRange
     On Error GoTo 0
-    If hdr Is Nothing Then Err.Raise vbObjectError + 70, , "The name " & N_PY & " does not point at a range."
-    Set ws = hdr.Worksheet: pyShName = ws.Name
+    If hdr Is Nothing Then Err.Raise vbObjectError + 70, , "The name " & N_PY & " of " & ek.Name & " does not point at a range."
+    Set ws = hdr.Worksheet: pyShName = "[" & ek.Name & "]" & ws.Name
+    ek2No = Ek2GroupNo(ek)
     cLast = ws.UsedRange.Column + ws.UsedRange.Columns.Count - 1
     pyCol = 0
     For c = 1 To cLast
         v = ws.Cells(hdr.Row, c).Value
         If VarType(v) = vbDouble Or VarType(v) = vbLong Or VarType(v) = vbInteger Or VarType(v) = vbCurrency Then
-            If CDbl(v) = grpNo Then pyCol = c: Exit For
+            If CDbl(v) = ek2No Then pyCol = c: Exit For
         End If
     Next c
-    If pyCol = 0 Then Err.Raise vbObjectError + 71, , "The sheet " & pyShName & " has no band for group " & grpNo & " (no " & grpNo & " in row " & hdr.Row & ")."
+    If pyCol = 0 Then Err.Raise vbObjectError + 71, , "The sheet " & pyShName & " has no band for EK-2 No " & ek2No & " (8'8 group " & grpNo & "; no " & ek2No & " in row " & hdr.Row & "): build the PY bands in EK-2."
+    Ek2Geometry ws
     ' block A: Pm Satir = row factors, row 1 = front; Pm Ortalama (owner 2026-12-01, G11) = the typed 'Ort.' cells,
     ' read only when a p-y set is in the model (the row cells are not read then)
     Erase pmX: Erase pmY: pmAvgX = 0: pmAvgY = 0
@@ -1692,7 +1829,7 @@ Private Function SpringSummary(ByVal full As Boolean) As String
     Next t
     s = s & vbCrLf
     If yayGate > 1 Then
-        s = s & "  PY sheet '" & pyShName & "' band at column " & pyCol & ": " & pyN & " p-y curve(s) at " & JN(pyD(1)) & "-" & JN(pyD(pyN)) & " m, " & tzN & " t-z layer(s)" & IIf(tzN > 0, " to " & JN(tzBot(IIf(tzN > 0, tzN, 1))) & " m", "") & ", Q-z; " & PmText() & vbCrLf
+        s = s & "  EK-2 " & Mid$(ek2File, InStrRev(ek2File, "\") + 1) & " (saved " & Format$(ek2Saved, "yyyy-mm-dd hh:nn") & "), PY band No " & ek2No & " (8'8 group " & grpNo & ") at column " & pyCol & ": " & pyN & " p-y curve(s) at " & JN(pyD(1)) & "-" & JN(pyD(pyN)) & " m, " & tzN & " t-z layer(s)" & IIf(tzN > 0, " to " & JN(tzBot(IIf(tzN > 0, tzN, 1))) & " m", "") & ", Q-z; " & PmText() & vbCrLf
         If khOk And sprSum(0, 1) > 0 And Not NeedKind(0) Then s = s & "  kh springs of T_ZEMIN_TABAKA for comparison: sum SDx " & JN(Round(sprSum(0, 1), 0)) & ", SDz " & JN(Round(sprSum(0, 3), 0)) & " kN/m" & vbCrLf
         If khOk And sprSum(0, 1) > 0 Then
             For k = 1 To 3
