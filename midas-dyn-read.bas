@@ -24,10 +24,10 @@ Private Declare PtrSafe Function ShowWindow Lib "user32" (ByVal h As LongPtr, By
 '
 '  Values written (all found by sheet-level M_DYN_* anchors via McAnchor):
 '    3<X>_DYN_Y  S38 (M_DYN_N0)      n0  vertical bending frequency (max TRAN-Z %)
-'                S70 (M_DYN_NT)      nT  torsion frequency (max ROTN-X %)
+'                S70 (M_DYN_NT)      nT  torsion frequency (max ROTN-X %, not the n0 mode)
 '                BN8 (M_DYN_DAMGA)   model and run stamp
 '    3<X>_DYN    T291:T294 (M_DYN_BUKULME)  d1..d4 deck twist over 3.0 m across
-'                                           girder pairs spaced s' (T290), LM71 +/- CF
+'                                           girder pairs spaced s' (T290), deck end to deck end, worse of LM71 / LM71 - S, +/- CF
 '                F317 (M_DYN_DV)     dv  max downward girder |DZ| under LM71
 '                F323 (M_DYN_DV_UC)  dv  max |DZ| at deck-end track centres under LM71
 '                E359 (M_DYN_DY)     d   max girder |LM71| + |WS-Y + WL + MOVE + CF| DY
@@ -51,8 +51,8 @@ Private Declare PtrSafe Function ShowWindow Lib "user32" (ByVal h As LongPtr, By
 ' ============================================================================
 
 Private Const SCRIPT_ID As String = "midas-dyn-read"
-Private Const SCRIPT_VERSION As String = "2026-12-08b"
-Private Const SCRIPT_CHANGELOG As String = "Mode-shape pictures on 3_DYN_Y now include the Civil NX right-hand legend captured at the slot aspect ratio so the full legend is legible and never cropped; 2026-12-08a: frequencies (n0, nT, fh), traffic-safety and comfort displacements (d1..d4, dv, end dv, dy, rz, comfort d) and the 4 model / mode-shape pictures of the open dynamic superstructure model into the span's 3_DYN and 3_DYN_Y sheets"
+Private Const SCRIPT_VERSION As String = "2026-12-08c"
+Private Const SCRIPT_CHANGELOG As String = "nT never the n0 mode; twist the larger of LM71 and LM71 - S, searched from deck end to deck end (owner 2026-12-10); pictures 1-2 at a picked width are never narrower than the Civil NX view (no small model); stops when DISPLACEMENTG has no rows for a needed case instead of writing 0 mm; Civil NX left in post mode and maximized also after an error, temporary PNGs deleted; mass columns checked by name; 2026-12-08b: mode-shape pictures on 3_DYN_Y now include the Civil NX right-hand legend captured at the slot aspect ratio so the full legend is legible and never cropped; 2026-12-08a: frequencies (n0, nT, fh), traffic-safety and comfort displacements (d1..d4, dv, end dv, dy, rz, comfort d) and the 4 model / mode-shape pictures of the open dynamic superstructure model into the span's 3_DYN and 3_DYN_Y sheets"
 Private Const SCRIPT_NEEDS As String = "midas-core"
 ' macro-window row(s) of this module (PANEL reads them): order|group|title|macro|sheet|text|fields[|modules]
 '@TOOL 75|MIDAS sonu\u00E7lar\u0131|\u00DCstyap\u0131 dinamik sonu\u00E7lar\u0131|MIDAS_DYN_OKU||Civil NX'te a\u00E7\u0131k \u00FCstyap\u0131 dinamik modelinden frekanslar\u0131, deplasmanlar\u0131 ve 4 model / mod g\u00F6r\u00FCnt\u00FCs\u00FCn\u00FC a\u00E7\u0131kl\u0131\u011F\u0131n 3_DYN / 3_DYN_Y sayfalar\u0131na yazar. Modele bir \u015Fey yazmaz.|islem~\u0130\u015Flem~c~Oku + resimle/Yaln\u0131z resimle/Yaln\u0131z oku;span~A\u00E7\u0131kl\u0131k~c~Otomatik (modelden)/1/2/3/4/5/6;res~\u00C7\u00F6z\u00FCn\u00FCrl\u00FCk (px)~c~Ekran boyutu/4000 px/3000 px/2000 px~islem=1,2
@@ -68,6 +68,7 @@ Private Const WAIT_S As Long = 30
 Private Const FILL_PRE As Double = 0.9
 Private Const FILL_POST As Double = 0.76
 Private Const POST_DEF_W As Long = 2200
+Private Const MAX_PX As Long = 8000                 ' largest capture side (as MIDAS_KA_SEKIL)
 Private Const FIT_MARGIN As Double = 1.15
 Private Const ZOOM_RATE As Double = 0.0203
 Private Const TWIST_LEN As Double = 3#
@@ -77,6 +78,7 @@ Private Const TOL_M As Double = 0.002
 Private mRec As String, mPlay As String, mSeq As Long, mPlanLog As String
 Private mResW As Long, mAspect As Double, mLastMode As String, mScripted As Boolean
 Private mWm As Double, mHm As Double
+Private mViewAsp As Double, mResized As Boolean, mNeedPost As Boolean, rMissSt As String, rTwCase As String
 
 ' computed values of the current run
 Private rMode0 As Long, rModeT As Long, rModeH As Long
@@ -99,8 +101,9 @@ Public Sub MIDAS_DYN_OKU()
     If msg <> "" Then UiMsg msg, IIf(Left$(msg, 4) = "Done", vbInformation, vbExclamation), MSG_TITLE
     Exit Sub
 Fail:
-    If pxW > 0 Then MaximizeCivil
-    UiMsg "STOPPED: " & Err.Description, vbExclamation, MSG_TITLE
+    msg = Err.Description          ' kept before RestoreCivil resets Err
+    RestoreCivil
+    UiMsg "STOPPED: " & msg, vbExclamation, MSG_TITLE
 End Sub
 
 ' scripted live run without dialogs; summary written to reportFile
@@ -113,8 +116,9 @@ Public Sub MIDAS_DYN_RUN(ByVal reportFile As String, Optional ByVal spanArg As L
     WriteUtf8 reportFile, msg
     Exit Sub
 Fail:
-    If resW > 0 Then MaximizeCivil
-    WriteUtf8 reportFile, "STOPPED: " & Err.Description
+    msg = Err.Description          ' kept before RestoreCivil resets Err
+    RestoreCivil
+    WriteUtf8 reportFile, "STOPPED: " & msg
 End Sub
 
 ' live run that saves every db/ and post/TABLE request + answer into folder
@@ -127,8 +131,8 @@ Public Function MIDAS_DYN_RECORD(ByVal folder As String, Optional ByVal spanArg 
     Exit Function
 Fail:
     mRec = ""
-    If resW > 0 Then MaximizeCivil
     MIDAS_DYN_RECORD = "STOPPED: " & Err.Description
+    RestoreCivil
 End Function
 
 ' offline replay from a folder saved by MIDAS_DYN_RECORD (no Civil NX calls)
@@ -198,6 +202,7 @@ Private Function RunDyn(ByVal islem As Long, ByVal spanArg As Long, ByVal pxW As
     Set wb = ThisWorkbook
     mScripted = Not ask
     mResW = pxW: mAspect = 0: mLastMode = "": mPlanLog = ""
+    mViewAsp = 0: mResized = False: mNeedPost = False: rMissSt = ""
     needRead = (islem <> 2)
     needPics = (islem <> 3)
 
@@ -264,7 +269,7 @@ Private Function RunDyn(ByVal islem As Long, ByVal spanArg As Long, ByVal pxW As
         If UiMsg("Model: " & tag & vbCrLf & _
                  "Target span " & spanNo & " (L = " & Format$(lcSpan, "0.##") & " m): " & wsDyn.Name & " + " & wsFig.Name & vbCrLf & _
                  IIf(needRead, "- Frequencies (n0, nT, fh) and EN 1990 Annex A2 displacements will be written." & vbCrLf, "") & _
-                 IIf(needPics, "- 4 views will be captured into " & wsFig.Name & " (" & IIf(mResW > 0, mResW & " px wide; Civil NX window resized per capture and maximized after", "at screen size; Civil NX window untouched") & ")." & vbCrLf, "") & _
+                 IIf(needPics, "- 4 views will be captured into " & wsFig.Name & " (" & IIf(mResW > 0, mResW & " px wide; Civil NX window resized per capture and maximized after", "at screen size; Civil NX window resized for the 2 mode-shape pictures and maximized after") & ")." & vbCrLf, "") & _
                  vbCrLf & "Continue?", vbOKCancel + vbQuestion, MSG_TITLE) <> vbOK Then
             RunDyn = ""
             Exit Function
@@ -307,9 +312,10 @@ End Function
 
 Private Function ValueSummary() As String
     ValueSummary = "  n0 = " & Format$(rN0, "0.0000") & " Hz (Mode " & rMode0 & "), nT = " & Format$(rNT, "0.0000") & " Hz (Mode " & rModeT & "), fh = " & Format$(rFH, "0.0000") & " Hz (Mode " & rModeH & ")" & vbCrLf & _
-                   "  Twist t = " & Format$(rTwist, "0.000") & " mm/3m (d1..d4 = " & Format$(rD1, "0.000") & ", " & Format$(rD2, "0.000") & ", " & Format$(rD3, "0.000") & ", " & Format$(rD4, "0.000") & " mm)" & vbCrLf & _
+                   "  Twist t = " & Format$(rTwist, "0.000") & " mm/3m, " & rTwCase & " (d1..d4 = " & Format$(rD1, "0.000") & ", " & Format$(rD2, "0.000") & ", " & Format$(rD3, "0.000") & ", " & Format$(rD4, "0.000") & " mm)" & vbCrLf & _
                    "  dv = " & Format$(rDvMid, "0.00") & " mm, end dv = " & Format$(rDvEnd, "0.000") & " mm, lateral d = " & Format$(rDyLat, "0.00") & " mm, end a = " & Format$(rRzLat, "0.000000") & " rad" & vbCrLf & _
-                   "  Comfort d (" & rComfCase & ") = " & Format$(rDvComf, "0.00") & " mm"
+                   "  Comfort d (" & rComfCase & ") = " & Format$(rDvComf, "0.00") & " mm" & _
+                   IIf(rMissSt <> "", vbCrLf & "  ! Not in the model, left out of lateral d and end a: " & Mid$(rMissSt, 3), "")
 End Function
 
 Private Function CheckRatioNote() As String
@@ -452,7 +458,7 @@ Private Function ReadEigenTable() As String
             If SubStart(resp, "EIGENVALUE ANALYSIS") > 0 Then ReadEigenTable = resp: Exit Function
         End If
     End If
-    body = "{""Argument"":{" & base & "}}"
+    body = "{""Argument"":{" & base & ",""NODE_ELEMS"":{""KEYS"":[" & FirstNodeKey() & "]}}}"
     If Not Api("POST", "post/TABLE", body, resp) Then Err.Raise vbObjectError + 11, , "No eigenvalue results (has the dynamic model been analysed?). " & Left$(resp, 250)
     If SubStart(resp, "EIGENVALUE ANALYSIS") = 0 Then Err.Raise vbObjectError + 11, , "Eigenvalue answer has no EIGENVALUE ANALYSIS sub-table."
     ReadEigenTable = resp
@@ -464,14 +470,21 @@ Private Sub PickEigenModes(ByVal resp As String)
     eig = SubData(resp, "EIGENVALUE ANALYSIS", 5)
     pct = SubData(resp, "MODAL PARTICIPATION MASSES PRINTOUT (1)", 13)
     If IsEmpty(eig) Or IsEmpty(pct) Then Err.Raise vbObjectError + 12, , "Eigenvalue or modal participation mass table is missing."
+    CheckMassHead resp
     n = UBound(eig)
     If UBound(pct) < n Then n = UBound(pct)
     If n < 2 Then Err.Raise vbObjectError + 12, , "Dynamic model has fewer than 2 modes."
-    bZ = 1: bRX = 1: bY = 1
+    bZ = 1: bY = 1
     For i = 2 To n
         If pct(i)(6) > pct(bZ)(6) Then bZ = i     ' col 6 = TRAN-ZMASS(%)
-        If pct(i)(8) > pct(bRX)(8) Then bRX = i   ' col 8 = ROTN-XMASS(%)
         If pct(i)(4) > pct(bY)(4) Then bY = i     ' col 4 = TRAN-YMASS(%)
+    Next i
+    ' nT: largest ROTN-X share, never the n0 mode (owner 2026-12-10: ROTN-X about the origin also loads bending)
+    bRX = IIf(bZ = 1, 2, 1)
+    For i = 1 To n
+        If i <> bZ Then
+            If pct(i)(8) > pct(bRX)(8) Then bRX = i   ' col 8 = ROTN-XMASS(%)
+        End If
     Next i
     rMode0 = CLng(eig(bZ)(1)): rN0 = Round(eig(bZ)(3), 6)
     rModeT = CLng(eig(bRX)(1)): rNT = Round(eig(bRX)(3), 6)
@@ -548,7 +561,7 @@ Private Sub ComputeDisplacements(wb As Workbook, ByVal spanNo As Long, ByVal lcW
     Dim gYs As Variant, gXs As Variant, brgXs As Variant, nGird As Long, xMin As Double, xMax As Double, xBrg1 As Double, xBrg2 As Double
     Dim trYs() As Double, nTr As Long, endTrkNodes As Collection, keyList As String, qNodes As Object
     Dim stNames As Object, lcReq As String, lm As String, alphaVal As Double
-    Dim dispResp As String, dMap As Object
+    Dim dispResp As String, dMap As Object, miss As String, twCases As String, tc As Variant
     Dim i As Long, j As Long, j2 As Long, nd As Long, sgModel As Double, gStep As Long
     Dim profX() As Variant, profLm() As Variant, profCf() As Variant
     Dim candDict As Object, candXs As Variant, xa As Double, xb As Double, cfSign As Double
@@ -670,6 +683,12 @@ Private Sub ComputeDisplacements(wb As Workbook, ByVal spanNo As Long, ByVal lcW
 
     lcReq = QS(lm & "(MV:max)") & "," & QS(lm & "(MV:min)")
     If UCase$(rComfCase) <> UCase$(lm) Then lcReq = lcReq & "," & QS(rComfCase & "(MV:min)")
+    ' twist also under the one-track case when the model has it (owner 2026-12-10)
+    twCases = lm
+    If mvCases.Exists(UCase$(lm & " - S")) Then
+        twCases = twCases & "|" & CStr(mvCases(UCase$(lm & " - S")))
+        If UCase$(CStr(mvCases(UCase$(lm & " - S")))) <> UCase$(rComfCase) Then lcReq = lcReq & "," & QS(CStr(mvCases(UCase$(lm & " - S"))) & "(MV:min)")
+    End If
     For Each k In Array("CF", "WS-Y", "WL", "MOVE")
         If stNames.Exists(CStr(k)) Then lcReq = lcReq & "," & QS(CStr(stNames(CStr(k))) & "(ST)")
     Next k
@@ -682,6 +701,22 @@ Private Sub ComputeDisplacements(wb As Workbook, ByVal spanNo As Long, ByVal lcW
         Err.Raise vbObjectError + 26, , "Could not read DISPLACEMENTG results (has the model been analysed?). " & Left$(dispResp, 250)
     End If
     Set dMap = ParseDispMap(dispResp)
+    ' a case missing from the answer would read as 0 mm: stop instead of writing it
+    If dMap Is Nothing Then Err.Raise vbObjectError + 26, , "DISPLACEMENTG answer has no rows: nothing was written."
+    For Each k In Array(lm & "(max)", lm & "(min)", rComfCase & "(min)")
+        If Not CaseSeen(dMap, CStr(k)) Then miss = miss & ", " & CStr(k)
+    Next k
+    For Each k In Split(twCases, "|")
+        If Not CaseSeen(dMap, CStr(k) & "(min)") Then miss = miss & ", " & CStr(k) & "(min)"
+    Next k
+    For Each k In Array("CF", "WS-Y", "WL", "MOVE")
+        If stNames.Exists(CStr(k)) Then
+            If Not CaseSeen(dMap, CStr(k)) Then miss = miss & ", " & CStr(k)
+        Else
+            rMissSt = rMissSt & ", " & CStr(k)
+        End If
+    Next k
+    If miss <> "" Then Err.Raise vbObjectError + 26, , "DISPLACEMENTG has no rows for " & Mid$(miss, 3) & " (case renamed or not analysed?): nothing was written."
 
     ' 1. F317 (LM71) and Q433 (comfort case): max downward |DZ| on girders
     rDvMid = 0: rDvComf = 0
@@ -702,53 +737,57 @@ Private Sub ComputeDisplacements(wb As Workbook, ByVal spanNo As Long, ByVal lcW
     Next i
     rDvEnd = Round(rDvEnd, 6)
 
-    ' 3. T291:T294: deck twist over 3.0 m across all girder pairs spaced s' under LM71(min) +/- CF
+    ' 3. T291:T294: deck twist over 3.0 m across all girder pairs spaced s' under LM71(min) or LM71 - S(min) +/- CF
     sgModel = (gYs(nGird) - gYs(1)) / (nGird - 1)
     gStep = CLng(Round(sPrimeM / sgModel, 0))
     If gStep < 1 Or gStep >= nGird Or Abs(gStep * sgModel - sPrimeM) > 0.01 Then
         Err.Raise vbObjectError + 27, , "Sheet s' (" & Format$(sPrimeM * 1000#, "0") & " mm) does not match a girder pair spacing (sG = " & Format$(sgModel * 1000#, "0") & " mm)."
     End If
 
-    ReDim profX(1 To nGird): ReDim profLm(1 To nGird): ReDim profCf(1 To nGird)
-    For j = 1 To nGird
-        BuildGirderProfile j, CDbl(gYs(j)), gNodes, dMap, lm, profX(j), profLm(j), profCf(j)
-    Next j
-
+    ' candidate 3 m sections from deck end to deck end, overhangs past the bearings included (owner 2026-12-10)
     Set candDict = CreateObject("Scripting.Dictionary")
     For i = 1 To UBound(gXs)
-        If gXs(i) >= xBrg1 - 0.0001 And gXs(i) + TWIST_LEN <= xBrg2 + 0.0001 Then AddUniqueCoord candDict, CDbl(gXs(i))
+        If gXs(i) + TWIST_LEN <= xMax + 0.0001 Then AddUniqueCoord candDict, CDbl(gXs(i))
     Next i
-    If xBrg2 - TWIST_LEN >= xBrg1 - 0.0001 Then AddUniqueCoord candDict, xBrg2 - TWIST_LEN
-    If candDict.Count = 0 Then AddUniqueCoord candDict, xBrg1
+    If xMax - TWIST_LEN >= xMin - 0.0001 Then AddUniqueCoord candDict, xMax - TWIST_LEN
+    If candDict.Count = 0 Then AddUniqueCoord candDict, xMin
     candXs = SortDoubleDict(candDict)
 
-    rTwist = -1#
-    For j = 1 To nGird - gStep
-        j2 = j + gStep
-        For i = 1 To UBound(candXs)
-            xa = CDbl(candXs(i)): xb = xa + TWIST_LEN
-            For cfSign = 1# To -1# Step -2#
-                da1 = InterpLine(profX(j), profLm(j), xa) + cfSign * InterpLine(profX(j), profCf(j), xa)
-                da2 = InterpLine(profX(j2), profLm(j2), xa) + cfSign * InterpLine(profX(j2), profCf(j2), xa)
-                db1 = InterpLine(profX(j), profLm(j), xb) + cfSign * InterpLine(profX(j), profCf(j), xb)
-                db2 = InterpLine(profX(j2), profLm(j2), xb) + cfSign * InterpLine(profX(j2), profCf(j2), xb)
-                If da1 + da2 >= db1 + db2 Then
-                    d1 = da1: d2 = da2: d3 = db1: d4 = db2
-                Else
-                    d1 = db1: d2 = db2: d3 = da1: d4 = da2
-                End If
-                If (d2 - d1) - (d4 - d3) < 0# Then
-                    da1 = d1: d1 = d2: d2 = da1
-                    da2 = d3: d3 = d4: d4 = da2
-                End If
-                tVal = ((d2 - d1) - (d4 - d3)) * (GAUGE_M / sPrimeM)
-                If tVal > rTwist Then
-                    rTwist = tVal
-                    rD1 = Round(d1, 6): rD2 = Round(d2, 6): rD3 = Round(d3, 6): rD4 = Round(d4, 6)
-                End If
-            Next cfSign
-        Next i
-    Next j
+    ' twist under LM71 and under the one-track LM71 - S when the model has it; the larger is written
+    rTwist = -1#: rTwCase = ""
+    For Each tc In Split(twCases, "|")
+        ReDim profX(1 To nGird): ReDim profLm(1 To nGird): ReDim profCf(1 To nGird)
+        For j = 1 To nGird
+            BuildGirderProfile j, CDbl(gYs(j)), gNodes, dMap, CStr(tc), profX(j), profLm(j), profCf(j)
+        Next j
+        For j = 1 To nGird - gStep
+            j2 = j + gStep
+            For i = 1 To UBound(candXs)
+                xa = CDbl(candXs(i)): xb = xa + TWIST_LEN
+                For cfSign = 1# To -1# Step -2#
+                    da1 = InterpLine(profX(j), profLm(j), xa) + cfSign * InterpLine(profX(j), profCf(j), xa)
+                    da2 = InterpLine(profX(j2), profLm(j2), xa) + cfSign * InterpLine(profX(j2), profCf(j2), xa)
+                    db1 = InterpLine(profX(j), profLm(j), xb) + cfSign * InterpLine(profX(j), profCf(j), xb)
+                    db2 = InterpLine(profX(j2), profLm(j2), xb) + cfSign * InterpLine(profX(j2), profCf(j2), xb)
+                    If da1 + da2 >= db1 + db2 Then
+                        d1 = da1: d2 = da2: d3 = db1: d4 = db2
+                    Else
+                        d1 = db1: d2 = db2: d3 = da1: d4 = da2
+                    End If
+                    If (d2 - d1) - (d4 - d3) < 0# Then
+                        da1 = d1: d1 = d2: d2 = da1
+                        da2 = d3: d3 = d4: d4 = da2
+                    End If
+                    tVal = ((d2 - d1) - (d4 - d3)) * (GAUGE_M / sPrimeM)
+                    If tVal > rTwist Then
+                        rTwist = tVal
+                        rD1 = Round(d1, 6): rD2 = Round(d2, 6): rD3 = Round(d3, 6): rD4 = Round(d4, 6)
+                        rTwCase = CStr(tc)
+                    End If
+                Next cfSign
+            Next i
+        Next j
+    Next tc
     rTwist = Round(rTwist, 6)
 
     ' 4. E359 & E363: |LM71| + |WS-Y + WL + MOVE + CF| on girders (RZ at girder ends / bearings)
@@ -945,6 +984,7 @@ Private Function CaptureFour(wsFig As Worksheet, nodes As Object, ByRef ok As Bo
     ComputeExtents nodes, CAM_H, CAM_V
     folder = Environ$("TEMP") & "\Bridge_DYN_Y"
     If mPlay = "" Then MakeDir folder
+    If mPlay = "" And mResW > 0 Then ViewShape folder
 
     For i = 1 To 4
         Prog 70 + 7 * i, wsFig.Name & " picture " & i & " / 4"
@@ -956,8 +996,8 @@ Private Function CaptureFour(wsFig As Worksheet, nodes As Object, ByRef ok As Bo
         End If
     Next i
 
-    ' leave Civil NX in post mode (as slots 3 and 4 set it) so later post/TABLE reads work without switching
-    If mPlay = "" And mResW > 0 Then MaximizeCivil
+    ' leave Civil NX in post mode (post/TABLE answers 400 in pre on 2027 v1.1), maximized, temporary PNGs deleted
+    RestoreCivil
     wsFig.Calculate
     ok = (nOk = 4)
     CaptureFour = nOk & " of 4 pictures " & IIf(mPlay = "", "replaced", "planned (dry run)") & " in " & wsFig.Name & _
@@ -979,6 +1019,10 @@ Private Function CaptureSlot(ByVal slotIdx As Long, shp As Shape, ByVal folder A
         If w < 800 Then w = 800
         h = CLng(w / frameAsp)
         If h < 400 Then h = 400
+        ' never narrower than the Civil NX view, or the model comes out small (cover crop trims the sides);
+        ' slots 3 / 4 keep the frame shape so the crop never cuts the right-hand legend
+        If slotIdx <= 2 And mViewAsp > CDbl(w) / CDbl(h) Then w = CLng(h * mViewAsp)
+        If w > MAX_PX Then h = CLng(CDbl(h) * MAX_PX / w): w = MAX_PX
         asp = CDbl(w) / CDbl(h)
     ElseIf slotIdx >= 3 Then
         w = POST_DEF_W
@@ -997,7 +1041,9 @@ Private Function CaptureSlot(ByVal slotIdx As Long, shp As Shape, ByVal folder A
     If pMode <> mLastMode Then
         If mPlay = "" Then If Not KillFile(f) Then CaptureSlot = "cannot delete " & f: Exit Function
         body = SlotBody(slotIdx, PathJ(f), w, h, zoom)
+        MarkCapture pMode, w
         If Not Api("POST", "view/CAPTURE", body, resp) Then CaptureSlot = "Civil NX: " & Left$(resp, 200): Exit Function
+        If pMode = "post" Then mNeedPost = False
         If mPlay = "" Then
             Call WaitForFile(f, WAIT_S)
             If w > 0 Then MaximizeCivil
@@ -1008,7 +1054,9 @@ Private Function CaptureSlot(ByVal slotIdx As Long, shp As Shape, ByVal folder A
     For pass = 1 To 2
         If mPlay = "" Then If Not KillFile(f) Then CaptureSlot = "cannot delete " & f: Exit Function
         body = SlotBody(slotIdx, PathJ(f), w, h, zoom)
+        MarkCapture pMode, w
         If Not Api("POST", "view/CAPTURE", body, resp) Then CaptureSlot = "Civil NX: " & Left$(resp, 200): Exit Function
+        If pMode = "post" Then mNeedPost = False
         If mPlay <> "" Then Exit Function
         If Not WaitForFile(f, WAIT_S) Then
             If w > 0 Then MaximizeCivil
@@ -1316,6 +1364,97 @@ End Function
 Private Function PathJ(ByVal s As String) As String
     PathJ = Replace(s, "\", "\\")
 End Function
+
+Private Sub MarkCapture(ByVal pMode As String, ByVal w As Long)
+    If mPlay <> "" Then Exit Sub
+    If w > 0 Then mResized = True
+    If pMode = "pre" Then mNeedPost = True
+End Sub
+
+' end of the picture part and every error exit: post mode back on, window maximized, temporary PNGs deleted
+Private Sub RestoreCivil()
+    Dim folder As String, rep As String, i As Long
+    If mPlay <> "" Then Exit Sub
+    On Error Resume Next
+    folder = Environ$("TEMP") & "\Bridge_DYN_Y"
+    If mNeedPost Then
+        MakeDir folder
+        KillFile folder & "\_post.png"
+        If Api("POST", "view/CAPTURE", "{""Argument"":{""EXPORT_PATH"":""" & PathJ(folder & "\_post.png") & """,""SET_MODE"":""post"",""SET_HIDDEN"":true}}", rep) Then Call WaitForFile(folder & "\_post.png", 5)
+        mNeedPost = False
+        mLastMode = "post"
+    End If
+    If mResized Then MaximizeCivil
+    mResized = False
+    KillFile folder & "\_post.png"
+    KillFile folder & "\_view.png"
+    For i = 1 To 4
+        KillFile folder & "\DYN_Y_" & i & ".png"
+    Next i
+    On Error GoTo 0
+End Sub
+
+' shape of the maximized Civil NX view, measured once per run with a picked width (as MIDAS_KA_SEKIL)
+Private Sub ViewShape(ByVal folder As String)
+    Dim f As String, resp As String, pw As Long, ph As Long
+    f = folder & "\_view.png"
+    Logp "Civil NX: shape of the view"
+    MaximizeCivil
+    If Not KillFile(f) Then GoTo NoShape
+    mNeedPost = True
+    If Not Api("POST", "view/CAPTURE", "{""Argument"":{""EXPORT_PATH"":""" & PathJ(f) & """,""SET_MODE"":""pre"",""SET_HIDDEN"":true," & _
+               """ANGLE"":{""HORIZONTAL"":" & JNum(CAM_H) & ",""VERTICAL"":" & JNum(CAM_V) & "},""ACTIVE"":{""ACTIVE_MODE"":""All""}}}", resp) Then GoTo NoShape
+    If Not WaitForFile(f, WAIT_S) Then GoTo NoShape
+    If Not PngSize(f, pw, ph) Then GoTo NoShape
+    KillFile f
+    If pw > 0 And ph > 0 Then mViewAsp = CDbl(pw) / CDbl(ph): Exit Sub
+NoShape:
+    Logp "Civil NX: the shape of the view could not be measured; pictures 1 and 2 may come out small"
+End Sub
+
+Private Function CaseSeen(dMap As Object, ByVal lc As String) As Boolean
+    Dim k As Variant, pre As String
+    pre = UCase$(lc) & "|"
+    For Each k In dMap.keys
+        If Left$(CStr(k), Len(pre)) = pre Then CaseSeen = True: Exit Function
+    Next k
+End Function
+
+' first node of the model, so the fallback eigenvalue request is filtered too
+Private Function FirstNodeKey() As String
+    Dim nd As Object, k As Variant
+    Set nd = TableObj("NODE")
+    If nd Is Nothing Then Err.Raise vbObjectError + 10, , "Could not read db/NODE from Civil NX."
+    For Each k In nd.keys
+        FirstNodeKey = CStr(k): Exit Function
+    Next k
+    Err.Raise vbObjectError + 10, , "The model has no nodes."
+End Function
+
+' columns 4 / 6 / 8 of the modal mass table are read by position: stop if another axis sits there
+Private Sub CheckMassHead(ByVal resp As String)
+    Dim p As Long, q As Long, root As Object, head As Variant, j As Long, t As String, ax As Variant, want As Variant, col As Variant
+    p = SubStart(resp, "MODAL PARTICIPATION MASSES PRINTOUT (1)")
+    If p = 0 Then Exit Sub
+    q = MatchBrace(resp, p)
+    If q = 0 Then Exit Sub
+    Set root = ParseJson(Mid$(resp, p, q - p + 1))
+    If root Is Nothing Then Exit Sub
+    If Not root.Exists("HEAD") Then Exit Sub
+    head = root("HEAD")
+    col = Array(4, 6, 8): want = Array("TRAN-Y", "TRAN-Z", "ROTN-X")
+    For j = 0 To 2
+        If col(j) > UBound(head) Then Exit Sub
+        t = UCase$(Replace(CStr(head(col(j))), " ", ""))
+        If InStr(t, "SUM") > 0 Then GoTo Wrong
+        For Each ax In Array("TRAN-X", "TRAN-Y", "TRAN-Z", "ROTN-X", "ROTN-Y", "ROTN-Z")
+            If ax <> want(j) And InStr(t, ax) > 0 Then GoTo Wrong
+        Next ax
+    Next j
+    Exit Sub
+Wrong:
+    Err.Raise vbObjectError + 13, , "Modal mass column " & col(j) & " is '" & CStr(head(col(j))) & "', expected " & want(j) & " MASS(%): this Civil NX version lays out the table differently."
+End Sub
 
 Private Function KillFile(ByVal f As String) As Boolean
     If Len(Dir$(f)) > 0 Then
