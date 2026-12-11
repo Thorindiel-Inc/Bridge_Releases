@@ -61,11 +61,12 @@ Option Explicit
 '  pier foundations; see the ABUTMENT GATE section. 2026-12-11b (EK-2 p-y plan stage B4, abutment half): each end
 '  carries an abutment type (KA1-KA4, G_KA_TIPI); a type used at both ends is built at its other end as a copy of its
 '  design end (KA_SECIM), on that end's own axis and skew; abutment p-y bands come from EK-2 (stale-stamp stop).
+'  2026-12-11c: messages and notes name the PY sheet of EK-2 (were '8'8 PY sheet'); text only, payloads unchanged.
 ' ============================================================================
 
 Private Const SCRIPT_ID As String = "midas-bridge-build"
-Private Const SCRIPT_VERSION As String = "2026-12-11b"
-Private Const SCRIPT_CHANGELOG As String = "Abutments by type (KA_YAY_CEK 2026-12-11a): the end type must match G_KA_TIPI, a type at both ends is built at its other end as a copy of its design end (KA_SECIM), abutment p-y bands from EK-2 with the same stale-stamp stop. 2026-12-11a: Pile p-y bands come from EK-2 (TEMEL_YAY_CEK 2026-12-11a): stop when EK-2 was saved after the pull or the pull has no EK-2 stamp. 2026-12-04a: Abutment gate (owner 2026-12-04): window field Kenar ayak (Sismik) = Sabit / Kazikli model; Kazikli model builds every KAZIKLI abutment of the sheet KA_YAY (pulled from KA1 / KA2) under its bearings in the seismic model (one seat rigid link per abutment: bearing bottoms + stem top): walls, footing and piles (weightless), masses in Y only, self weight as DC nodal loads, fill in EV, walls PSSF, pile springs as the piers."
+Private Const SCRIPT_VERSION As String = "2026-12-11c"
+Private Const SCRIPT_CHANGELOG As String = "Messages name the PY sheet of EK-2 (text only). 2026-12-11b: Abutments by type (KA_YAY_CEK 2026-12-11a): the end type must match G_KA_TIPI, a type at both ends is built at its other end as a copy of its design end (KA_SECIM), abutment p-y bands from EK-2 with the same stale-stamp stop. 2026-12-11a: Pile p-y bands come from EK-2 (TEMEL_YAY_CEK 2026-12-11a): stop when EK-2 was saved after the pull or the pull has no EK-2 stamp. 2026-12-04a: Abutment gate (owner 2026-12-04): window field Kenar ayak (Sismik) = Sabit / Kazikli model; Kazikli model builds every KAZIKLI abutment of the sheet KA_YAY (pulled from KA1 / KA2) under its bearings in the seismic model (one seat rigid link per abutment: bearing bottoms + stem top): walls, footing and piles (weightless), masses in Y only, self weight as DC nodal loads, fill in EV, walls PSSF, pile springs as the piers."
 Private Const SCRIPT_NEEDS As String = "midas-core"   ' UPDATE adds this module when the workbook lacks it
 ' macro-window row(s) of this module (PANEL reads them): order|group|title|macro|sheet|text|fields[|modules]
 '@TOOL 60|MIDAS modelleri|K\u00F6pr\u00FC genel modeli|MIDAS_KOPRU_OLUSTUR||Civil NX'te a\u00E7\u0131k modele t\u00FCm k\u00F6pr\u00FC modelini kurar. A\u00E7\u0131k model silinir.|model~Model~c~Statik/Sismik/RTI;mesh~Eleman boyu (m)~n~1.5;link~Mesnet link boyu (m)~n~0.35;kfix~Sabit yatay rijitlik kh (kN/m)~n~100000;ll~Hareketli y\u00FCk (RTI)~c~Do\u011Frusal (MV)/Do\u011Frusal olmayan~model=3;dd~Deprem d\u00FCzeyi (Sismik)~c~DD2a/DD1/DD2/DD3~model=2;temel~Temel (Statik/Sismik)~c~Sabit/Kaz\u0131k grubu~model=1,2;tmesh~Temel a\u011F boyu (m)~n~1~temel=2;kenar~Kenar ayak (Sismik)~c~Sabit/Kaz\u0131kl\u0131 model~model=2;kmesh~Kenar ayak a\u011F boyu (m)~n~1~kenar=2;yay~Yay tipi (Kaz\u0131k)~c~p-y ba\u015Flang\u0131\u00E7/Sekant/Lineer kh~temel=2/kenar=2;pm~Pm (Kaz\u0131k)~c~Sat\u0131r (ger\u00E7ek)/Ortalama~yay=1,2
@@ -131,7 +132,7 @@ Private Const FD_PRES_BYTES As Long = 400000    ' PRES request size (MIDAS_TEMEL
 Private Const FD_BG As String = "BG_TEMEL"      ' boundary group of the footing links and the pile springs
 Private Const TY_SHEET As String = "TEMEL_YAY"  ' hidden pull sheet of the main workbook (contract 13.2)
 Private Const TYPE_PILED As String = "KAZIKLI"
-' TEMEL_YAY part 1 = the 8'8 PY sheet layout (tools/foundation_build/PY_SAYFA.bas; the MIDAS_TEMEL PY_ constants)
+' TEMEL_YAY part 1 = the PY band layout of the EK-2 PY sheet (frozen reference tools/foundation_build/PY_SAYFA.bas; the MIDAS_TEMEL PY_ constants)
 Private Const PY_A0 As Long = 4
 Private Const PY_B0 As Long = 15
 Private Const PY_NC As Long = 40
@@ -3031,7 +3032,7 @@ Private Function ReadLayersG(ByVal gi As Long, rG As Range, ByVal strict As Bool
     ReadLayersG = True
 End Function
 
-' ---- PY band of a group (MIDAS_TEMEL ReadPY on the TEMEL_YAY copy of the PY sheet); False = no p-y curve ----
+' ---- PY band of a group (MIDAS_TEMEL ReadPY on the TEMEL_YAY copy of the EK-2 PY sheet); False = no p-y curve ----
 Private Function ReadBand(ByVal gi As Long, ws As Worksheet, ByVal col As Long) As Boolean
     Dim k As Long, n As Long, r As Long, w As Long, ys() As Double, ps() As Double, np As Long, dep As Double, lastD As Double, q As Double, kk As Double
     Dim top As Double, bot As Double, lastBot As Double, gap As Boolean, used As Boolean, what As String, wn As String, g As Long, cnt As Long
@@ -3066,8 +3067,8 @@ Private Function ReadBand(ByVal gi As Long, ws As Worksheet, ByVal col As Long) 
     If cnt = 0 Then Exit Function
     ' block A: Satir = row factors, row 1 = front; Ortalama (owner G11) = the typed averages in column +6 (row 9 X, row 11 Y)
     If fdPm = 2 Then
-        tgPmAX(gi) = PyPos(PY_A0 + 5, 6, TgLab(gi) & " Pm ortalama X (Pm = Ortalama; typed in the same cell of the 8'8 PY sheet)")
-        tgPmAY(gi) = PyPos(PY_A0 + 7, 6, TgLab(gi) & " Pm ortalama Y (Pm = Ortalama; typed in the same cell of the 8'8 PY sheet)")
+        tgPmAX(gi) = PyPos(PY_A0 + 5, 6, TgLab(gi) & " Pm ortalama X (Pm = Ortalama; typed in the group's band in the PY sheet of EK-2, then pull again with TEMEL_YAY_CEK)")
+        tgPmAY(gi) = PyPos(PY_A0 + 7, 6, TgLab(gi) & " Pm ortalama Y (Pm = Ortalama; typed in the group's band in the PY sheet of EK-2, then pull again with TEMEL_YAY_CEK)")
         If tgPmAX(gi) > 1 + FD_EPS Then FWarn TgLab(gi) & ": Pm ortalama X = " & JN(tgPmAX(gi)) & " is above 1."
         If tgPmAY(gi) > 1 + FD_EPS Then FWarn TgLab(gi) & ": Pm ortalama Y = " & JN(tgPmAY(gi)) & " is above 1."
     Else
