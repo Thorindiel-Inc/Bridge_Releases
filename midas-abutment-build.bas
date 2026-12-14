@@ -30,6 +30,13 @@ Option Explicit
 '  (offset KA_KULAK_KACIKLIK). Local z of every wall points toward the fill (stem, backwall) or
 '  inward (wing and ear walls); footing +Z. Pressures are given in local z, negative = away
 '  from the fill.
+'  Soil springs from EK-2 (owner 2026-12-14, docs/plans/ek2-spring-groups-plan.md 3.7): EK2_GEN_*.xlsm in the
+'  folder of this workbook, opened read-only and closed unsaved. Row = the KIN_GRUP_TABLO row whose Kaynak is
+'  "KAn", n from this file's name suffix _KAn (the file EK-2 itself finds as 8'6*_KAn); a name without the
+'  suffix falls back to KA_SECIM (A1 -> KA1, A2 -> KA2) with a warning. Spring group = KIN_YAY_GRUBU on that row,
+'  block = the M_YAY_GRUP (YAY_GRUP row 2) column g holding it: kh layers rows 6-13 (Alt g+1, kh g+2), pile tip
+'  kv row 6, shallow kv / kh rows 7 / 8 (column g+7). KA_ZEMIN_TABAKA, KA_KAZIK_UC_KV, KA_TEMEL_KV and
+'  KA_TEMEL_KH of this workbook are no longer read. KA_KH (seismic coefficient) stays local.
 '  Piled (KA_TEMEL_TIPI = KAZIKLI): piles 14000 + n s + p (n piles, s = level from the top,
 '  p = rows * column + row), weightless material (M6), lateral springs kh x D x L (M4) with the
 '  full element length at the end nodes too (M5), tip kv x pi D^2 / 4, rigid link from the footing
@@ -73,8 +80,9 @@ Option Explicit
 ' ============================================================================
 
 Private Const SCRIPT_ID As String = "midas-abutment-build"
-Private Const SCRIPT_VERSION As String = "2026-11-19d"
-Private Const SCRIPT_CHANGELOG As String = "Front fill: KA_P_EV_ON on the toe (in front of the stem, full width) inside load case EV; Model picked in the window: Karma (default, as before), Statik (no TKDY rows, nothing cracked) or Deprem (TKDY rows only, everything cracked); Load setup picked in the window: factored load cases (as before, default) or load cases + combinations as the KA1 template (unfactored component cases, one combination per LC row, envelopes over them; a question then sets the cracked boundary: EQ / PEQ cases cracked, or all uncracked); Confirm box: Yes builds, No stops (the payload-only choice is gone); Wind on the train: load case WL (its own KA_KOMBINASYON column after WS) with the seat load KA_Y_WL across the bridge; centrifugal seat load KA_Y_CF applied across the bridge (0 = none); Shared helpers (key, HTTP, JSON, files) are in the module MIDAS_CORE, which UPDATE adds"
+Private Const SCRIPT_VERSION As String = "2026-12-14a"
+Private Const SCRIPT_CHANGELOG As String = "Soil springs (kh layers, pile tip kv, shallow kv / kh) read from EK-2 next to this workbook (spring group of row Kaynak KAn); Front fill: KA_P_EV_ON on the toe (in front of the stem, full width) inside load case EV; Model picked in the window: Karma (default, as before), Statik (no TKDY rows, nothing cracked) or Deprem (TKDY rows only, everything cracked); Load setup picked in the window: factored load cases (as before, default) or load cases + combinations as the KA1 template (unfactored component cases, one combination per LC row, envelopes over them; a question then sets the cracked boundary: EQ / PEQ cases cracked, or all uncracked); Confirm box: Yes builds, No stops (the payload-only choice is gone); Wind on the train: load case WL (its own KA_KOMBINASYON column after WS) with the seat load KA_Y_WL across the bridge; centrifugal seat load KA_Y_CF applied across the bridge (0 = none)"
+Private Const EK2_PAT As String = "EK2_GEN_*.xlsm"   ' the springs workbook (EK-2), next to this workbook
 Private Const SCRIPT_NEEDS As String = "midas-core"   ' UPDATE adds this module when the workbook lacks it
 ' macro-window row(s) of this module (PANEL reads them): order|group|title|macro|sheet|text|fields[|modules]
 '@TOOL 70|MIDAS modelleri|Kenar ayak modeli|MIDAS_KENARAYAK_OLUSTUR||Civil NX'te a\u00E7\u0131k modele kenar aya\u011F\u0131n plak modelini kaz\u0131klar\u0131 veya zemin yaylar\u0131, y\u00FCkleri ve kombinasyonlar\u0131yla kurar (KA_SECIM, KA_TEMEL_TIPI). A\u00E7\u0131k model silinir.|yuk~Y\u00FCk kurgusu~c~Fakt\u00F6rl\u00FC y\u00FCk durumlar\u0131/Y\u00FCk durumlar\u0131 + kombinasyonlar;model~Model~c~Karma (statik + deprem)/Statik (\u00E7atlamam\u0131\u015F)/Deprem (\u00E7atlam\u0131\u015F)
@@ -104,6 +112,7 @@ Private hStem As Double, hBack As Double, hTot As Double, heelW As Double, toeW 
 Private lEar As Double, hTip As Double, hRoot As Double, offEar As Double
 Private pDia As Double, nPx As Long, nPy As Long, sPx As Double, sPy As Double, cPx As Double, cPy As Double, lPile As Double, dzPile As Double
 Private nLay As Long, layD() As Double, layK() As Double, kvTip As Double, kvFoot As Double, khFoot As Double
+Private ek2Src As String   ' where the soil springs came from (EK-2 file, row, spring group), for the summary
 Private meshM As Double, fPlate As Double, fPile As Double
 Private eConc As Double, denConc As Double, clsConc As String
 Private nGird As Long, spanCol As Long, nSeatWant As Long
@@ -311,24 +320,11 @@ Private Sub ReadInputs()
     If piled Then
         pDia = NV("KA_KAZIK_CAP"): nPx = CLng(NV("KA_KAZIK_ADET_ENINE")): nPy = CLng(NV("KA_KAZIK_ADET_BOYUNA"))
         sPx = NV("KA_KAZIK_ARALIK_ENINE"): sPy = NV("KA_KAZIK_ARALIK_BOYUNA")
-        lPile = NV("KA_KAZIK_BOY"): dzPile = NV("KA_KAZIK_ELEMAN"): kvTip = NV("KA_KAZIK_UC_KV"): fPile = NV("KA_RIJITLIK_KAZIK")
+        lPile = NV("KA_KAZIK_BOY"): dzPile = NV("KA_KAZIK_ELEMAN"): fPile = NV("KA_RIJITLIK_KAZIK")
         If nPx < 1 Or nPy < 1 Or pDia <= 0 Or lPile <= 0 Or dzPile <= 0 Then Err.Raise vbObjectError + 36, , "Pile count, diameter, length and element length must be > 0."
-        Set r = NmRange(ThisWorkbook, "KA_ZEMIN_TABAKA")
-        nLay = 0
-        ReDim layD(1 To r.Rows.Count): ReDim layK(1 To r.Rows.Count)
-        For i = 1 To r.Rows.Count
-            If NumOr0(r.Cells(i, 1).Value) > 0 And NumOr0(r.Cells(i, 2).Value) > 0 Then
-                nLay = nLay + 1: layD(nLay) = CDbl(r.Cells(i, 1).Value): layK(nLay) = CDbl(r.Cells(i, 2).Value)
-                If nLay > 1 Then
-                    If layD(nLay) <= layD(nLay - 1) Then Err.Raise vbObjectError + 37, , "KA_ZEMIN_TABAKA: layer bottoms must increase (row " & i & ")."
-                End If
-            End If
-        Next i
-        If nLay = 0 Then Err.Raise vbObjectError + 38, , "KA_ZEMIN_TABAKA holds no layer (bottom depth and kh > 0)."
-    Else
-        kvFoot = NV("KA_TEMEL_KV"): khFoot = NV("KA_TEMEL_KH")
-        If kvFoot <= 0 Then Err.Raise vbObjectError + 39, , "KA_TEMEL_KV must be > 0."
     End If
+    ' soil springs (kh layers + tip kv, or shallow kv / kh) from EK-2 (owner 2026-12-14)
+    ReadEk2Springs
     qDC = NV("KA_Y_DC"): qLL = NV("KA_Y_LL"): qTUX = NV("KA_Y_TUX"): qTUY = NV("KA_Y_TUY")
     qWSX = NV("KA_Y_WSX"): qWSY = NV("KA_Y_WSY"): qWL = NV("KA_Y_WL"): qCF = NV("KA_Y_CF"): qBR = NV("KA_Y_BR"): qPX = NV("KA_Y_PEQX"): qPY = NV("KA_Y_PEQY")
     pEH0 = NV("KA_P_EH0"): pEHA = NV("KA_P_EHA"): pEV = NV("KA_P_EV"): pLS = NV("KA_P_LS")
@@ -1772,6 +1768,7 @@ Private Function Summary() As String
     Else
         s = s & "Surface springs kv " & JN(kvFoot) & " (compression only), kh " & JN(khFoot) & " kN/m3" & vbCrLf
     End If
+    s = s & "Soil springs from EK-2: " & ek2Src & vbCrLf
     If comboMode Then
         s = s & "Load setup: LOAD CASES + COMBINATIONS (window field). Load cases: " & nMc & " unfactored component cases, each in its load group; combinations: " & nFac & " KA_KOMBINASYON 'Add' rows + " & (CombCount() - nFac) & " envelopes (LCOM-GEN); cracked set EQ: " & IIf(crackTpl, "EQ-X, EQ-Y, PEQ-X, PEQ-Y (as the template)", "no load case (all on ST)") & vbCrLf
     Else
@@ -1820,6 +1817,166 @@ End Function
 Private Sub Warn(ByVal t As String)
     warnText = warnText & "- " & t & vbCrLf
 End Sub
+
+' ============================================================================
+'  soil springs from EK-2 (owner 2026-12-14; contract docs/plans/ek2-spring-groups-plan.md 3.7)
+' ============================================================================
+Private Sub ReadEk2Springs()
+    Dim path As String, wb As Workbook, opened As Boolean, errNo As Long, errTx As String
+    path = FindEk2()
+    Set wb = OpenEk2(path, opened)
+    On Error Resume Next
+    ReadEk2Block wb
+    errNo = Err.Number: errTx = Err.Description
+    On Error GoTo 0
+    If opened Then
+        On Error Resume Next
+        Application.EnableEvents = False
+        wb.Close SaveChanges:=False
+        Application.EnableEvents = True
+        ThisWorkbook.Activate
+        On Error GoTo 0
+    End If
+    If errNo <> 0 Then Err.Raise errNo, , errTx
+End Sub
+
+' EK2_GEN_*.xlsm next to this workbook: exactly one, else a clear stop
+Private Function FindEk2() As String
+    Dim folder As String, f As String, n As Long, hit As String, lst As String
+    folder = ThisWorkbook.Path & "\"
+    f = Dir(folder & EK2_PAT)
+    Do While f <> ""
+        If Left$(f, 2) <> "~$" Then n = n + 1: hit = folder & f: lst = lst & vbCrLf & "  " & f
+        f = Dir()
+    Loop
+    If n = 0 Then Err.Raise vbObjectError + 45, , Tu("EK-2 bulunamad\u0131: ") & folder & EK2_PAT & Tu(" yok. Zemin yaylar\u0131 (kh tabakalar\u0131, kaz\u0131k ucu kv, y\u00FCzeysel temel kv / kh) EK-2'den okunur; EK-2 dosyas\u0131n\u0131 bu \u00E7al\u0131\u015Fma kitab\u0131yla ayn\u0131 klas\u00F6re koyun.")
+    If n > 1 Then Err.Raise vbObjectError + 45, , Tu("Bu klas\u00F6rde ") & n & Tu(" EK-2 dosyas\u0131 var (") & EK2_PAT & Tu("); yaln\u0131z biri kals\u0131n:") & lst
+    FindEk2 = hit
+End Function
+
+' read-only, events off, an already-open copy of the same file reused (the EK2_PY OpenSource way)
+Private Function OpenEk2(ByVal path As String, ByRef opened As Boolean) As Workbook
+    Dim w As Workbook, nm As String
+    opened = False
+    nm = Mid$(path, InStrRev(path, "\") + 1)
+    For Each w In Application.Workbooks
+        If StrComp(w.FullName, path, vbTextCompare) = 0 Then Set OpenEk2 = w: Exit Function
+        If StrComp(w.Name, nm, vbTextCompare) = 0 Then Err.Raise vbObjectError + 45, , Tu("Ba\u015Fka bir ") & nm & Tu(" a\u00E7\u0131k (") & w.FullName & Tu("). \u00D6nce kapat\u0131n.")
+    Next w
+    Application.EnableEvents = False
+    On Error Resume Next
+    Set OpenEk2 = Workbooks.Open(Filename:=path, UpdateLinks:=0, ReadOnly:=True)
+    Dim errNo As Long, errTx As String
+    errNo = Err.Number: errTx = Err.Description
+    On Error GoTo 0
+    Application.EnableEvents = True
+    If errNo <> 0 Or OpenEk2 Is Nothing Then Err.Raise vbObjectError + 45, , Tu("EK-2 a\u00E7\u0131lamad\u0131 (") & path & "): " & errTx
+    opened = True
+    ThisWorkbook.Activate
+End Function
+
+' row of this abutment in KIN_GRUP_TABLO -> spring group (KIN_YAY_GRUBU) -> YAY_GRUP block -> springs
+Private Sub ReadEk2Block(wb As Workbook)
+    Dim tb As Range, mp As Range, key As Range, ws As Worksheet, src As String, i As Long, rw As Long, n As Long
+    Dim v As Variant, g As Long, c As Long, gc As Long, lastC As Long, r0 As Long, rowNo As String, what As String
+    src = KaSource()
+    Set tb = Ek2Name(wb, "KIN_GRUP_TABLO")
+    Set mp = Ek2Name(wb, "KIN_YAY_GRUBU")
+    Set key = Ek2Name(wb, "M_YAY_GRUP")
+    For i = 1 To tb.Rows.Count
+        v = tb.Cells(i, 4).Value
+        If Not IsError(v) Then
+            If UCase$(Trim$(CStr(v))) = src Then n = n + 1: rw = i
+        End If
+    Next i
+    If n = 0 Then Err.Raise vbObjectError + 46, , Tu("EK-2 ") & wb.Name & Tu(": KIN_GRUP_TABLO'da Kaynak '") & src & Tu("' olan sat\u0131r yok. INPUT grup tablosuna bu kenar aya\u011F\u0131n sat\u0131r\u0131n\u0131 ekleyin.")
+    If n > 1 Then Err.Raise vbObjectError + 46, , Tu("EK-2 ") & wb.Name & Tu(": KIN_GRUP_TABLO'da Kaynak '") & src & Tu("' olan ") & n & Tu(" sat\u0131r var; yaln\u0131z biri olmal\u0131.")
+    rowNo = CStr(tb.Cells(rw, 1).Value) & " (" & tb.Cells(rw, 1).Address(False, False) & ")"
+    If rw > mp.Rows.Count Then Err.Raise vbObjectError + 47, , Tu("EK-2: KIN_YAY_GRUBU, KIN_GRUP_TABLO'dan k\u0131sa.")
+    v = mp.Cells(rw, 1).Value
+    If IsError(v) Then v = Empty
+    If IsEmpty(v) Or Not IsNumeric(v) Then
+        g = 0
+    ElseIf CDbl(v) < 1 Or CDbl(v) <> Int(CDbl(v)) Then
+        g = 0
+    Else
+        g = CLng(v)
+    End If
+    If g = 0 Then Err.Raise vbObjectError + 47, , Tu("EK-2 ") & wb.Name & Tu(": Kaynak ") & src & Tu(" sat\u0131r\u0131 (No ") & rowNo & Tu(") i\u00E7in 'Yay grubu' (INPUT ") & mp.Cells(rw, 1).Address(False, False) & Tu(") bo\u015F veya ge\u00E7ersiz ('") & CStr(v) & Tu("'): 1 veya daha b\u00FCy\u00FCk bir tam say\u0131 yaz\u0131n.")
+    Set ws = key.Worksheet
+    r0 = key.Row
+    lastC = ws.Cells(r0, ws.Columns.Count).End(xlToLeft).Column
+    For c = key.Column To lastC Step 11
+        v = ws.Cells(r0, c).Value
+        If Not IsError(v) And Not IsEmpty(v) Then
+            If IsNumeric(v) Then
+                If CDbl(v) = g Then gc = c: Exit For
+            End If
+        End If
+    Next c
+    If gc = 0 Then Err.Raise vbObjectError + 48, , Tu("EK-2 ") & wb.Name & Tu(": ") & ws.Name & Tu(" sayfas\u0131nda yay grubu ") & g & Tu(" blo\u011Fu yok (sat\u0131r ") & r0 & Tu(", 11 s\u00FCtunda bir). EK2_YAY ile bloklar\u0131 g\u00FCncelleyin.")
+    what = ws.Name & Tu(" yay grubu ") & g
+    If piled Then
+        nLay = 0
+        ReDim layD(1 To 8): ReDim layK(1 To 8)
+        For i = 1 To 8
+            If NumOr0(ws.Cells(r0 + 3 + i, gc + 1).Value) > 0 And NumOr0(ws.Cells(r0 + 3 + i, gc + 2).Value) > 0 Then
+                nLay = nLay + 1: layD(nLay) = CDbl(ws.Cells(r0 + 3 + i, gc + 1).Value): layK(nLay) = CDbl(ws.Cells(r0 + 3 + i, gc + 2).Value)
+                If nLay > 1 Then
+                    If layD(nLay) <= layD(nLay - 1) Then Err.Raise vbObjectError + 37, , Tu("EK-2 ") & what & Tu(": tabaka alt derinlikleri artmal\u0131 (") & ws.Cells(r0 + 3 + i, gc + 1).Address(False, False) & ")."
+                End If
+            End If
+        Next i
+        If nLay = 0 Then Err.Raise vbObjectError + 38, , Tu("EK-2 ") & what & Tu(": kh tabakas\u0131 yok (Alt derinlik ve kh > 0, ") & ws.Cells(r0 + 4, gc + 1).Address(False, False) & ":" & ws.Cells(r0 + 11, gc + 2).Address(False, False) & ")."
+        kvTip = Ek2Num(ws.Cells(r0 + 4, gc + 7), what & Tu(" kaz\u0131k ucu kv"))
+    Else
+        kvFoot = Ek2Num(ws.Cells(r0 + 5, gc + 7), what & Tu(" y\u00FCzeysel temel kv"))
+        khFoot = Ek2Num(ws.Cells(r0 + 6, gc + 7), what & Tu(" y\u00FCzeysel temel kh"))
+        If kvFoot <= 0 Then Err.Raise vbObjectError + 39, , Tu("EK-2 ") & what & Tu(": y\u00FCzeysel temel kv > 0 olmal\u0131 (") & ws.Cells(r0 + 5, gc + 7).Address(False, False) & ")."
+    End If
+    ek2Src = wb.Name & ", row No " & rowNo & " Kaynak " & src & ", spring group " & g & " (" & ws.Name & " column " & ColName(gc) & ")"
+End Sub
+
+' Kaynak of this workbook: "KAn" from the file-name suffix _KAn (as EK-2 finds the file); else KA_SECIM A1 -> KA1
+Private Function KaSource() As String
+    Dim nm As String, p As Long
+    nm = UCase$(ThisWorkbook.Name)
+    p = InStrRev(nm, ".")
+    If p > 0 Then nm = Left$(nm, p - 1)
+    If nm Like "*_KA#" Then
+        KaSource = Right$(nm, 3)
+        If "K" & abutNm <> KaSource Then Warn "KA_SECIM " & abutNm & " in a " & KaSource & " file: the EK-2 springs of row " & KaSource & " are used."
+    Else
+        KaSource = "K" & abutNm
+        Warn "The file name has no _KAn suffix: the EK-2 row Kaynak " & KaSource & " is taken from KA_SECIM " & abutNm & "."
+    End If
+End Function
+
+Private Function Ek2Name(wb As Workbook, ByVal nm As String) As Range
+    On Error Resume Next
+    Set Ek2Name = wb.Names(nm).RefersToRange
+    On Error GoTo 0
+    If Ek2Name Is Nothing Then Err.Raise vbObjectError + 46, , Tu("EK-2 ") & wb.Name & Tu(": ad ") & nm & Tu(" yok (yay gruplar\u0131 kurulu de\u011Fil: EK2_YAY).")
+End Function
+
+Private Function Ek2Num(ByVal cl As Range, ByVal what As String) As Double
+    Dim v As Variant
+    v = cl.Value
+    If IsError(v) Then Err.Raise vbObjectError + 49, , Tu("EK-2 ") & what & " (" & cl.Address(False, False) & Tu("): hata de\u011Feri.")
+    If IsEmpty(v) Or Not IsNumeric(v) Then Err.Raise vbObjectError + 49, , Tu("EK-2 ") & what & " (" & cl.Address(False, False) & Tu(") bo\u015F veya say\u0131 de\u011Fil ('") & CStr(v) & "')."
+    Ek2Num = CDbl(v)
+End Function
+
+' "\u00E7" escapes to characters (module stays ASCII)
+Private Function Tu(ByVal s As String) As String
+    Dim p As Long
+    p = InStr(1, s, "\u", vbBinaryCompare)
+    Do While p > 0
+        s = Left$(s, p - 1) & ChrW(CLng("&H" & Mid$(s, p + 2, 4))) & Mid$(s, p + 6)
+        p = InStr(p + 1, s, "\u", vbBinaryCompare)
+    Loop
+    Tu = s
+End Function
 
 ' ============================================================================
 '  helpers

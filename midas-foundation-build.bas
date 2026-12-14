@@ -15,8 +15,13 @@ Option Explicit
 '            count, spacing; empty = one column). Section, En, Boy, wall, column count and spacing and the footing columns
 '            must be equal for every pier of the group (F5), else the build stops and names the piers.
 '    group row (the row of the group in T_GRUP_TABLO): T_KAZIK_ADET_X / _Y, T_KAZIK_ARALIK_X / _Y, T_KAZIK_BOY,
-'            T_KAZIK_ELEMAN, T_KAZIK_UC_KV, T_AG_BOYU, T_RIJITLIK_KAZIK, T_DOLGU_YUKSEKLIK, T_ZEMIN_TABAKA (6 pairs bottom
-'            depth from the pile head, kh; empty pair = no layer)
+'            T_KAZIK_ELEMAN, T_AG_BOYU, T_RIJITLIK_KAZIK, T_DOLGU_YUKSEKLIK
+'    soil    (2026-12-14a, ek2-spring-groups-plan 3.7) kh layers and pile tip kv from the EK-2 workbook (EK2_GEN_*.xlsm
+'            next to this one, opened read-only as for the p-y bands): the row of KIN_GRUP_TABLO with Kaynak 8'8 and
+'            Kaynak grup no = this group, its spring group in KIN_YAY_GRUBU (INPUT V), the block of sheet YAY_GRUP whose
+'            row-2 key (M_YAY_GRUP, step 11 from A) = that number: rows 6-13 Alt (bottom depth from the pile head) in
+'            block column +1, kh in +2, empty row = no layer; tip kv row 6, column +7. T_ZEMIN_TABAKA / T_KAZIK_UC_KV of
+'            this workbook are no longer read. Missing EK-2, no Yay grubu or no block = stop (gates that use kh only).
 '    factors T_YUK_KATSAYI: rows DC, EV; columns Servis, STR Maks, STR-4 Maks, STR Min, TKDY, H-TKDY (owner Q2)
 '    other   T_BIRIM_AGIRLIK_DOLGU, G_BIRIM_AGIRLIK_BETONARME, G_DIGER_BETONLAR, G_PROJE_ADI / G_IDARE_ADI / G_KOPRU_ADI
 '    forces  sheet-level M_TEMEL_TESIR of the group's data sheet (sheet-level M_TESIR_NO = group; TEMEL_GRUP_TESIR):
@@ -45,7 +50,8 @@ Option Explicit
 '    read), closed without saving; an open copy is used as it is. Band = the row of EK-2 KIN_GRUP_TABLO with Kaynak 8'8
 '    and Kaynak grup no = this group, its No in the band header row (EK-2 name M_PY_GRUP); layout of PY_SAYFA.bas,
 '    PY_ consts. Geometry check (Q6): block A D / sX / sY of the band must equal this group's pile diameter and
-'    T_KAZIK_ARALIK_X / _Y, else the build stops ('Geometriyi kaynaktan cek' in EK-2). Gate 1 never opens EK-2.
+'    T_KAZIK_ARALIK_X / _Y, else the build stops ('Geometriyi kaynaktan cek' in EK-2). Every gate opens EK-2 once
+'    (2026-12-14a: gate 1 for its kh layers and tip kv; gates 2-4 read the kh layers only for the comparison, no stop there).
 '    node at depth d: k of the nearest curve (halfway = the upper one) x segment x Pm X / Pm Y of the pile's row counted
 '    from the front (front = largest X / Y); shaft SDz = t-z kz of the layer x segment; tip SDz = Q-z K only. The macro
 '    computes every secant from the points and stops when the PY sheet's own value differs (formula check). Karma with
@@ -77,11 +83,12 @@ Option Explicit
 ' ============================================================================
 
 Private Const SCRIPT_ID As String = "midas-foundation-build"
-Private Const SCRIPT_VERSION As String = "2026-12-11a"
-Private Const SCRIPT_CHANGELOG As String = "p-y bands from the EK-2 file next to this one (its Kaynak 8'8 row), stop when D / sX / sY differ; 8'8 PY not read. 2026-12-03b: Zemin yaylari 4 = p-y initial (p1 / y1 of the first point with y > 0 of each p-y, t-z and Q-z curve, one set for every model, as MIDAS_KOPRU Yay tipi 1; no y / z needed). 2026-12-03a: Window: Pm shows only where a p-y spring set uses it (PANEL 2026-12-03a). 2026-12-01a: Pm choice (owner 2026-12-01): window field Pm (Kazik), 1 Satir (gercek) = the row factors from the front as before, 2 Ortalama = one typed Pm X / Pm Y of the PY band (block A, Ort.) on every pile; p-y springs: window field Zemin yaylari (1 Dogrusal = 2026-11-30a, 2 p-y: static kh + EQ secant, 3 p-y: static and EQ secant) from the PY sheet: nearest curve, row factors from the front, t-z shaft, Q-z tip; Karma with two spring sets YAY_ST / YAY_EQ (measured live on scratch models)"
+Private Const SCRIPT_VERSION As String = "2026-12-14a"
+Private Const SCRIPT_CHANGELOG As String = "kh layers and pile tip kv from the EK-2 spring group of this foundation group (KIN_YAY_GRUBU map, sheet YAY_GRUP); T_ZEMIN_TABAKA / T_KAZIK_UC_KV no longer read; stop when EK-2, the Yay grubu or its block is missing. " & _
+    "2026-12-11a: p-y bands from the EK-2 file next to this one (its Kaynak 8'8 row), stop when D / sX / sY differ; 8'8 PY not read. 2026-12-03b: Zemin yaylari 4 = p-y initial (p1 / y1 of the first point with y > 0 of each p-y, t-z and Q-z curve, one set for every model, as MIDAS_KOPRU Yay tipi 1; no y / z needed). 2026-12-03a: Window: Pm shows only where a p-y spring set uses it (PANEL 2026-12-03a). 2026-12-01a: Pm choice (owner 2026-12-01): window field Pm (Kazik), 1 Satir (gercek) = the row factors from the front as before, 2 Ortalama = one typed Pm X / Pm Y of the PY band (block A, Ort.) on every pile; p-y springs: window field Zemin yaylari (1 Dogrusal = 2026-11-30a, 2 p-y: static kh + EQ secant, 3 p-y: static and EQ secant) from the PY sheet: nearest curve, row factors from the front, t-z shaft, Q-z tip; Karma with two spring sets YAY_ST / YAY_EQ (measured live on scratch models)"
 Private Const SCRIPT_NEEDS As String = "midas-core"   ' UPDATE adds this module when the workbook lacks it
 ' macro-window row(s) of this module (PANEL reads them): order|group|title|macro|sheet|text|fields[|modules]
-'@TOOL 72|MIDAS modelleri|Temel modeli|MIDAS_TEMEL_OLUSTUR||Civil NX'te a\u00E7\u0131k modele etkin sayfan\u0131n temel grubunun kaz\u0131kl\u0131 temel modelini kurar: temel plak, kaz\u0131klar ve yaylar\u0131, her aya\u011F\u0131n her kombinasyonu bir y\u00FCk durumu, ayak ba\u015F\u0131na zarflar. Etkin sayfa bir grup sayfas\u0131 de\u011Filse grup sorulur. A\u00E7\u0131k model silinir. p-y bantlar\u0131: yan\u0131ndaki EK-2.|yuk~Y\u00FCk kurgusu~c~T\u00FCm ayaklar, ayr\u0131 dolgu/T\u00FCm ayaklar, ortak dolgu/Kritik ayak;model~Model~c~Karma (statik + deprem)/Statik (\u00E7atlamam\u0131\u015F)/Deprem (\u00E7atlam\u0131\u015F);yay~Zemin yaylar\u0131~c~Do\u011Frusal (kh tablosu)/p-y: statik do\u011Frusal, deprem sekant/p-y: statik ve deprem sekant/p-y: ba\u015Flang\u0131\u00E7 (statik ve deprem);pm~Pm (Kaz\u0131k)~c~Sat\u0131r (ger\u00e7ek)/Ortalama~yay=3,4/yay=2&model=1,3
+'@TOOL 72|MIDAS modelleri|Temel modeli|MIDAS_TEMEL_OLUSTUR||Civil NX'te a\u00E7\u0131k modele etkin sayfan\u0131n temel grubunun kaz\u0131kl\u0131 temel modelini kurar: temel plak, kaz\u0131klar ve yaylar\u0131, her aya\u011F\u0131n her kombinasyonu bir y\u00FCk durumu, ayak ba\u015F\u0131na zarflar. Etkin sayfa bir grup sayfas\u0131 de\u011Filse grup sorulur. A\u00E7\u0131k model silinir. Zemin yaylar\u0131 (kh, u\u00E7 kv, p-y): yan\u0131ndaki EK-2.|yuk~Y\u00FCk kurgusu~c~T\u00FCm ayaklar, ayr\u0131 dolgu/T\u00FCm ayaklar, ortak dolgu/Kritik ayak;model~Model~c~Karma (statik + deprem)/Statik (\u00E7atlamam\u0131\u015F)/Deprem (\u00E7atlam\u0131\u015F);yay~Zemin yaylar\u0131~c~Do\u011Frusal (kh tablosu)/p-y: statik do\u011Frusal, deprem sekant/p-y: statik ve deprem sekant/p-y: ba\u015Flang\u0131\u00E7 (statik ve deprem);pm~Pm (Kaz\u0131k)~c~Sat\u0131r (ger\u00e7ek)/Ortalama~yay=3,4/yay=2&model=1,3
 
 Private Const MSG_TITLE As String = "MIDAS_TEMEL"
 ' live gate (plan section 5): True since the sign test L0 measured BASE_MAP (2026-11-30, scratch model L0_SIGN, history);
@@ -152,6 +159,14 @@ Private Const EK2_SRC As String = "8'8"
 Private Const EK2_C_NO As Long = 1
 Private Const EK2_C_SRC As Long = 4
 Private Const EK2_C_SRCNO As Long = 5
+' EK-2 spring groups (2026-12-14a, ek2-spring-groups-plan 3.7; EK2_YAY layout)
+Private Const EK2_MAP As String = "KIN_YAY_GRUBU"   ' INPUT V20:V43 beside KIN_GRUP_TABLO, same rows
+Private Const N_YG As String = "M_YAY_GRUP"         ' YAY_GRUP!$2:$2, block keys
+Private Const YG_BW As Long = 11                    ' block width, first block in column A
+Private Const YG_L1 As Long = 6                     ' first kh layer row (Alt in +1, kh in +2)
+Private Const YG_NKH As Long = 8                    ' kh layer rows
+Private Const YG_KV_ROW As Long = 6                 ' pile tip kv: row 6, block column +7
+Private Const YG_KV_COL As Long = 7
 Private Const GEO_TOL As Double = 0.0000005     ' m: EK-2 band D / sX / sY against this group's
 Private Const PY_A0 As Long = 4
 Private Const PY_B0 As Long = 15
@@ -182,7 +197,8 @@ Private ldSetup As Long, critPier As String, grpAll As Object, nCritOut As Long 
 ' pile springs: gate 1-3; spring sets of this model (kind 0 kh, 1 p-y ST, 2 p-y EQ) and their boundary groups
 Private yayGate As Long, nSet As Long, setKind(1 To 2) As Long, setGrp(1 To 2) As String, khOk As Boolean
 Private pyN As Long, pyNo() As Long, pyD() As Double, pyQ() As Double, pyKs() As Double, pyCol As Long, pyShName As String
-Private ek2File As String, ek2Saved As Date, ek2No As Long, ek2Open As Boolean
+Private ek2File As String, ek2Saved As Date, ek2No As Long, ek2Open As Boolean, ek2Row As Long
+Private ygNo As Long, ygCol As Long, ygShName As String   ' EK-2 spring group of this foundation group, its block column
 Private tzN As Long, tzTop() As Double, tzBot() As Double, tzQ() As Double, tzKs() As Double
 Private qzQ(1 To 3) As Double, qzK(1 To 3) As Double, pmX(1 To 4) As Double, pmY(1 To 4) As Double
 ' Pm choice (owner 2026-12-01, G11): 1 Satir (gercek) = pmX / pmY per row, 2 Ortalama = pmAvgX / pmAvgY on every pile
@@ -415,21 +431,16 @@ Private Sub ReadInputs(ByVal grp As Long)
     nPx = CLng(a): nPy = CLng(b)
     sPx = GrpVal(wb, "T_KAZIK_ARALIK_X"): sPy = GrpVal(wb, "T_KAZIK_ARALIK_Y")
     If (nPx > 1 And sPx <= 0) Or (nPy > 1 And sPy <= 0) Then Err.Raise vbObjectError + 36, , "T_KAZIK_ARALIK_X / _Y of group " & grpNo & " must be > 0."
-    lPile = GrpVal(wb, "T_KAZIK_BOY"): dzPile = GrpVal(wb, "T_KAZIK_ELEMAN"): kvTip = GrpVal(wb, "T_KAZIK_UC_KV")
+    lPile = GrpVal(wb, "T_KAZIK_BOY"): dzPile = GrpVal(wb, "T_KAZIK_ELEMAN")
     meshM = GrpVal(wb, "T_AG_BOYU"): fPile = GrpVal(wb, "T_RIJITLIK_KAZIK"): hFill = GrpVal(wb, "T_DOLGU_YUKSEKLIK")
     If lPile <= 0 Or dzPile <= 0 Then Err.Raise vbObjectError + 36, , "T_KAZIK_BOY and T_KAZIK_ELEMAN of group " & grpNo & " must be > 0."
-    If kvTip < 0 Then Err.Raise vbObjectError + 36, , "T_KAZIK_UC_KV of group " & grpNo & " must be >= 0."
     If meshM < 0.1 Then Err.Raise vbObjectError + 36, , "T_AG_BOYU of group " & grpNo & " = " & JN(meshM) & " m is too small (0.1 m at least)."
     If fPile <= 0 Then Err.Raise vbObjectError + 36, , "T_RIJITLIK_KAZIK of group " & grpNo & " must be > 0."
     If hFill < 0 Then Err.Raise vbObjectError + 36, , "T_DOLGU_YUKSEKLIK of group " & grpNo & " must be >= 0."
-    ' pile springs (py-springs-plan 4): sets of this model; kh layers when a set uses them, else read for the comparison only
+    ' pile springs (py-springs-plan 4): sets of this model; kh layers and tip kv from the EK-2 spring group (2026-12-14a)
+    ' when a set uses them, else read for the comparison only; the p-y band of EK-2 for gates 2-4; EK-2 opened once
     SetSprings
-    If NeedKind(0) Then
-        ReadLayers wb: khOk = True
-    Else
-        khOk = TryLayers(wb)
-    End If
-    If yayGate > 1 Then ReadPY wb
+    ReadEk2 wb
     ReadFactors wb
     gFill = NV("T_BIRIM_AGIRLIK_DOLGU")
     If gFill <= 0 And hFill > 0 Then Err.Raise vbObjectError + 36, , "T_BIRIM_AGIRLIK_DOLGU must be > 0."
@@ -500,29 +511,70 @@ Private Function GrpCell(wb As Workbook, ByVal nm As String, ByVal col As Long) 
     Set GrpCell = r.Cells(ix, col)
 End Function
 
-' T_ZEMIN_TABAKA on the group's row: 6 pairs (bottom depth from the pile head, kh); empty pair = no layer
-Private Sub ReadLayers(wb As Workbook)
-    Dim r As Range, i As Long, d As Variant, k As Variant, nPair As Long
-    Set r = NmRange(wb, "T_ZEMIN_TABAKA")
-    If r.Columns.Count < 2 Then Err.Raise vbObjectError + 38, , "T_ZEMIN_TABAKA must hold pairs (bottom depth, kh)."
-    nPair = r.Columns.Count \ 2
-    nLay = 0
-    ReDim layD(1 To nPair): ReDim layK(1 To nPair)
-    For i = 1 To nPair
-        d = GrpCell(wb, "T_ZEMIN_TABAKA", 2 * i - 1).Value: k = GrpCell(wb, "T_ZEMIN_TABAKA", 2 * i).Value
+' kh layers and pile tip kv of this group's spring group in EK-2 (2026-12-14a, ek2-spring-groups-plan 3.7): YAY_GRUP block
+' of the number in KIN_YAY_GRUBU on the group's KIN_GRUP_TABLO row; rows 6-13 (Alt = bottom depth from the pile head, kh),
+' empty row = no layer, as T_ZEMIN_TABAKA was; tip kv row 6, column +7
+Private Sub ReadSpringGroup(ek As Workbook)
+    Dim nm As Name, tb As Range, mp As Range, hdr As Range, ws As Worksheet, v As Variant, c As Long, cLast As Long
+    Dim i As Long, d As Variant, k As Variant, wh As String
+    ygNo = 0: ygCol = 0: ygShName = "": nLay = 0: kvTip = 0
+    ' row of this group in KIN_GRUP_TABLO (Kaynak 8'8, Kaynak grup no = grpNo); sets ek2Row
+    ek2No = Ek2GroupNo(ek)
+    Set nm = WbName(ek, EK2_MAP)
+    If nm Is Nothing Then Err.Raise vbObjectError + 72, , ek.Name & " has no spring group map (workbook name " & EK2_MAP & ", INPUT column V 'Yay grubu'): install the EK-2 spring groups (EK2_YAY) first."
+    On Error Resume Next
+    Set mp = nm.RefersToRange
+    On Error GoTo 0
+    If mp Is Nothing Then Err.Raise vbObjectError + 72, , "The name " & EK2_MAP & " of " & ek.Name & " does not point at a range."
+    Set tb = WbName(ek, EK2_TABLE).RefersToRange
+    i = tb.Row + ek2Row - 1 - mp.Row + 1
+    If mp.Worksheet.Name <> tb.Worksheet.Name Or i < 1 Or i > mp.Rows.Count Then Err.Raise vbObjectError + 72, , EK2_MAP & " of " & ek.Name & " does not cover the row of EK-2 No " & ek2No & " in " & EK2_TABLE & "."
+    v = mp.Cells(i, 1).Value
+    wh = "EK-2 " & ek.Name & " " & mp.Worksheet.Name & "!" & mp.Cells(i, 1).Address(False, False) & " (Yay grubu of No " & ek2No & ", 8'8 group " & grpNo & ")"
+    If IsError(v) Then Err.Raise vbObjectError + 72, , wh & " holds an error value: type its spring group number."
+    If CellTxt(v) = "" Then Err.Raise vbObjectError + 72, , wh & " is empty: type the spring group number of this foundation group in EK-2."
+    If Not IsNumeric(v) Then Err.Raise vbObjectError + 72, , wh & " = '" & CellTxt(v) & "' is not a spring group number (a whole number >= 1)."
+    If CDbl(v) < 1 Or CDbl(v) <> Int(CDbl(v)) Then Err.Raise vbObjectError + 72, , wh & " = " & JN(CDbl(v)) & " is not a spring group number (a whole number >= 1)."
+    ygNo = CLng(v)
+    ' block of that spring group: key in YAY_GRUP row 2 (M_YAY_GRUP), blocks every 11 columns from A
+    Set nm = WbName(ek, N_YG)
+    If nm Is Nothing Then Err.Raise vbObjectError + 72, , ek.Name & " has no spring group sheet (workbook name " & N_YG & ", sheet YAY_GRUP): install the EK-2 spring groups (EK2_YAY) first."
+    On Error Resume Next
+    Set hdr = nm.RefersToRange
+    On Error GoTo 0
+    If hdr Is Nothing Then Err.Raise vbObjectError + 72, , "The name " & N_YG & " of " & ek.Name & " does not point at a range."
+    Set ws = hdr.Worksheet: ygShName = "[" & ek.Name & "]" & ws.Name
+    cLast = ws.UsedRange.Column + ws.UsedRange.Columns.Count - 1
+    For c = 1 To cLast Step YG_BW
+        v = ws.Cells(hdr.Row, c).Value
+        If VarType(v) = vbDouble Or VarType(v) = vbLong Or VarType(v) = vbInteger Or VarType(v) = vbCurrency Then
+            If CDbl(v) = ygNo Then ygCol = c: Exit For
+        End If
+    Next c
+    If ygCol = 0 Then Err.Raise vbObjectError + 72, , "The sheet " & ygShName & " has no block for spring group " & ygNo & " (no " & ygNo & " in row " & hdr.Row & "), named by " & wh & ": add the block in EK-2 or fix the Yay grubu."
+    wh = "EK-2 spring group " & ygNo & " (" & ygShName & ", 8'8 group " & grpNo & ")"
+    ' kh layers
+    ReDim layD(1 To YG_NKH): ReDim layK(1 To YG_NKH)
+    For i = 1 To YG_NKH
+        d = ws.Cells(YG_L1 + i - 1, ygCol + 1).Value: k = ws.Cells(YG_L1 + i - 1, ygCol + 2).Value
+        If IsError(d) Or IsError(k) Then Err.Raise vbObjectError + 38, , wh & " kh layer " & i & " (row " & YG_L1 + i - 1 & "): error value."
         If CellTxt(d) = "" And CellTxt(k) = "" Then
-            ' empty pair = no layer
+            ' empty row = no layer
         ElseIf NumOr0(d) > 0 And NumOr0(k) > 0 Then
             nLay = nLay + 1: layD(nLay) = CDbl(d): layK(nLay) = CDbl(k)
             If nLay > 1 Then
-                If layD(nLay) <= layD(nLay - 1) Then Err.Raise vbObjectError + 38, , "T_ZEMIN_TABAKA group " & grpNo & ": layer bottoms must increase (pair " & i & ")."
+                If layD(nLay) <= layD(nLay - 1) Then Err.Raise vbObjectError + 38, , wh & ": kh layer bottoms (Alt) must increase (layer " & i & ", row " & YG_L1 + i - 1 & ")."
             End If
         Else
-            Err.Raise vbObjectError + 38, , "T_ZEMIN_TABAKA group " & grpNo & " pair " & i & ": bottom depth and kh must both be numbers > 0 (or both empty); found '" & CellTxt(d) & "' / '" & CellTxt(k) & "'."
+            Err.Raise vbObjectError + 38, , wh & " kh layer " & i & " (row " & YG_L1 + i - 1 & "): Alt and kh must both be numbers > 0 (or both empty); found '" & CellTxt(d) & "' / '" & CellTxt(k) & "'."
         End If
     Next i
-    If nLay = 0 Then Err.Raise vbObjectError + 38, , "T_ZEMIN_TABAKA holds no layer for group " & grpNo & " (bottom depth and kh > 0)."
-    If layD(nLay) < lPile - EPS Then Warn "Soil layers of group " & grpNo & " end at " & JN(layD(nLay)) & " m, the piles at " & JN(lPile) & " m: the last kh (" & JN(layK(nLay)) & ") is used below."
+    If nLay = 0 Then Err.Raise vbObjectError + 38, , wh & " holds no kh layer (rows " & YG_L1 & "-" & YG_L1 + YG_NKH - 1 & ": Alt and kh > 0)."
+    ' pile tip kv
+    v = ws.Cells(YG_KV_ROW, ygCol + YG_KV_COL).Value
+    kvTip = Num(v, wh & " pile tip kv (" & ws.Cells(YG_KV_ROW, ygCol + YG_KV_COL).Address(False, False) & ")")
+    If kvTip < 0 Then Err.Raise vbObjectError + 36, , wh & " pile tip kv must be >= 0."
+    If layD(nLay) < lPile - EPS Then Warn "Soil layers of group " & grpNo & " (EK-2 spring group " & ygNo & ") end at " & JN(layD(nLay)) & " m, the piles at " & JN(lPile) & " m: the last kh (" & JN(layK(nLay)) & ") is used below."
 End Sub
 
 ' T_YUK_KATSAYI (owner Q2): 2 rows (DC, EV) x 6 columns (Servis, STR Maks, STR-4 Maks, STR Min, TKDY, H-TKDY), as typed
@@ -1415,23 +1467,24 @@ Private Function PmText() As String
     PmText = s
 End Function
 
-' kh layers read only for the comparison in the summary: a missing or broken table is no stop here
-Private Function TryLayers(wb As Workbook) As Boolean
+' kh layers read only for the comparison in the summary: a missing or broken spring group is no stop here
+Private Function TryLayers(ek As Workbook) As Boolean
     Dim w As String
     w = warnText
     On Error GoTo No
-    ReadLayers wb
+    ReadSpringGroup ek
     warnText = w
     TryLayers = True
     Exit Function
 No:
-    warnText = w: nLay = 0
+    warnText = w: nLay = 0: kvTip = 0
 End Function
 
-' p-y band of the group from the EK-2 workbook (stage B1): opened here, closed again also when the read stops
-Private Sub ReadPY(wb As Workbook)
+' the EK-2 workbook (stage B1, 2026-12-14a for every gate): opened here once, closed again also when a read stops;
+' kh layers and tip kv of the spring group (a stop when a set uses them, else for the comparison only), the p-y band (gates 2-4)
+Private Sub ReadEk2(wb As Workbook)
     Dim ek As Workbook, calc As Long, evts As Boolean, alerts As Boolean, scr As Boolean, eNo As Long, eTx As String
-    ek2File = "": ek2Saved = 0: ek2No = 0: ek2Open = False
+    ek2File = "": ek2Saved = 0: ek2No = 0: ek2Open = False: ek2Row = 0: khOk = False
     calc = Application.Calculation: evts = Application.EnableEvents: alerts = Application.DisplayAlerts: scr = Application.ScreenUpdating
     On Error GoTo Fail
     Application.ScreenUpdating = False
@@ -1439,7 +1492,12 @@ Private Sub ReadPY(wb As Workbook)
     Application.DisplayAlerts = False
     Application.Calculation = xlCalculationManual   ' EK-2 keeps its saved values (values only, plan section 2)
     Set ek = Ek2Book(wb)
-    ReadPYBand ek
+    If NeedKind(0) Then
+        ReadSpringGroup ek: khOk = True
+    Else
+        khOk = TryLayers(ek)
+    End If
+    If yayGate > 1 Then ReadPYBand ek
     If ek2Open Then ek2Open = False: ek.Close SaveChanges:=False
     wb.Activate
     Application.Calculation = calc: Application.EnableEvents = evts: Application.DisplayAlerts = alerts: Application.ScreenUpdating = scr
@@ -1469,10 +1527,10 @@ Private Function Ek2Book(wb As Workbook) As Workbook
     Err.Clear
     On Error GoTo 0
     If n <> 1 Then
-        If Not askUser Then Err.Raise vbObjectError + 70, , "Zemin yaylari " & YayName() & " reads the p-y bands of the EK-2 workbook, but " & _
+        If Not askUser Then Err.Raise vbObjectError + 70, , "Zemin yaylari " & YayName() & " reads the spring groups (kh layers, tip kv" & IIf(yayGate > 1, ", p-y bands", "") & ") of the EK-2 workbook, but " & _
             IIf(n = 0, "no " & EK2_PATTERN & " is", n & " files (" & lst & ") are") & " in the folder of this workbook (" & wb.Path & "). Put the one EK-2 file next to it."
-        v = Application.GetOpenFilename("Excel (*.xlsm),*.xlsm", , U("EK-2 dosyas\u0131n\u0131 se\u00E7in (p-y bantlar\u0131, PY sayfas\u0131)"))
-        If VarType(v) <> vbString Then Err.Raise vbObjectError + 70, , "No EK-2 file chosen: the p-y bands are read from its PY sheet."
+        v = Application.GetOpenFilename("Excel (*.xlsm),*.xlsm", , U("EK-2 dosyas\u0131n\u0131 se\u00E7in (yay gruplar\u0131 YAY_GRUP, p-y bantlar\u0131 PY)"))
+        If VarType(v) <> vbString Then Err.Raise vbObjectError + 70, , "No EK-2 file chosen: the soil springs are read from its YAY_GRUP (and PY) sheet."
         hit = CStr(v)
     End If
     If StrComp(hit, wb.FullName, vbTextCompare) = 0 Then Err.Raise vbObjectError + 70, , "That is this workbook itself; choose the EK-2 workbook."
@@ -1513,7 +1571,7 @@ Private Function Ek2GroupNo(ek As Workbook) As Long
         If StrComp(CellTxt(v(i, EK2_C_SRC)), EK2_SRC, vbTextCompare) = 0 And Not IsError(v(i, EK2_C_SRCNO)) And Not IsError(v(i, EK2_C_NO)) Then
             If IsNumeric(v(i, EK2_C_SRCNO)) And CellTxt(v(i, EK2_C_SRCNO)) <> "" And IsNumeric(v(i, EK2_C_NO)) And CellTxt(v(i, EK2_C_NO)) <> "" Then
                 If CDbl(v(i, EK2_C_SRCNO)) = grpNo Then
-                    nHit = nHit + 1: Ek2GroupNo = CLng(v(i, EK2_C_NO))
+                    nHit = nHit + 1: Ek2GroupNo = CLng(v(i, EK2_C_NO)): ek2Row = i
                     hits = hits & IIf(hits = "", "", ", ") & CellTxt(v(i, EK2_C_NO))
                 End If
             End If
@@ -1807,14 +1865,14 @@ Private Sub SpringRatioCheck()
     For k = 1 To 3
         If NeedKind(k) Then
             r = sprSum(k, 1) / sprSum(0, 1)
-            If r > 10 Or r < 0.1 Then Warn "The lateral p-y springs (" & KindName(k) & ") total " & JN(Round(r, 3)) & " times the kh springs of T_ZEMIN_TABAKA: check that y / z are typed in m (not mm)."
+            If r > 10 Or r < 0.1 Then Warn "The lateral p-y springs (" & KindName(k) & ") total " & JN(Round(r, 3)) & " times the kh springs of EK-2 spring group " & ygNo & ": check that y / z are typed in m (not mm)."
         End If
     Next k
 End Sub
 
 Private Function SpringLine() As String
     If yayGate = 1 Then
-        SpringLine = nSpring & " springs kh x D x L (" & nLay & " layers), tip kv " & JN(kvTip)
+        SpringLine = nSpring & " springs kh x D x L (" & nLay & " layers), tip kv " & JN(kvTip) & " (EK-2 " & Mid$(ek2File, InStrRev(ek2File, "\") + 1) & " spring group " & ygNo & ", No " & ek2No & ")"
     Else
         SpringLine = nSpring & " spring records, " & nSprItem & " items (Zemin yaylari " & YayName() & ")"
     End If
@@ -1830,7 +1888,7 @@ Private Function SpringSummary(ByVal full As Boolean) As String
     s = s & vbCrLf
     If yayGate > 1 Then
         s = s & "  EK-2 " & Mid$(ek2File, InStrRev(ek2File, "\") + 1) & " (saved " & Format$(ek2Saved, "yyyy-mm-dd hh:nn") & "), PY band No " & ek2No & " (8'8 group " & grpNo & ") at column " & pyCol & ": " & pyN & " p-y curve(s) at " & JN(pyD(1)) & "-" & JN(pyD(pyN)) & " m, " & tzN & " t-z layer(s)" & IIf(tzN > 0, " to " & JN(tzBot(IIf(tzN > 0, tzN, 1))) & " m", "") & ", Q-z; " & PmText() & vbCrLf
-        If khOk And sprSum(0, 1) > 0 And Not NeedKind(0) Then s = s & "  kh springs of T_ZEMIN_TABAKA for comparison: sum SDx " & JN(Round(sprSum(0, 1), 0)) & ", SDz " & JN(Round(sprSum(0, 3), 0)) & " kN/m" & vbCrLf
+        If khOk And sprSum(0, 1) > 0 And Not NeedKind(0) Then s = s & "  kh springs of EK-2 spring group " & ygNo & " for comparison: sum SDx " & JN(Round(sprSum(0, 1), 0)) & ", SDz " & JN(Round(sprSum(0, 3), 0)) & " kN/m" & vbCrLf
         If khOk And sprSum(0, 1) > 0 Then
             For k = 1 To 3
                 If NeedKind(k) Then s = s & "  " & KindName(k) & ": lateral total / kh = " & JN(Round(sprSum(k, 1) / sprSum(0, 1), 3)) & vbCrLf

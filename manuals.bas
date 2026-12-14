@@ -8,7 +8,7 @@ Option Explicit
 ' ============================================================================
 
 Private Const SCRIPT_ID As String = "manuals"
-Private Const SCRIPT_VERSION As String = "2026-12-11c"
+Private Const SCRIPT_VERSION As String = "2026-12-14a"
 Private Const SCRIPT_CHANGELOG As String = "2026-12-11c: TEMEL_GRUP 2026-12-11a: the PY sheet and its import tool are out of the foundation workbook (curves on the EK-2 PY sheet); KA_PY retired. 2026-12-11b: New manual EK2_PY (EK-2 PY sheet: KKZE group table, band upkeep, geometry pull, curve import); TEMEL_GRUP: its PY sheet is no longer read. 2026-12-11a: MIDAS_KOPRU sections 10b / 10c and MIDAS_TEMEL: p-y bands from the PY sheet of the EK-2 workbook, end -> abutment type table G_KA_TIPI (INPUT N148:N150), EK-2 stamps and their stops. MIDAS_DYN 2026-12-08c: picked-width model views never narrower than the Civil NX view; stop instead of 0 mm on missing cases; post mode kept after a stop."
 
 Public Sub KILAVUZ_AC()
@@ -28,7 +28,7 @@ End Sub
 
 Private Sub WriteAll(ByVal d As String)
     If Dir$(d, vbDirectory) = "" Then MkDir d
-    WriteText d & "\ek2-py-manual.html", P1_1() & P1_2()
+    WriteText d & "\ek2-py-manual.html", P1_1() & P1_2() & P1_3()
     WriteText d & "\makrolar-window-manual.html", P2_1() & P2_2()
     WriteText d & "\midas-dyn-manual.html", P3_1() & P3_2()
     WriteText d & "\midas-kazik-manual.html", P4_1() & P4_2()
@@ -111,6 +111,7 @@ Private Function P1_1() As String
     s = s & "<li><a href=""#after-the-import"">After the import</a></li>" & vbLf
     s = s & "</ul>" & vbLf
     s = s & "</li>" & vbLf
+    s = s & "<li><a href=""#yay-gruplar-ek2_yay-2026-12-14a"">Yay gruplar&#305; (EK2_YAY, 2026-12-14a)</a></li>" & vbLf
     s = s & "</ul>" & vbLf
     s = s & "</nav>" & vbLf
     s = s & "<main>" & vbLf
@@ -229,12 +230,12 @@ Private Function P1_1() As String
     s = s & "<td>Geometry row</td>" & vbLf
     s = s & "<td>D (pile diameter), sX and sY (pile spacing in X and Y) as values from the geometry pull (grey); s/D in X and in Y</td>" & vbLf
     s = s & "</tr>" & vbLf
-    s = s & "<tr>" & vbLf
     P1_1 = s
 End Function
 
 Private Function P1_2() As String
     Dim s As String
+    s = s & "<tr>" & vbLf
     s = s & "<td>Rows S&#305;ra 1 to 4+</td>" & vbLf
     s = s & "<td>One column per row of piles from the front; S&#305;ra 4 and beyond share the last column</td>" & vbLf
     s = s & "</tr>" & vbLf
@@ -403,11 +404,26 @@ Private Function P1_2() As String
     s = s & "   builder reads the pulled copies, so any later save of EK-2 makes them stale and the build stops until you pull" & vbLf
     s = s & "   again. <code>MIDAS_TEMEL</code> in 8'8 reads EK-2 directly and needs no pull.</li>" & vbLf
     s = s & "</ol>" & vbLf
+    s = s & "<h2 id=""yay-gruplar-ek2_yay-2026-12-14a"">Yay gruplar&#305; (EK2_YAY, 2026-12-14a)</h2>" & vbLf
+    s = s & "<p>EK-2 is the springs workbook. Sheet <code>YAY_GRUP</code> holds one block per spring group: kh layers (8 rows, bottom" & vbLf
+    s = s & "depth from the pile head and kh), pile tip kv, shallow footing kv / kh, and the p-y / t-z / Q-z points." & vbLf
+    s = s & "INPUT column V 'Yay grubu' (<code>KIN_YAY_GRUBU</code>) gives each row of the KKZE group table its spring group;" & vbLf
+    s = s & "several foundations may share one. 'Yay gruplar&#305;n&#305; g&#252;ncelle' builds the blocks and links the soil cells of" & vbLf
+    s = s & "every PY band to its group (Pm, D / sX / sY and y / z stay typed per foundation in PY). Run it again after" & vbLf
+    s = s & "adding a point in <code>YAY_GRUP</code> or changing the map. <code>MIDAS_TEMEL</code>, <code>MIDAS_KENARAYAK</code>, <code>TEMEL_YAY_CEK</code> and" & vbLf
+    s = s & "<code>KA_YAY_CEK</code> (2026-12-14a) read the springs here; the old 8'8 / KA spring cells are gone.</p>" & vbLf
+    s = s & "<p>Before UPDATE brings these readers to another copy, install <code>EK2_YAY</code> in its EK-2 by hand and run the" & vbLf
+    s = s & "one-off fill <code>EK2_YAY_TOHUM_RUN</code> (or type the map and the groups): the readers stop without them.</p>" & vbLf
     s = s & "</main>" & vbLf
+    P1_2 = s
+End Function
+
+Private Function P1_3() As String
+    Dim s As String
     s = s & "</div>" & vbLf
     s = s & "</body>" & vbLf
     s = s & "</html>" & vbLf
-    P1_2 = s
+    P1_3 = s
 End Function
 
 Private Function P2_1() As String

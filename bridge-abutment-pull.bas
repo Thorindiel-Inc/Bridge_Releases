@@ -32,6 +32,12 @@ Option Explicit
 '      (G_ names and the pier-table row of the end), for the difference warnings. Keys = the KA_ names of KA_LIST
 '      (single cells), 'KA_ZEMIN_TABAKA r.c' (8 x 2), 'G_YATAY_GABARI 1..4' and the G_ names of G_LIST (the KA file's
 '      copies, by DEGER CAGIR). The rows are fixed by the lists, so a pull of one end writes only its column.
+'      Since 2026-12-14a (EK-2 spring groups, docs/plans/ek2-spring-groups-plan.md 3.7) the spring keys KA_KAZIK_UC_KV
+'      and 'KA_ZEMIN_TABAKA r.c' come from EK-2, no longer from the KA file: the KIN_GRUP_TABLO row whose Kaynak is the
+'      end's type (KAn), its spring group in KIN_YAY_GRUBU (INPUT V), the YAY_GRUP block of that number (M_YAY_GRUP row
+'      2): kh layers rows 6-13 (Alt column g+1, kh g+2) and tip kv row 6 column g+7. A missing row, map value or block
+'      stops the pull (Turkish message naming the EK-2 row). Shallow kv / kh (YAY_GRUP rows 7 / 8) have no key in
+'      KA_YAY (layout unchanged) and are not pulled.
 '  A pull writes only the ends it was given; the other block stays as it was. Values are copied as they are (an empty
 '  cell stays empty); the checks of the values belong to MIDAS_KOPRU.
 '  Warnings (no stop): a KA value that differs from the main workbook's pier-table row of that end (Yukseklik, Temel
@@ -47,10 +53,10 @@ Option Explicit
 ' ============================================================================
 
 Private Const SCRIPT_ID As String = "bridge-abutment-pull"
-Private Const SCRIPT_VERSION As String = "2026-12-11a"
-Private Const SCRIPT_CHANGELOG As String = "Abutment types: each end takes the KA file of its type in G_KA_TIPI (KA1-KA4, a type at both ends fills both from one file, design end = KA_SECIM); PY bands from the EK-2 workbook (KIN_GRUP_TABLO Kaynak KAn), stop when their D / sX / sY differ from the KA file; EK-2 path, time and type in the stamp. 2026-12-04b: Also pulls KA_P_EV and KA_P_EV_ON (fill on the heel and the toe, owner P4); new: pulls the KA_ inputs and the PY band of the closed KA1 / KA2 abutment workbooks into the hidden sheet KA_YAY (names M_KY_PY, M_KY_DAMGA, M_KY_KA) for the abutment gate of MIDAS_KOPRU"
+Private Const SCRIPT_VERSION As String = "2026-12-14a"
+Private Const SCRIPT_CHANGELOG As String = "Pile tip kv and the kh layers (keys KA_KAZIK_UC_KV, KA_ZEMIN_TABAKA r.c) from the EK-2 spring group of each end's type (KIN_YAY_GRUBU -> YAY_GRUP), no longer from the KA file; missing map or block stops the pull. 2026-12-11a: Abutment types: each end takes the KA file of its type in G_KA_TIPI (KA1-KA4, a type at both ends fills both from one file, design end = KA_SECIM); PY bands from the EK-2 workbook (KIN_GRUP_TABLO Kaynak KAn), stop when their D / sX / sY differ from the KA file; EK-2 path, time and type in the stamp. 2026-12-04b: Also pulls KA_P_EV and KA_P_EV_ON (fill on the heel and the toe, owner P4); new: pulls the KA_ inputs and the PY band of the closed KA1 / KA2 abutment workbooks into the hidden sheet KA_YAY (names M_KY_PY, M_KY_DAMGA, M_KY_KA) for the abutment gate of MIDAS_KOPRU"
 ' macro-window row(s) of this module (PANEL reads them): order|group|title|macro|sheet|text|fields[|modules]
-'@TOOL 58|MIDAS modelleri|Kenar ayak yaylar\u0131 (KA'dan \u00E7ek)|KA_YAY_CEK_AC||Her k\u00F6pr\u00FC ucunun kenar ayak tipine g\u00F6re (G_KA_TIPI: KA1-KA4) kenar ayak dosyas\u0131ndan (salt okunur a\u00E7\u0131l\u0131r, kaydedilmeden kapat\u0131l\u0131r) kenar ayak geometrisini, kaz\u0131k ve zemin girdilerini (KA_ adlar\u0131), EK-2 dosyas\u0131n\u0131n PY sayfas\u0131ndan da tipin PY band\u0131n\u0131 gizli KA_YAY sayfas\u0131na \u00E7eker; K\u00F6pr\u00FC genel modelinin kenar ayak se\u00E7ene\u011Fi bunlar\u0131 okur. Her tip i\u00E7in dosya sorulur (iki u\u00E7ta ayn\u0131 tip = tek dosya); iptal = o u\u00E7 oldu\u011Fu gibi kal\u0131r.|
+'@TOOL 58|MIDAS modelleri|Kenar ayak yaylar\u0131 (EK-2 ve KA'dan \u00E7ek)|KA_YAY_CEK_AC||Her k\u00F6pr\u00FC ucunun kenar ayak tipine g\u00F6re (G_KA_TIPI: KA1-KA4) kenar ayak dosyas\u0131ndan (salt okunur a\u00E7\u0131l\u0131r, kaydedilmeden kapat\u0131l\u0131r) kenar ayak geometrisini ve kaz\u0131k girdilerini (KA_ adlar\u0131), EK-2 dosyas\u0131ndan da tipin yay grubundaki (EK-2 INPUT 'Yay grubu', YAY_GRUP sayfas\u0131) kh tabakalar\u0131n\u0131 ve kaz\u0131k ucu kv'yi ve PY sayfas\u0131ndaki PY band\u0131n\u0131 gizli KA_YAY sayfas\u0131na \u00E7eker; K\u00F6pr\u00FC genel modelinin kenar ayak se\u00E7ene\u011Fi bunlar\u0131 okur. Her tip i\u00E7in dosya sorulur (iki u\u00E7ta ayn\u0131 tip = tek dosya); iptal = o u\u00E7 oldu\u011Fu gibi kal\u0131r.|
 
 Private Const MSG_TITLE As String = "KA_YAY_CEK"
 Private Const SH_KY As String = "KA_YAY"
@@ -81,12 +87,21 @@ Private Const EK2_PATTERN As String = "EK2_GEN_*.xlsm"
 Private Const N_EK2_TAB As String = "KIN_GRUP_TABLO"   ' EK-2: No, Grup adi, Not, Kaynak, Kaynak grup no, Kinematik
 Private Const PY_A0 As Long = 4                ' block A: D / sX / sY in row A0+1, band columns +1 / +3 / +5 (EK2_PY)
 Private Const GEO_TOL As Double = 0.0000005
-' single-cell KA_ names, in this order; '?' in front = optional (missing = empty + warning), else missing stops
+' ---- EK-2 spring groups (EK2_YAY 2026-12-14a, plan 3.7) ----
+Private Const N_EK2_MAP As String = "KIN_YAY_GRUBU"    ' INPUT V20:V43, same rows as KIN_GRUP_TABLO
+Private Const N_EK2_KEY As String = "M_YAY_GRUP"       ' YAY_GRUP row 2: spring group number at the block's first column
+Private Const YG_R1 As Long = 6                ' kh layer rows 6 .. 13 (Alt in block column +1, kh in +2)
+Private Const YG_NKH As Long = 8
+Private Const YG_KV_ROW As Long = 6            ' pile tip kv: row 6, block column +7
+Private Const YG_KV_COL As Long = 7
+Private Const N_TIPKV As String = "KA_KAZIK_UC_KV"     ' key filled from EK-2 ('!' in KA_LIST = not read from the KA file)
+' single-cell KA_ names, in this order; '?' in front = optional (missing = empty + warning), '!' = key filled from EK-2
+' (the KA file is not read for it, 2026-12-14a), else missing stops
 Private Const KA_LIST As String = "KA_SECIM,KA_TEMEL_TIPI,KA_YUKSEKLIK,KA_TEMEL_KALINLIK,KA_TEMEL_EN,KA_TEMEL_BOY,KA_KAZIK_CAP," & _
     "KA_ALIN_KALINLIK,KA_PERDE_KALINLIK,KA_RICAT_KALINLIK,?KA_RICAT_IC_KALINLIK,KA_KULAK_KALINLIK,KA_ALIN_YUKSEKLIK,KA_PERDE_YUKSEKLIK," & _
     "KA_ON_GENISLIK,KA_ARKA_GENISLIK,?KA_DOLGU_BOYU,?KA_ON_DOLGU_YUKSEKLIK,KA_KULAK_BOYU,KA_KULAK_UC_YUKSEKLIK,KA_KULAK_KOK_YUKSEKLIK,KA_KULAK_KACIKLIK," & _
     "KA_KAZIK_ADET_ENINE,KA_KAZIK_ADET_BOYUNA,KA_KAZIK_ARALIK_ENINE,KA_KAZIK_ARALIK_BOYUNA,?KA_KAZIK_KENAR_ENINE,?KA_KAZIK_KENAR_BOYUNA," & _
-    "KA_KAZIK_BOY,KA_KAZIK_ELEMAN,KA_KAZIK_UC_KV,?KA_RIJITLIK_PLAK,?KA_RIJITLIK_KAZIK,KA_AG_BOYU,KA_VEREVLIK,?KA_DEPREM_DUZEYI,KA_P_EV,?KA_P_EV_ON"
+    "KA_KAZIK_BOY,KA_KAZIK_ELEMAN,!KA_KAZIK_UC_KV,?KA_RIJITLIK_PLAK,?KA_RIJITLIK_KAZIK,KA_AG_BOYU,KA_VEREVLIK,?KA_DEPREM_DUZEYI,KA_P_EV,?KA_P_EV_ON"
 ' G_ copies of the KA file compared with the main workbook's own (single cells)
 Private Const G_LIST As String = "G_GRANULER_DOLGU,G_BIRIM_AGIRLIK_BETONARME"
 ' KA_ names compared with the main workbook's pier-table row of the abutment: name:column of G_AYAK_TABLOSU
@@ -191,6 +206,7 @@ Private Function Pull(ByVal a1Path As String, ByVal a2Path As String, ByVal sile
     Dim ws As Worksheet, made As Boolean, pullT As Date, st() As Variant, a() As Variant, rep As String, c0 As Long, bandTxt(1 To 2) As String
     Dim kaT(1 To 2) As String, typTxt As String, bothEnds As Boolean, sel(1 To 2) As String, mirrored As Boolean
     Dim wbE As Workbook, openedE As Boolean, ek2Full As String, ek2Saved As Date, eV As Variant, eCols As Long, tb As Variant, eSh As String, ek2Txt(1 To 2) As String
+    Dim spKh(1 To 2) As Variant, spKv(1 To 2) As Variant, spN(1 To 2) As Long, spTxt(1 To 2) As String
 
     On Error GoTo Fail
     ok = False: warnTxt = ""
@@ -224,7 +240,7 @@ Private Function Pull(ByVal a1Path As String, ByVal a2Path As String, ByVal sile
     If act(1) = 1 Or act(2) = 1 Then
         ek2Path = Trim$(ek2Path)
         If ek2Path = "" Then ek2Path = Ek2NextTo()
-        If ek2Path = "" Then Err.Raise vbObjectError + 4, , "No EK-2 file given (the abutment p-y bands are read from its PY sheet): put the one " & EK2_PATTERN & " next to this workbook or choose it."
+        If ek2Path = "" Then Err.Raise vbObjectError + 4, , "No EK-2 file given (the abutment springs are read from its YAY_GRUP sheet, the p-y bands from its PY sheet): put the one " & EK2_PATTERN & " next to this workbook or choose it."
         If StrComp(ek2Path, ThisWorkbook.FullName, vbTextCompare) = 0 Or StrComp(ek2Path, pth(1), vbTextCompare) = 0 Or StrComp(ek2Path, pth(2), vbTextCompare) = 0 Then
                 Err.Raise vbObjectError + 4, , "The EK-2 file must be the EK-2 workbook, not this one or a KA file."
         End If
@@ -252,6 +268,10 @@ Private Function Pull(ByVal a1Path As String, ByVal a2Path As String, ByVal sile
         ek2Full = wbE.FullName
         ek2Saved = SavedTime(ek2Full)
         ReadEk2 wbE, eV, eCols, tb, eSh
+        ' springs of each pulled end's type from its EK-2 spring group (2026-12-14a)
+        For i = 1 To 2
+            If act(i) = 1 Then Ek2Spring wbE, kaT(i), 0, "A" & i & " (" & kaT(i) & ")", spKh(i), spKv(i), spN(i), spTxt(i)
+        Next i
         If openedE Then openedE = False: wbE.Close SaveChanges:=False
         Set wbE = Nothing
     End If
@@ -265,7 +285,7 @@ Private Function Pull(ByVal a1Path As String, ByVal a2Path As String, ByVal sile
                 Set wbS = OpenSource(pth(i), opened)
                 full(i) = wbS.FullName
                 savedT(i) = SavedTime(full(i))
-                ReadKA wbS, i, kv(i), typ(i)
+                ReadKA wbS, i, kv(i), typ(i), spKh(i), spKv(i)
                 If opened Then opened = False: wbS.Close SaveChanges:=False
                 Set wbS = Nothing
                 If Not FileIsType(full(i), kaT(i)) Then AddWarn "A" & i & ": the file name " & Mid$(full(i), InStrRev(full(i), "\") + 1) & " does not end in _" & kaT(i) & ".xlsm (type of A" & i & " in " & N_KATIP & "): check that it is the " & kaT(i) & " workbook."
@@ -345,7 +365,8 @@ Private Function Pull(ByVal a1Path As String, ByVal a2Path As String, ByVal sile
             Case 2: rep = rep & vbLf & "  A" & i & ": no file, block emptied (state YOK: stays fixed)"
             Case 1
                 rep = rep & vbLf & "  A" & i & " (" & kaT(i) & ", design end " & sel(i) & "): from " & Mid$(full(i), InStrRev(full(i), "\") + 1) & ", saved " & Format$(savedT(i), "yyyy-mm-dd hh:nn:ss") & ", " & UCase$(typ(i)) & vbLf & _
-                    "    PY band: " & ek2Txt(i) & ": " & bandTxt(i)
+                    "    PY band: " & ek2Txt(i) & ": " & bandTxt(i) & vbLf & _
+                    "    springs (tip kv, kh layers): " & spTxt(i) & ", " & spN(i) & " kh layer(s)"
         End Select
     Next i
     rep = rep & vbLf & "  pulled " & Format$(pullT, "yyyy-mm-dd hh:nn:ss") & ", " & MSG_TITLE & " " & SCRIPT_VERSION
@@ -418,7 +439,7 @@ Private Sub BuildKeys()
     ReDim keys(1 To 200)
     p = Split(KA_LIST, ",")
     For i = 0 To UBound(p)
-        nKeys = nKeys + 1: keys(nKeys) = Replace(CStr(p(i)), "?", "")
+        nKeys = nKeys + 1: keys(nKeys) = Replace(Replace(CStr(p(i)), "?", ""), "!", "")
     Next i
     For r = 1 To N_LAY_ROWS
         For c = 1 To N_LAY_COLS
@@ -447,7 +468,9 @@ End Function
 '  reading
 ' ============================================================================
 ' values of every key in the KA file (1..nKeys); typ = KA_TEMEL_TIPI (the KA_SECIM rules are in Pull since 2026-12-11a)
-Private Sub ReadKA(wb As Workbook, ByVal slot As Long, ByRef kv As Variant, ByRef typ As String)
+' since 2026-12-14a the spring keys (KA_KAZIK_UC_KV, KA_ZEMIN_TABAKA r.c) take spKv / spKh (from EK-2, Ek2Spring), the
+' KA file is not read for them
+Private Sub ReadKA(wb As Workbook, ByVal slot As Long, ByRef kv As Variant, ByRef typ As String, spKh As Variant, spKv As Variant)
     Dim p As Variant, i As Long, j As Long, nm As String, opt As Boolean, r As Range, v() As Variant, rr As Long, cc As Long
     ReDim v(1 To nKeys)
     p = Split(KA_LIST, ",")
@@ -455,23 +478,27 @@ Private Sub ReadKA(wb As Workbook, ByVal slot As Long, ByRef kv As Variant, ByRe
     For i = 0 To UBound(p)
         nm = CStr(p(i)): opt = (Left$(nm, 1) = "?"): nm = Replace(nm, "?", "")
         j = j + 1
-        Set r = SrcCell(wb, nm, opt)
-        If r Is Nothing Then
-            v(j) = Empty
-            AddWarn "A" & slot & ": " & wb.Name & " has no name " & nm & " (optional): left empty."
+        If Left$(nm, 1) = "!" Then
+            nm = Mid$(nm, 2)
+            If StrComp(nm, N_TIPKV, vbTextCompare) <> 0 Then Err.Raise vbObjectError + 9, , "Internal: key " & nm & " is marked EK-2 but has no EK-2 value."
+            v(j) = spKv
         Else
-            v(j) = r.Cells(1, 1).Value
+            Set r = SrcCell(wb, nm, opt)
+            If r Is Nothing Then
+                v(j) = Empty
+                AddWarn "A" & slot & ": " & wb.Name & " has no name " & nm & " (optional): left empty."
+            Else
+                v(j) = r.Cells(1, 1).Value
+            End If
         End If
     Next i
     typ = CellTxt(v(KeyIx(N_TYPE)))
-    Set r = SrcCell(wb, N_LAYERS, False)
     For rr = 1 To N_LAY_ROWS
         For cc = 1 To N_LAY_COLS
             j = j + 1
-            If rr <= r.Rows.Count And cc <= r.Columns.Count Then v(j) = r.Cells(rr, cc).Value Else v(j) = Empty
+            If rr <= UBound(spKh, 1) And cc <= UBound(spKh, 2) Then v(j) = spKh(rr, cc) Else v(j) = Empty
         Next cc
     Next rr
-    If r.Rows.Count > N_LAY_ROWS Or r.Columns.Count < N_LAY_COLS Then AddWarn "A" & slot & ": " & N_LAYERS & " of " & wb.Name & " is " & r.Rows.Count & " x " & r.Columns.Count & "; " & N_LAY_ROWS & " x " & N_LAY_COLS & " are kept."
     Set r = SrcCell(wb, N_GAB, True)
     For i = 1 To N_GAB_N
         j = j + 1
@@ -574,6 +601,93 @@ Private Sub GeoCheck(ByVal slot As Long, ByVal kaType As String, pyV As Variant,
     Next m
     If one <> "" Then Err.Raise vbObjectError + 35, , "EK-2 (" & ek2Name & ") band of " & kaType & " differs from the KA file of A" & slot & ": " & one & ". Run 'Geometriyi kaynaktan cek' in EK-2, save it and pull again."
 End Sub
+
+' the EK-2 springs of one foundation (plan 3.7): the KIN_GRUP_TABLO row with Kaynak src (and Kaynak grup no grp when
+' grp > 0), its spring group in KIN_YAY_GRUBU, the YAY_GRUP block of that number (M_YAY_GRUP row 2). kh(1..8, 1..2) =
+' Alt / kh of rows 6-13, kv = the tip kv, nLay = the last filled kh row, txt = 'EK-2 No n, yay grubu g (YAY_GRUP column c)'.
+' A missing row, map value or block stops with a Turkish message naming the EK-2 row.
+Private Sub Ek2Spring(wbE As Workbook, ByVal src As String, ByVal grp As Double, ByVal who As String, ByRef kh As Variant, ByRef kv As Variant, ByRef nLay As Long, ByRef txt As String)
+    Dim tR As Range, tb As Variant, mR As Range, kR As Range, ws As Worksheet, nm As Name
+    Dim i As Long, hit As Long, nHit As Long, rowE As Long, mi As Long, mv As Variant, sg As Double, c As Long, lastC As Long, j As Long, n As Long
+    Dim v As Variant, blk As Variant, a() As Variant, rowTxt As String
+    Set tR = SrcCell(wbE, N_EK2_TAB, False)
+    tb = Arr2(tR)
+    For i = 1 To UBound(tb, 1)
+        If StrComp(CellTxt(tb(i, 4)), src, vbTextCompare) = 0 And IsNumber(tb(i, 1)) Then
+            If grp <= 0 Then
+                nHit = nHit + 1: hit = i
+            ElseIf IsNumber(tb(i, 5)) Then
+                If CDbl(tb(i, 5)) = grp Then nHit = nHit + 1: hit = i
+            End If
+        End If
+    Next i
+    If nHit = 0 Then Err.Raise vbObjectError + 80, , who & ": EK-2 (" & wbE.Name & U(") ") & N_EK2_TAB & U("'da Kaynak ") & src & _
+        IIf(grp > 0, U(", Kaynak grup no ") & JNum(grp), "") & U(" olan sat\u0131r yok: yaylar\u0131 EK-2'den okunamaz. EK-2 INPUT grup tablosuna bu sat\u0131r\u0131 ekleyin.")
+    If nHit > 1 Then Err.Raise vbObjectError + 81, , who & ": EK-2 " & N_EK2_TAB & U("'da Kaynak ") & src & _
+        IIf(grp > 0, U(", Kaynak grup no ") & JNum(grp), "") & U(" birden \u00E7ok sat\u0131rda var.")
+    rowE = tR.Row + hit - 1
+    rowTxt = "EK-2 INPUT " & U("sat\u0131r ") & rowE & " (No " & JNum(CDbl(tb(hit, 1))) & IIf(CellTxt(tb(hit, 2)) <> "", ", " & CellTxt(tb(hit, 2)), "") & ")"
+    ' spring group of the row
+    Set nm = WbName(wbE, N_EK2_MAP)
+    If nm Is Nothing Then Err.Raise vbObjectError + 82, , who & ": EK-2 (" & wbE.Name & U(") 'Yay grubu' s\u00FCtunu yok (ad ") & N_EK2_MAP & _
+        U("): EK-2'ye EK2_YAY kurulup 'Yay gruplar\u0131n\u0131 g\u00FCncelle' \u00E7al\u0131\u015Ft\u0131r\u0131lmal\u0131.")
+    On Error Resume Next
+    Set mR = nm.RefersToRange
+    On Error GoTo 0
+    If mR Is Nothing Then Err.Raise vbObjectError + 82, , who & ": EK-2 " & U("ad\u0131 ") & N_EK2_MAP & U(" h\u00FCcre g\u00F6stermiyor (#REF?).")
+    mi = rowE - mR.Row + 1
+    If mi < 1 Or mi > mR.Rows.Count Then Err.Raise vbObjectError + 83, , who & ": " & rowTxt & U(" ") & N_EK2_MAP & U(" ad\u0131n\u0131n kapsad\u0131\u011F\u0131 sat\u0131rlar\u0131n d\u0131\u015F\u0131nda.")
+    mv = mR.Cells(mi, 1).Value
+    If Not IsNumber(mv) Then
+        sg = 0
+    ElseIf CDbl(mv) <> Int(CDbl(mv)) Then
+        sg = 0
+    Else
+        sg = CDbl(mv)
+    End If
+    If sg < 1 Then Err.Raise vbObjectError + 84, , who & ": " & rowTxt & U(": 'Yay grubu' (") & mR.Worksheet.Name & "!" & mR.Cells(mi, 1).Address(False, False) & _
+        U(") bo\u015F ya da ge\u00E7ersiz ('") & CellTxt(mv) & U("'): 1 veya daha b\u00FCy\u00FCk bir tam say\u0131 girin.")
+    ' block of the spring group
+    Set nm = WbName(wbE, N_EK2_KEY)
+    If nm Is Nothing Then Err.Raise vbObjectError + 85, , who & ": EK-2 (" & wbE.Name & U(") YAY_GRUP sayfas\u0131 yok (ad ") & N_EK2_KEY & _
+        U("): EK-2'de 'Yay gruplar\u0131n\u0131 g\u00FCncelle' \u00E7al\u0131\u015Ft\u0131r\u0131n.")
+    On Error Resume Next
+    Set kR = nm.RefersToRange
+    On Error GoTo 0
+    If kR Is Nothing Then Err.Raise vbObjectError + 85, , who & ": EK-2 " & U("ad\u0131 ") & N_EK2_KEY & U(" h\u00FCcre g\u00F6stermiyor (#REF?).")
+    Set ws = kR.Worksheet
+    lastC = ws.UsedRange.Column + ws.UsedRange.Columns.Count - 1
+    If lastC < 1 Then lastC = 1
+    blk = ws.Range(ws.Cells(kR.Row, 1), ws.Cells(kR.Row, lastC + 1)).Value
+    c = 0
+    For j = 1 To lastC + 1
+        v = blk(1, j)
+        If IsNumber(v) Then
+            If CDbl(v) = sg Then
+                If c > 0 Then Err.Raise vbObjectError + 86, , who & ": EK-2 " & ws.Name & U(" sat\u0131r ") & kR.Row & U(" yay grubu ") & JNum(sg) & U("'i iki kez tutuyor (s\u00FCtun ") & c & U(" ve ") & j & ")."
+                c = j
+            End If
+        End If
+    Next j
+    If c = 0 Then Err.Raise vbObjectError + 87, , who & ": " & rowTxt & U(" yay grubu ") & JNum(sg) & U(" diyor ama EK-2 ") & ws.Name & U(" sayfas\u0131nda bu grubun blo\u011Fu yok (sat\u0131r ") & kR.Row & _
+        U("): EK-2'de 'Yay gruplar\u0131n\u0131 g\u00FCncelle' \u00E7al\u0131\u015Ft\u0131r\u0131n ya da yay grubunu d\u00FCzeltin.")
+    blk = ws.Range(ws.Cells(1, c), ws.Cells(YG_R1 + YG_NKH - 1, c + YG_KV_COL)).Value
+    ReDim a(1 To YG_NKH, 1 To 2)
+    nLay = 0
+    For n = 1 To YG_NKH
+        a(n, 1) = blk(YG_R1 + n - 1, 2)
+        a(n, 2) = blk(YG_R1 + n - 1, 3)
+        If Filled(a(n, 1)) Or Filled(a(n, 2)) Then nLay = n
+    Next n
+    kh = a
+    kv = blk(YG_KV_ROW, 1 + YG_KV_COL)
+    txt = "EK-2 No " & JNum(CDbl(tb(hit, 1))) & ", " & U("yay grubu ") & JNum(sg) & " (" & ws.Name & " column " & c & ")"
+End Sub
+
+' number for messages (whole numbers without decimals)
+Private Function JNum(ByVal x As Double) As String
+    If x = Int(x) Then JNum = CStr(CLng(x)) Else JNum = Replace(CStr(x), ",", ".")
+End Function
 
 ' this workbook's own value per key (part 3 column D): the G_ keys only, Empty elsewhere (the pier-table compare of the
 ' KA_ keys is a warning, see Compare)
@@ -772,7 +886,7 @@ Private Function PickEk2() As String
     If def = "" And ThisWorkbook.Path <> "" Then def = ThisWorkbook.Path & "\"
     Set fd = Application.FileDialog(FD_PICKER)
     With fd
-        .Title = U("EK-2 dosyas\u0131n\u0131 se\u00E7in (kenar ayak p-y bantlar\u0131; salt okunur a\u00E7\u0131l\u0131r, kaydedilmeden kapat\u0131l\u0131r)")
+        .Title = U("EK-2 dosyas\u0131n\u0131 se\u00E7in (yay gruplar\u0131 ve kenar ayak p-y bantlar\u0131; salt okunur a\u00E7\u0131l\u0131r, kaydedilmeden kapat\u0131l\u0131r)")
         .AllowMultiSelect = False
         .Filters.Clear
         .Filters.Add "Excel", "*.xlsm;*.xlsx"

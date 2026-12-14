@@ -25,11 +25,18 @@ Option Explicit
 '    must equal the 8'8 pile diameter (first pier of the group) and T_KAZIK_ARALIK_X / _Y, else the pull stops.
 '    EK-2 = the EK2_GEN_*.xlsm next to this workbook (a dialog in the window when there is none or more than one).
 '  Part 3 columns: A group, B group name (T_GRUP_TABLO column 2), C:D T_KAZIK_ADET_X / _Y, E:F T_KAZIK_ARALIK_X / _Y,
-'    G T_KAZIK_BOY, H T_KAZIK_ELEMAN, I T_KAZIK_UC_KV, J T_AG_BOYU, K T_RIJITLIK_KAZIK, L T_DOLGU_YUKSEKLIK,
-'    M T_BIRIM_AGIRLIK_DOLGU, N:Y the 6 T_ZEMIN_TABAKA pairs (bottom depth, kh), Z:AE the EV row and AF:AK the DC row of
-'    T_YUK_KATSAYI (Servis, STR Maks, STR-4 Maks, STR Min, TKDY, H-TKDY), AL the PY band column of the group (0 = none).
-'    Each value is the cell of its name on the group's sheet row, as MIDAS_TEMEL GrpVal / GrpCell read it; values are
-'    copied as they are (an empty cell stays empty), the checks of the values belong to MIDAS_KOPRU.
+'    G T_KAZIK_BOY, H T_KAZIK_ELEMAN, I pile tip kv, J T_AG_BOYU, K T_RIJITLIK_KAZIK, L T_DOLGU_YUKSEKLIK,
+'    M T_BIRIM_AGIRLIK_DOLGU, N:Y the 6 kh layer pairs (bottom depth from the pile head, kh), Z:AE the EV row and AF:AK
+'    the DC row of T_YUK_KATSAYI (Servis, STR Maks, STR-4 Maks, STR Min, TKDY, H-TKDY), AL the PY band column of the
+'    group (0 = none). Each 8'8 value is the cell of its name on the group's sheet row, as MIDAS_TEMEL GrpVal / GrpCell
+'    read it; values are copied as they are (an empty cell stays empty), the checks of the values belong to MIDAS_KOPRU.
+'    Since 2026-12-14a (EK-2 spring groups, docs/plans/ek2-spring-groups-plan.md 3.7) I and N:Y come from EK-2, no
+'    longer from 8'8 T_KAZIK_UC_KV / T_ZEMIN_TABAKA: the KIN_GRUP_TABLO row of the group (Kaynak 8'8, Kaynak grup no =
+'    the group), its spring group in KIN_YAY_GRUBU (INPUT V), the YAY_GRUP block of that number (M_YAY_GRUP row 2):
+'    kh layers rows 6-13 (Alt column g+1, kh g+2), tip kv row 6 column g+7. A missing row, map value or block stops the
+'    pull (Turkish message naming the EK-2 row); a spring group with more than 6 filled kh rows stops it too (the
+'    layout has 6 pairs). A numbered T_GRUP_TABLO row without a KIN_GRUP_TABLO row stops only when a pier uses that
+'    group; else its springs stay empty (listed in the summary), as its PY band.
 '  Part 4 columns: A pier label (column 1, trimmed text), B T_GRUP_NO on that row (empty if none), C Temel Tip
 '    (column 7, text), D pile diameter (column 11).
 '  The pull stops (and writes nothing) when a name is missing, a group-row name is not on the sheet of T_GRUP_TABLO or
@@ -41,10 +48,10 @@ Option Explicit
 ' ============================================================================
 
 Private Const SCRIPT_ID As String = "bridge-pile-springs-pull"
-Private Const SCRIPT_VERSION As String = "2026-12-11a"
-Private Const SCRIPT_CHANGELOG As String = "PY bands from the EK-2 workbook next to this file (KIN_GRUP_TABLO Kaynak 8'8 rows, placed at the 8'8 group order), stop when a band's D / sX / sY differ from 8'8; EK-2 stamp in row 1321. 2026-12-01a: New: pulls the PY bands, the group-row T_ inputs and the pier table of the closed 8'8 foundation workbook into the hidden sheet TEMEL_YAY (names M_TY_PY, M_TY_DAMGA, M_TY_GRUP, M_TY_AYAK) for the pile-group gate of MIDAS_KOPRU"
+Private Const SCRIPT_VERSION As String = "2026-12-14a"
+Private Const SCRIPT_CHANGELOG As String = "Pile tip kv and the kh layers (part 3 I, N:Y) from the EK-2 spring group of each 8'8 group (KIN_YAY_GRUBU -> YAY_GRUP), no longer from 8'8 T_KAZIK_UC_KV / T_ZEMIN_TABAKA; missing map or block, more than 6 kh layers, or no EK-2 row for a group a pier uses, stops the pull. 2026-12-11a: PY bands from the EK-2 workbook next to this file (KIN_GRUP_TABLO Kaynak 8'8 rows, placed at the 8'8 group order), stop when a band's D / sX / sY differ from 8'8; EK-2 stamp in row 1321. 2026-12-01a: New: pulls the PY bands, the group-row T_ inputs and the pier table of the closed 8'8 foundation workbook into the hidden sheet TEMEL_YAY (names M_TY_PY, M_TY_DAMGA, M_TY_GRUP, M_TY_AYAK) for the pile-group gate of MIDAS_KOPRU"
 ' macro-window row(s) of this module (PANEL reads them): order|group|title|macro|sheet|text|fields[|modules]
-'@TOOL 59|MIDAS modelleri|Temel yaylar\u0131 (8'8'den \u00E7ek)|TEMEL_YAY_CEK_AC||8'8 temel dosyas\u0131ndan (salt okunur a\u00E7\u0131l\u0131r, kaydedilmeden kapat\u0131l\u0131r) grup girdilerini (T_ adlar\u0131) ve ayak tablosunu gizli TEMEL_YAY sayfas\u0131na \u00E7eker; K\u00F6pr\u00FC genel modelinin kaz\u0131k grubu se\u00E7ene\u011Fi bunlar\u0131 okur. PY bantlar\u0131 EK-2 dosyas\u0131n\u0131n PY sayfas\u0131ndan al\u0131n\u0131r. Dosyalar sorulur, varsay\u0131lan bu dosyan\u0131n yan\u0131ndaki 8'8 ve EK-2.|
+'@TOOL 59|MIDAS modelleri|Temel yaylar\u0131 (EK-2 ve 8'8'den \u00E7ek)|TEMEL_YAY_CEK_AC||Yaylar EK-2'den: her temel grubunun yay grubundan (EK-2 INPUT 'Yay grubu', YAY_GRUP sayfas\u0131) kh tabakalar\u0131 ve kaz\u0131k ucu kv, PY sayfas\u0131ndan PY bantlar\u0131. 8'8 temel dosyas\u0131ndan grup geometrisi ve y\u00FCk katsay\u0131lar\u0131 (T_ adlar\u0131) ve ayak tablosu. Hepsi gizli TEMEL_YAY sayfas\u0131na \u00E7ekilir (dosyalar salt okunur a\u00E7\u0131l\u0131r, kaydedilmeden kapat\u0131l\u0131r); K\u00F6pr\u00FC genel modelinin kaz\u0131k grubu se\u00E7ene\u011Fi bunlar\u0131 okur. Dosyalar sorulur, varsay\u0131lan bu dosyan\u0131n yan\u0131ndaki 8'8 ve EK-2.|
 
 Private Const MSG_TITLE As String = "TEMEL_YAY_CEK"
 Private Const SH_TY As String = "TEMEL_YAY"
@@ -55,6 +62,13 @@ Private Const EK2_SRC As String = "8'8"
 Private Const PY_BW As Long = 11               ' band width (PY_SAYFA BW)
 Private Const PY_A0 As Long = 4                ' block A: D / sX / sY in row A0+1, band columns +1 / +3 / +5 (EK2_PY)
 Private Const GEO_TOL As Double = 0.0000005
+' ---- EK-2 spring groups (EK2_YAY 2026-12-14a, plan 3.7) ----
+Private Const N_EK2_MAP As String = "KIN_YAY_GRUBU"    ' INPUT V20:V43, same rows as KIN_GRUP_TABLO
+Private Const N_EK2_KEY As String = "M_YAY_GRUP"       ' YAY_GRUP row 2: spring group number at the block's first column
+Private Const YG_R1 As Long = 6                ' kh layer rows 6 .. 13 (Alt in block column +1, kh in +2)
+Private Const YG_NKH As Long = 8
+Private Const YG_KV_ROW As Long = 6            ' pile tip kv: row 6, block column +7
+Private Const YG_KV_COL As Long = 7
 Private Const FD_PICKER As Long = 3            ' msoFileDialogFilePicker
 ' ---- TEMEL_YAY layout: the rows of the contract (bridge-py-gate-plan.md 13.2); the sheet's own layout, not inputs ----
 Private Const ROW_PY_LAST As Long = 1310       ' part 1 = rows 1 .. this
@@ -84,10 +98,11 @@ Private Const N_PY As String = "M_PY_GRUP"
 Private Const N_GTAB As String = "T_GRUP_TABLO"
 Private Const N_GROUP As String = "T_GRUP_NO"
 Private Const N_PIERS As String = "G_AYAK_TABLOSU"
-Private Const N_LAYERS As String = "T_ZEMIN_TABAKA"
 Private Const N_FAC As String = "T_YUK_KATSAYI"
 Private Const N_GAMMA As String = "T_BIRIM_AGIRLIK_DOLGU"
-Private Const GRP_NAMES As String = "T_KAZIK_ADET_X,T_KAZIK_ADET_Y,T_KAZIK_ARALIK_X,T_KAZIK_ARALIK_Y,T_KAZIK_BOY,T_KAZIK_ELEMAN,T_KAZIK_UC_KV,T_AG_BOYU,T_RIJITLIK_KAZIK,T_DOLGU_YUKSEKLIK"
+' "-" = column I, the pile tip kv, filled from EK-2 (8'8 T_KAZIK_UC_KV is no longer read since 2026-12-14a)
+Private Const GRP_NAMES As String = "T_KAZIK_ADET_X,T_KAZIK_ADET_Y,T_KAZIK_ARALIK_X,T_KAZIK_ARALIK_Y,T_KAZIK_BOY,T_KAZIK_ELEMAN,-,T_AG_BOYU,T_RIJITLIK_KAZIK,T_DOLGU_YUKSEKLIK"
+Private Const GC_KV As Long = 9                ' I
 Private Const COL_LABEL As Long = 1
 Private Const COL_TYPE As Long = 7
 Private Const COL_PD As Long = 11
@@ -161,7 +176,7 @@ Private Function Pull(ByVal srcPath As String, ByVal ek2Path As String, ByVal si
     Dim prevWb As Workbook, prevSh As Object
     Dim savedT As Date, pullT As Date
     Dim pyV As Variant, pyCols As Long, pyShName As String
-    Dim gOut() As Variant, nG As Long, bandTxt As String
+    Dim gOut() As Variant, nG As Long, bandTxt As String, sprTxt As String
     Dim aOut() As Variant, nA As Long, nAgrp As Long
     Dim ws As Worksheet, made As Boolean, st() As Variant, hdr As Variant, rep As String, writing As Boolean
 
@@ -171,7 +186,7 @@ Private Function Pull(ByVal srcPath As String, ByVal ek2Path As String, ByVal si
     If srcPath = "" Then Err.Raise vbObjectError + 1, , "No 8'8 file given."
     If StrComp(srcPath, ThisWorkbook.FullName, vbTextCompare) = 0 Then Err.Raise vbObjectError + 2, , "That is this workbook itself; choose the 8'8 foundation workbook."
     ek2Path = Trim$(ek2Path)
-    If ek2Path = "" Then Err.Raise vbObjectError + 3, , "No EK-2 file given (the p-y bands are read from its PY sheet): put the one " & EK2_PATTERN & " next to this workbook or choose it."
+    If ek2Path = "" Then Err.Raise vbObjectError + 3, , "No EK-2 file given (the springs are read from its YAY_GRUP sheet, the p-y bands from its PY sheet): put the one " & EK2_PATTERN & " next to this workbook or choose it."
     If StrComp(ek2Path, ThisWorkbook.FullName, vbTextCompare) = 0 Or StrComp(ek2Path, srcPath, vbTextCompare) = 0 Then Err.Raise vbObjectError + 3, , "The EK-2 file must be the EK-2 workbook, not this one or the 8'8 file."
 
     On Error Resume Next
@@ -202,6 +217,7 @@ Private Function Pull(ByVal srcPath As String, ByVal ek2Path As String, ByVal si
     ReadPY wbE, wbS, pyV, pyCols, pyShName, ek2Txt
     ReadGroups wbS, pyV, pyCols, gOut, nG, bandTxt
     ReadPiers wbS, aOut, nA, nAgrp
+    ReadSprings wbE, gOut, nG, aOut, nA, sprTxt
     GeoCheck pyV, gOut, nG, aOut, nA, wbE.Name
 
     If opened Then opened = False: wbS.Close SaveChanges:=False
@@ -250,6 +266,7 @@ Private Function Pull(ByVal srcPath As String, ByVal ek2Path As String, ByVal si
         "  stamp: saved " & Format$(savedT, "yyyy-mm-dd hh:nn:ss") & ", pulled " & Format$(pullT, "yyyy-mm-dd hh:nn:ss") & ", " & MSG_TITLE & " " & SCRIPT_VERSION & vbLf & _
         "  EK-2: " & Mid$(ek2Full, InStrRev(ek2Full, "\") + 1) & ", saved " & Format$(ek2Saved, "yyyy-mm-dd hh:nn:ss") & ek2Txt & vbLf & _
         "  groups written: " & nG & " (rows " & ROW_G0 & "-" & ROW_G0 + nG - 1 & ")" & vbLf & _
+        "  springs (tip kv, kh layers) from EK-2 YAY_GRUP:" & sprTxt & vbLf & _
         "  PY bands" & IIf(pyCols > 0, " (EK-2 sheet " & pyShName & ", written at columns 1-" & pyCols & ")", " (none)") & ":" & bandTxt & vbLf & _
         "  piers written: " & nA & " (rows " & ROW_A0 & "-" & ROW_A0 + nA - 1 & "), " & nAgrp & " with a foundation group"
     If warnTxt <> "" Then rep = rep & vbLf & "Warnings:" & warnTxt
@@ -385,7 +402,7 @@ End Sub
 ' part 3: one row per T_GRUP_TABLO row with a group number (at most 20); bandTxt = one summary line per group
 Private Sub ReadGroups(wb As Workbook, pyV As Variant, ByVal pyCols As Long, ByRef gOut() As Variant, ByRef nG As Long, ByRef bandTxt As String)
     Dim g As Range, gv As Variant, i As Long, k As Long, j As Long, v As Variant, nms As Variant
-    Dim gRow() As Long, gNo() As Double, lay As Range, fac As Range, gam As Variant, bc As Long, nLayCols As Long
+    Dim gRow() As Long, gNo() As Double, fac As Range, gam As Variant, bc As Long
     Set g = SrcRange(wb, N_GTAB)
     gv = Arr2(g)
     ReDim gRow(1 To MAX_GROUPS): ReDim gNo(1 To MAX_GROUPS)
@@ -402,9 +419,7 @@ Private Sub ReadGroups(wb As Workbook, pyV As Variant, ByVal pyCols As Long, ByR
         End If
     Next i
     If nG = 0 Then Err.Raise vbObjectError + 20, , N_GTAB & " of " & wb.Name & " holds no group number (column 1)."
-    ' names read once; single-cell and table names
-    Set lay = SrcRange(wb, N_LAYERS)
-    nLayCols = lay.Columns.Count
+    ' names read once; single-cell and table names (tip kv and kh layers: ReadSprings, from EK-2)
     Set fac = SrcRange(wb, N_FAC)
     If fac.Rows.Count <> 2 Or fac.Columns.Count <> N_CLASS Then Err.Raise vbObjectError + 21, , N_FAC & " of " & wb.Name & " must be 2 rows (DC, EV) x 6 columns (Servis, STR Maks, STR-4 Maks, STR Min, TKDY, H-TKDY)."
     gam = SrcRange(wb, N_GAMMA).Cells(1, 1).Value
@@ -415,15 +430,15 @@ Private Sub ReadGroups(wb As Workbook, pyV As Variant, ByVal pyCols As Long, ByR
         gOut(k, 1) = gNo(k)
         If UBound(gv, 2) >= GC_NAME Then gOut(k, GC_NAME) = CellTxt(gv(gRow(k), GC_NAME)) Else gOut(k, GC_NAME) = ""
         For j = 0 To UBound(nms)
-            gOut(k, GC_ROW0 + j) = GrpCellV(wb, g, gRow(k), gNo(k), CStr(nms(j)), 1)
+            If CStr(nms(j)) = "-" Then
+                gOut(k, GC_ROW0 + j) = Empty          ' from EK-2 (ReadSprings)
+            Else
+                gOut(k, GC_ROW0 + j) = GrpCellV(wb, g, gRow(k), gNo(k), CStr(nms(j)), 1)
+            End If
         Next j
         gOut(k, GC_GAMMA) = gam
         For j = 1 To 2 * N_PAIRS
-            If j <= nLayCols Then
-                gOut(k, GC_LAY0 + j - 1) = GrpCellV(wb, g, gRow(k), gNo(k), N_LAYERS, j)
-            Else
-                gOut(k, GC_LAY0 + j - 1) = Empty
-            End If
+            gOut(k, GC_LAY0 + j - 1) = Empty          ' from EK-2 (ReadSprings)
         Next j
         For j = 1 To N_CLASS
             gOut(k, GC_EV0 + j - 1) = fac.Cells(2, j).Value
@@ -433,6 +448,124 @@ Private Sub ReadGroups(wb As Workbook, pyV As Variant, ByVal pyCols As Long, ByR
         gOut(k, GC_BAND) = bc
         bandTxt = bandTxt & vbLf & "    group " & JNum(gNo(k)) & ": " & BandInfo(pyV, pyCols, bc)
     Next k
+End Sub
+
+' part 3 I and N:Y from EK-2 (2026-12-14a, plan 3.7): the spring group of each 8'8 group; more than 6 kh rows stops.
+' A group without a KIN_GRUP_TABLO row stops only when a pier of the 8'8 pier table uses it; else its springs stay
+' empty (the numbered spare rows of T_GRUP_TABLO, as the PY band of such a group)
+Private Sub ReadSprings(wbE As Workbook, gOut() As Variant, ByVal nG As Long, aOut() As Variant, ByVal nA As Long, ByRef sprTxt As String)
+    Dim k As Long, n As Long, i As Long, kh As Variant, kv As Variant, nLay As Long, txt As String, who As String, used As Boolean
+    sprTxt = ""
+    For k = 1 To nG
+        who = "8'8 " & U("grup ") & JNum(CDbl(gOut(k, 1)))
+        used = False
+        For i = 1 To nA
+            If IsNum(aOut(i, 2)) Then
+                If CDbl(aOut(i, 2)) = CDbl(gOut(k, 1)) Then used = True: Exit For
+            End If
+        Next i
+        Ek2Spring wbE, EK2_SRC, CDbl(gOut(k, 1)), who, kh, kv, nLay, txt, Not used
+        If nLay < 0 Then
+            sprTxt = sprTxt & vbLf & "    group " & JNum(CDbl(gOut(k, 1))) & ": no EK-2 row, no pier uses it: springs empty"
+            GoTo NextK
+        End If
+        If nLay > N_PAIRS Then Err.Raise vbObjectError + 25, , who & ": " & txt & U(" ") & nLay & U(" dolu kh tabakas\u0131 tutuyor; TEMEL_YAY'da ") & N_PAIRS & _
+            U(" tabaka yeri var. EK-2 YAY_GRUP'ta bu yay grubunun tabakalar\u0131n\u0131 ") & N_PAIRS & U("'ya indirin ya da bu gruba ba\u015Fka bir yay grubu verin.")
+        gOut(k, GC_KV) = kv
+        For n = 1 To N_PAIRS
+            gOut(k, GC_LAY0 + 2 * (n - 1)) = kh(n, 1)
+            gOut(k, GC_LAY0 + 2 * (n - 1) + 1) = kh(n, 2)
+        Next n
+        sprTxt = sprTxt & vbLf & "    group " & JNum(CDbl(gOut(k, 1))) & " <- " & txt & ", " & nLay & " kh layer(s)"
+NextK:
+    Next k
+End Sub
+
+' the EK-2 springs of one foundation (plan 3.7): the KIN_GRUP_TABLO row with Kaynak src (and Kaynak grup no grp when
+' grp > 0), its spring group in KIN_YAY_GRUBU, the YAY_GRUP block of that number (M_YAY_GRUP row 2). kh(1..8, 1..2) =
+' Alt / kh of rows 6-13, kv = the tip kv, nLay = the last filled kh row, txt = 'EK-2 No n, yay grubu g (YAY_GRUP column c)'.
+' A missing row, map value or block stops with a Turkish message naming the EK-2 row; missingOk = no row gives nLay -1
+' (kh / kv empty) instead of a stop.
+Private Sub Ek2Spring(wbE As Workbook, ByVal src As String, ByVal grp As Double, ByVal who As String, ByRef kh As Variant, ByRef kv As Variant, ByRef nLay As Long, ByRef txt As String, Optional ByVal missingOk As Boolean = False)
+    Dim tR As Range, tb As Variant, mR As Range, kR As Range, ws As Worksheet, nm As Name
+    Dim i As Long, hit As Long, nHit As Long, rowE As Long, mi As Long, mv As Variant, sg As Double, c As Long, lastC As Long, j As Long, n As Long
+    Dim v As Variant, blk As Variant, a() As Variant, rowTxt As String
+    Set tR = SrcRange(wbE, N_EK2_TAB)
+    tb = Arr2(tR)
+    For i = 1 To UBound(tb, 1)
+        If StrComp(CellTxt(tb(i, 4)), src, vbTextCompare) = 0 And IsNum(tb(i, 1)) Then
+            If grp <= 0 Then
+                nHit = nHit + 1: hit = i
+            ElseIf IsNum(tb(i, 5)) Then
+                If CDbl(tb(i, 5)) = grp Then nHit = nHit + 1: hit = i
+            End If
+        End If
+    Next i
+    If nHit = 0 And missingOk Then
+        nLay = -1: kh = Empty: kv = Empty: txt = "no EK-2 row"
+        Exit Sub
+    End If
+    If nHit = 0 Then Err.Raise vbObjectError + 80, , who & ": EK-2 (" & wbE.Name & U(") ") & N_EK2_TAB & U("'da Kaynak ") & src & _
+        IIf(grp > 0, U(", Kaynak grup no ") & JNum(grp), "") & U(" olan sat\u0131r yok: yaylar\u0131 EK-2'den okunamaz. EK-2 INPUT grup tablosuna bu sat\u0131r\u0131 ekleyin.")
+    If nHit > 1 Then Err.Raise vbObjectError + 81, , who & ": EK-2 " & N_EK2_TAB & U("'da Kaynak ") & src & _
+        IIf(grp > 0, U(", Kaynak grup no ") & JNum(grp), "") & U(" birden \u00E7ok sat\u0131rda var.")
+    rowE = tR.Row + hit - 1
+    rowTxt = "EK-2 INPUT " & U("sat\u0131r ") & rowE & " (No " & JNum(CDbl(tb(hit, 1))) & IIf(CellTxt(tb(hit, 2)) <> "", ", " & CellTxt(tb(hit, 2)), "") & ")"
+    ' spring group of the row
+    Set nm = WbName(wbE, N_EK2_MAP)
+    If nm Is Nothing Then Err.Raise vbObjectError + 82, , who & ": EK-2 (" & wbE.Name & U(") 'Yay grubu' s\u00FCtunu yok (ad ") & N_EK2_MAP & _
+        U("): EK-2'ye EK2_YAY kurulup 'Yay gruplar\u0131n\u0131 g\u00FCncelle' \u00E7al\u0131\u015Ft\u0131r\u0131lmal\u0131.")
+    On Error Resume Next
+    Set mR = nm.RefersToRange
+    On Error GoTo 0
+    If mR Is Nothing Then Err.Raise vbObjectError + 82, , who & ": EK-2 " & U("ad\u0131 ") & N_EK2_MAP & U(" h\u00FCcre g\u00F6stermiyor (#REF?).")
+    mi = rowE - mR.Row + 1
+    If mi < 1 Or mi > mR.Rows.Count Then Err.Raise vbObjectError + 83, , who & ": " & rowTxt & U(" ") & N_EK2_MAP & U(" ad\u0131n\u0131n kapsad\u0131\u011F\u0131 sat\u0131rlar\u0131n d\u0131\u015F\u0131nda.")
+    mv = mR.Cells(mi, 1).Value
+    If Not IsNum(mv) Then
+        sg = 0
+    ElseIf CDbl(mv) <> Int(CDbl(mv)) Then
+        sg = 0
+    Else
+        sg = CDbl(mv)
+    End If
+    If sg < 1 Then Err.Raise vbObjectError + 84, , who & ": " & rowTxt & U(": 'Yay grubu' (") & mR.Worksheet.Name & "!" & mR.Cells(mi, 1).Address(False, False) & _
+        U(") bo\u015F ya da ge\u00E7ersiz ('") & CellTxt(mv) & U("'): 1 veya daha b\u00FCy\u00FCk bir tam say\u0131 girin.")
+    ' block of the spring group
+    Set nm = WbName(wbE, N_EK2_KEY)
+    If nm Is Nothing Then Err.Raise vbObjectError + 85, , who & ": EK-2 (" & wbE.Name & U(") YAY_GRUP sayfas\u0131 yok (ad ") & N_EK2_KEY & _
+        U("): EK-2'de 'Yay gruplar\u0131n\u0131 g\u00FCncelle' \u00E7al\u0131\u015Ft\u0131r\u0131n.")
+    On Error Resume Next
+    Set kR = nm.RefersToRange
+    On Error GoTo 0
+    If kR Is Nothing Then Err.Raise vbObjectError + 85, , who & ": EK-2 " & U("ad\u0131 ") & N_EK2_KEY & U(" h\u00FCcre g\u00F6stermiyor (#REF?).")
+    Set ws = kR.Worksheet
+    lastC = ws.UsedRange.Column + ws.UsedRange.Columns.Count - 1
+    If lastC < 1 Then lastC = 1
+    blk = ws.Range(ws.Cells(kR.Row, 1), ws.Cells(kR.Row, lastC + 1)).Value
+    c = 0
+    For j = 1 To lastC + 1
+        v = blk(1, j)
+        If IsNum(v) Then
+            If CDbl(v) = sg Then
+                If c > 0 Then Err.Raise vbObjectError + 86, , who & ": EK-2 " & ws.Name & U(" sat\u0131r ") & kR.Row & U(" yay grubu ") & JNum(sg) & U("'i iki kez tutuyor (s\u00FCtun ") & c & U(" ve ") & j & ")."
+                c = j
+            End If
+        End If
+    Next j
+    If c = 0 Then Err.Raise vbObjectError + 87, , who & ": " & rowTxt & U(" yay grubu ") & JNum(sg) & U(" diyor ama EK-2 ") & ws.Name & U(" sayfas\u0131nda bu grubun blo\u011Fu yok (sat\u0131r ") & kR.Row & _
+        U("): EK-2'de 'Yay gruplar\u0131n\u0131 g\u00FCncelle' \u00E7al\u0131\u015Ft\u0131r\u0131n ya da yay grubunu d\u00FCzeltin.")
+    blk = ws.Range(ws.Cells(1, c), ws.Cells(YG_R1 + YG_NKH - 1, c + YG_KV_COL)).Value
+    ReDim a(1 To YG_NKH, 1 To 2)
+    nLay = 0
+    For n = 1 To YG_NKH
+        a(n, 1) = blk(YG_R1 + n - 1, 2)
+        a(n, 2) = blk(YG_R1 + n - 1, 3)
+        If Filled(a(n, 1)) Or Filled(a(n, 2)) Then nLay = n
+    Next n
+    kh = a
+    kv = blk(YG_KV_ROW, 1 + YG_KV_COL)
+    txt = "EK-2 No " & JNum(CDbl(tb(hit, 1))) & ", " & U("yay grubu ") & JNum(sg) & " (" & ws.Name & " column " & c & ")"
 End Sub
 
 ' part 4: one row per labelled row of the pier table
@@ -571,7 +704,7 @@ Private Function PickEk2() As String
     If def = "" And ThisWorkbook.Path <> "" Then def = ThisWorkbook.Path & "\"
     Set fd = Application.FileDialog(FD_PICKER)
     With fd
-        .Title = U("EK-2 dosyas\u0131n\u0131 se\u00E7in (p-y bantlar\u0131; salt okunur a\u00E7\u0131l\u0131r, kaydedilmeden kapat\u0131l\u0131r)")
+        .Title = U("EK-2 dosyas\u0131n\u0131 se\u00E7in (yay gruplar\u0131 ve p-y bantlar\u0131; salt okunur a\u00E7\u0131l\u0131r, kaydedilmeden kapat\u0131l\u0131r)")
         .AllowMultiSelect = False
         .Filters.Clear
         .Filters.Add "Excel", "*.xlsm;*.xlsx"
