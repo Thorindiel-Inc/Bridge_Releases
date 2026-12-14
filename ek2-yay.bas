@@ -11,15 +11,19 @@ Option Explicit
 '  band's soil cells are linked to the block (a filled block cell -> link, an empty one -> the band cell emptied). A band
 '  whose typed soil cells differ from the block is listed and left as it is. Pm, D / sX / sY, y / z stay typed in PY.
 '  A point added in YAY_GRUP later needs this run again (links are made only for filled cells).
+'  EK2_YAY_TABLODAN (window 'Tablodan guncelle', owner 2026-12-14): EK2_PY bands -> geometry pull (field geo, default
+'  Hayir) -> this update -> KKZE_GRUP sheets (late-bound, skipped when the module is absent), stops at the first
+'  FAIL / STOPPED; questions as in the single runs. EK2_YAY_GUNCELLE / EK2_YAY_RUN stay for scripts, without a row.
+'  EK2_YAY_TABLODAN_RUN reportFile [, geo, folder, clearWithData]: the same, no question (as the _RUN entries: kept bands, removed groups' KKZE sheets deleted).
 '  EK2_YAY_TOHUM_RUN reportFile, folder: one-off seed. Empty column V filled by equal soil: 8'8 rows first in No
 '  order, then KA rows; spring group numbers in that order; kh layers / tip kv from 8'8 T_ZEMIN_TABAKA /
 '  T_KAZIK_UC_KV, KA_ZEMIN_TABAKA / KA_KAZIK_UC_KV; shallow kv / kh from KA_TEMEL_KV / _KH; then the update.
 ' ============================================================================
 Private Const SCRIPT_ID As String = "ek2-yay"
-Private Const SCRIPT_VERSION As String = "2026-12-14b"
-Private Const SCRIPT_CHANGELOG As String = "Labels rewritten on every run (ASCII-safe text), map column found next to KIN_GRUP_TABLO. 2026-12-14a: New: spring groups in EK-2 (sheet YAY_GRUP, map INPUT V 'Yay grubu', PY soil cells linked to their spring group)"
+Private Const SCRIPT_VERSION As String = "2026-12-14c"
+Private Const SCRIPT_CHANGELOG As String = "One window row 'Tablodan guncelle' runs PY bands, the optional geometry pull, the spring groups and the KKZE sheets in turn and stops at the first stop (owner 2026-12-14; the single rows of EK2_PY, EK2_YAY and KKZE_GRUP removed). 2026-12-14b: Labels rewritten on every run (ASCII-safe text), map column found next to KIN_GRUP_TABLO. 2026-12-14a: New: spring groups in EK-2 (sheet YAY_GRUP, map INPUT V 'Yay grubu', PY soil cells linked to their spring group)"
 Private Const MSG_TITLE As String = "EK2_YAY"
-'@TOOL 40|Girdiler|Yay gruplar\u0131n\u0131 g\u00FCncelle|EK2_YAY.EK2_YAY_GUNCELLE||INPUT'taki 'Yay grubu' s\u00FCtununa g\u00F6re YAY_GRUP sayfas\u0131nda her yay grubu i\u00E7in bir blok kurar ve PY bantlar\u0131n\u0131n zemin h\u00FCcrelerini (e\u011Friler, derinlikler, t-z, Q-z) kendi yay grubuna ba\u011Flar. Pm, D / sX / sY ve y / z PY'de kal\u0131r. Bo\u015F bir gruba band\u0131n de\u011Ferleri ta\u015F\u0131n\u0131r; farkl\u0131 olanlar listelenir, dokunulmaz.|
+'@TOOL 38|Girdiler|Tablodan g\u00FCncelle|EK2_YAY.EK2_YAY_TABLODAN||INPUT'taki KKZE Gruplar\u0131 tablosu ve 'Yay grubu' s\u00FCtunu de\u011Fi\u015Ftikten sonra \u00E7al\u0131\u015Ft\u0131r\u0131n. S\u0131rayla: PY bantlar\u0131n\u0131 g\u00FCnceller (tablodan \u00E7\u0131kan bir No'nun band\u0131nda yaz\u0131lm\u0131\u015F de\u011Fer varsa \u00F6nce sorar), istenirse bantlar\u0131n kaz\u0131k \u00E7ap\u0131 D ve aral\u0131klar\u0131n\u0131 sX / sY 8'8 / KA dosyalar\u0131ndan \u00E7eker, yay gruplar\u0131n\u0131 kurup bantlar\u0131 ba\u011Flar, KKZE veri ve EK-2 rapor sayfalar\u0131n\u0131 kurar (kald\u0131r\u0131lan grubun sayfalar\u0131n\u0131 sorup siler) ve rapor sayfalar\u0131n\u0131 g\u00FCnceller. Bir ad\u0131m durursa sonrakiler \u00E7al\u0131\u015Fmaz.|geo~Geometriyi de \u00E7ek (8'8 / KA)~c~Hay\u0131r/Evet
 ' ---- PY band layout: copy of tools/foundation_build/PY_SAYFA.bas (THE ONE PLACE); change them together ----
 Private Const BW As Long = 11
 Private Const R_HDR As Long = 2
@@ -64,6 +68,76 @@ End Sub
 Public Sub EK2_YAY_TOHUM_RUN(ByVal reportFile As String, ByVal folder As String)
     askUser = False
     WriteReport reportFile, RunTop(True, folder)
+End Sub
+
+' ---------------------------------------------------------------- chain (owner 2026-12-14)
+Public Sub EK2_YAY_TABLODAN()
+    askUser = True
+    ShowMsg ChainTop(UiIdx("geo", 1) = 2, "", False)
+End Sub
+
+Public Sub EK2_YAY_TABLODAN_RUN(ByVal reportFile As String, Optional ByVal geo As Boolean = False, _
+        Optional ByVal folder As String = "", Optional ByVal clearWithData As Boolean = False)
+    askUser = False
+    WriteReport reportFile, ChainTop(geo, folder, clearWithData)
+End Sub
+
+Private Function ChainTop(ByVal geo As Boolean, ByVal folder As String, ByVal clearWithData As Boolean) As String
+    Dim q As String, s As String, r As String, ask As Boolean, nStep As Long, k As Long
+    ask = askUser
+    q = "'" & Replace(ThisWorkbook.Name, "'", "''") & "'!"
+    nStep = IIf(geo, 4, 3)
+    k = 1
+    Prog 0, U("PY bantlar\u0131")
+    If Not CallStep(q & "EK2_PY.EK2_PY_BANT_TXT", ask, clearWithData, r) Then ChainTop = s & "STOPPED: EK2_PY missing (" & r & ")": Exit Function
+    s = s & "== 1 PY bands" & vbLf & r & vbLf
+    If IsStop(r) Then ChainTop = s & "STOPPED at step 1, later steps not run.": Exit Function
+    If geo Then
+        k = k + 1
+        Prog (k - 1) / nStep, U("Geometri (8'8 / KA)")
+        If Not CallStep(q & "EK2_PY.EK2_PY_GEO_TXT", ask, folder, r) Then ChainTop = s & "STOPPED: EK2_PY geometry missing (" & r & ")": Exit Function
+        s = s & "== " & k & " geometry pull" & vbLf & r & vbLf
+        If IsStop(r) Then ChainTop = s & "STOPPED at step " & k & ", later steps not run.": Exit Function
+    End If
+    k = k + 1
+    Prog (k - 1) / nStep, U("Yay gruplar\u0131")
+    askUser = ask
+    r = RunTop(False, "")
+    s = s & "== " & k & " spring groups" & vbLf & r & vbLf
+    If IsStop(r) Then ChainTop = s & "STOPPED at step " & k & ", later steps not run.": Exit Function
+    k = k + 1
+    Prog (k - 1) / nStep, U("KKZE sayfalar\u0131")
+    If CallStep(q & "KKZE_GRUP.KKZE_GRUP_TXT", ask, Empty, r) Then
+        s = s & "== " & k & " KKZE sheets" & vbLf & r & vbLf
+        If IsStop(r) Then ChainTop = s & "STOPPED at step " & k & ".": Exit Function
+    Else
+        s = s & "== " & k & " KKZE sheets: skipped (KKZE_GRUP 2026-12-14a or later not in this workbook)" & vbLf
+    End If
+    Prog 1, "OK"
+    ChainTop = s & "OK"
+End Function
+
+' one late-bound step; False = the macro could not be called (r = the error)
+Private Function CallStep(ByVal macro As String, ByVal ask As Boolean, ByVal arg2 As Variant, ByRef r As String) As Boolean
+    Dim v As Variant
+    On Error GoTo NoMacro
+    If IsEmpty(arg2) Then v = Application.Run(macro, ask) Else v = Application.Run(macro, ask, arg2)
+    r = CStr(v)
+    CallStep = True
+    Exit Function
+NoMacro:
+    r = Err.Description
+    Err.Clear
+End Function
+
+Private Function IsStop(ByVal r As String) As Boolean
+    IsStop = (Left$(r, 7) = "STOPPED") Or (InStr(1, r, "FAIL", vbBinaryCompare) > 0)
+End Function
+
+Private Sub Prog(ByVal pct As Double, ByVal txt As String)
+    On Error Resume Next
+    Application.Run "UiProgress", pct, txt
+    Err.Clear
 End Sub
 
 Private Function RunTop(ByVal seed As Boolean, ByVal folder As String) As String

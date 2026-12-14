@@ -2,7 +2,7 @@ Attribute VB_Name = "EK2_PY"
 Option Explicit
 ' ============================================================================
 '  EK2_PY - EK-2 workbook: the single home of the p-y / t-z / Q-z inputs (owner 2026-12-10, Q1-Q12;
-'  docs/plans/ek2-py-inputs-plan.md stage A). Staging module (tools/staging/ek2_py/), not on the feed.
+'  docs/plans/ek2-py-inputs-plan.md stage A). On the feed (scripts/global_toc/).
 '  Sheet PY right after INPUT, one band per filled row of KIN_GRUP_TABLO (INPUT; No, Grup adi, Not, Kaynak,
 '  Kaynak grup no, Kinematik), in the 8'8 band layout of tools/foundation_build/PY_SAYFA.bas (THE ONE PLACE of the
 '  layout; the constants below are a copy, change them together). Row R_HDR of a band holds the group No (the key the
@@ -23,6 +23,9 @@ Option Explicit
 '  read-only and closed unsaved: p-y points and depths, t-z points and top / bottom, Q-z points; y / z / Pm never
 '  written); band = the one under the active cell on PY, else picked; points / depths already in the band are replaced
 '  after one Yes. The KKZE_<group> sheets link to the band (stage D, KKZE_GRUP 2026-12-11b).
+'  Window rows (owner 2026-12-14, merge): bands and geometry run from EK2_YAY 'Tablodan guncelle' through
+'  EK2_PY_BANT_TXT / EK2_PY_GEO_TXT (log text back); EK2_PY_BANTLAR / EK2_PY_GEOMETRI stay for scripts, without a row.
+'  The import ends with the EK-2 page refresh (KKZE_GRUP.KKZE_GATE_RUN, skipped when absent).
 '  Scripted, no dialog: EK2_PY_BANT_RUN reportFile [, clearWithData] (a band with values is kept unless clearWithData),
 '  EK2_PY_GEO_RUN reportFile, folder ("" = this workbook's folder), EK2_PY_AKTAR_RUN reportFile, No, srcPath
 '  [, overwrite] (points / depths in the band and overwrite False = STOPPED, nothing written).
@@ -31,11 +34,9 @@ Option Explicit
 ' ============================================================================
 
 Private Const SCRIPT_ID As String = "ek2-py"
-Private Const SCRIPT_VERSION As String = "2026-12-11c"
-Private Const SCRIPT_CHANGELOG As String = "The import report no longer notes a KKZE band copy (the KKZE sheets link to the band). 2026-12-11b: Band upkeep from the KKZE group table (a removed row's band cleared, after a question when it holds values) and the import of an A1_Py-Tz-Qz.xlsx file into a band. Before: New: PY sheet in EK-2 with one p-y / t-z / Q-z band per row of the KKZE group table (8'8 band layout), and the pull of D / sX / sY from the 8'8 / KA workbooks"
+Private Const SCRIPT_VERSION As String = "2026-12-14a"
+Private Const SCRIPT_CHANGELOG As String = "Window: bands and geometry pull run from the EK2_YAY row 'Tablodan guncelle' (their own rows removed); the curve import ends with the EK-2 page refresh. 2026-12-11c: The import report no longer notes a KKZE band copy (the KKZE sheets link to the band). 2026-12-11b: Band upkeep from the KKZE group table (a removed row's band cleared, after a question when it holds values) and the import of an A1_Py-Tz-Qz.xlsx file into a band. Before: New: PY sheet in EK-2 with one p-y / t-z / Q-z band per row of the KKZE group table (8'8 band layout), and the pull of D / sX / sY from the 8'8 / KA workbooks"
 Private Const MSG_TITLE As String = "EK2_PY"
-'@TOOL 38|Girdiler|PY bantlar\u0131n\u0131 g\u00FCncelle|EK2_PY.EK2_PY_BANTLAR||INPUT'taki KKZE Gruplar\u0131 tablosuna g\u00F6re PY sayfas\u0131ndaki p-y / t-z / Q-z bantlar\u0131n\u0131 g\u00FCnceller (8'8 d\u00FCzeni): bant\u0131 olmayan her dolu sat\u0131r i\u00E7in bo\u015F bir bant kurar; tablodan \u00E7\u0131kan bir No'nun band\u0131n\u0131, bantta yaz\u0131lm\u0131\u015F de\u011Fer yoksa siler, varsa \u00F6nce sorar (Hay\u0131r: bant kal\u0131r). No de\u011Fi\u015Firse eski No'nun band\u0131 \u00E7\u0131kan, yenisi yeni bant say\u0131l\u0131r. PY sayfas\u0131 yoksa \u00F6nce onu kurar. Kalan bantlar\u0131n de\u011Ferlerine dokunmaz.|
-'@TOOL 39|Girdiler|Geometriyi kaynaktan \u00E7ek|EK2_PY.EK2_PY_GEOMETRI||Her band\u0131n kaz\u0131k \u00E7ap\u0131 D ve aral\u0131klar\u0131 sX / sY de\u011Ferlerini kayna\u011F\u0131ndan (8'8 grup tablosu veya kenar ayak dosyas\u0131 KA1-KA4) okur ve banda yazar; dosyalar bu dosyan\u0131n klas\u00F6r\u00FCnde aran\u0131r. Grup etkisi \u03B2G ve Pm bu de\u011Ferlerden hesaplan\u0131r.|
 '@TOOL 39|Girdiler|PY e\u011Frilerini i\u00E7e aktar|EK2_PY.EK2_PY_AKTAR|PY|A1_Py-Tz-Qz.xlsx d\u00FCzenindeki bir dosyan\u0131n p-y e\u011Frilerini (P-Y bloklar\u0131n\u0131n statik y / p s\u00FCtunlar\u0131), t-z tabakalar\u0131n\u0131 (T-Z, z m / t kN/m) ve Q-z noktalar\u0131n\u0131 (Q-Z, z mm -> m / Q kN) PY sayfas\u0131nda bir grubun band\u0131na yazar. Bant: PY sayfas\u0131nda se\u00E7ili h\u00FCcrenin band\u0131, de\u011Filse sorulur. E\u011Fri derinliklerini ve t-z tabakalar\u0131n\u0131n \u00FCst / alt\u0131n\u0131 da yazar. Bantta nokta, derinlik veya \u00FCst / alt varsa \u00F6nce sorar. y_ST / y_EQ, z_ST / z_EQ ve Pm h\u00FCcrelerine dokunulmaz; bo\u015F kalanlar\u0131 sonu\u00E7ta listeler.|
 
 ' ---- band layout: copy of tools/foundation_build/PY_SAYFA.bas (THE ONE PLACE); change them together ----
@@ -103,15 +104,37 @@ End Sub
 
 Public Sub EK2_PY_AKTAR()
     askUser = True
-    ShowMsg ImportTop(0, "", False)
+    ShowMsg WithGate(ImportTop(0, "", False))
 End Sub
 
 ' scripted: g = the band's No, srcPath = the curve file; overwrite False stops (nothing written) when the band holds
 ' points / depths, True empties them first
 Public Sub EK2_PY_AKTAR_RUN(ByVal reportFile As String, ByVal g As Long, ByVal srcPath As String, Optional ByVal overwrite As Boolean = False)
     askUser = False
-    WriteReport reportFile, ImportTop(g, srcPath, overwrite)
+    WriteReport reportFile, WithGate(ImportTop(g, srcPath, overwrite))
 End Sub
+
+' chain steps for EK2_YAY 'Tablodan guncelle' (owner 2026-12-14): the log text comes back, ask = questions allowed
+Public Function EK2_PY_BANT_TXT(ByVal ask As Boolean, Optional ByVal clearWithData As Boolean = False) As String
+    askUser = ask
+    EK2_PY_BANT_TXT = BandsTop(clearWithData)
+End Function
+
+Public Function EK2_PY_GEO_TXT(ByVal ask As Boolean, Optional ByVal folder As String = "") As String
+    askUser = ask
+    EK2_PY_GEO_TXT = GeoTop(folder)
+End Function
+
+' after an import that ended OK: the EK-2 report pages follow (gates, print areas); skipped without KKZE_GRUP
+Private Function WithGate(ByVal s As String) As String
+    Dim r As Variant
+    WithGate = s
+    If Right$(s, 2) <> "OK" Then Exit Function
+    On Error Resume Next
+    r = Application.Run("'" & Replace(ThisWorkbook.Name, "'", "''") & "'!KKZE_GRUP.KKZE_GATE_RUN")
+    If Err.Number = 0 Then WithGate = s & vbLf & CStr(r)
+    Err.Clear
+End Function
 
 ' the band column of group No g on the PY sheet (0 = none); band starts 1, 1 + BW, ... up to the used range (gaps allowed)
 Public Function EK2_PY_BANT_SUTUN(ByVal g As Long) As Long
