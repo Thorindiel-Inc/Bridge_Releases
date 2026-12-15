@@ -27,7 +27,9 @@ Private Declare PtrSafe Function ApiSetFocus Lib "user32" Alias "SetFocus" (ByVa
 '     '@TOOL Order|Group|Title|Macro|Sheet|Description|key~label~type~default;key~label~type~default[|Module2,Module3]
 '     Order: sorts the list (10 DXF ... 140 updater; the group headings follow the order)
 '     Sheet: empty, or the sheet the macro runs on; ? = span letter (4?_KILIF)
-'     type: n number, c list (default = a/b/c, first entry is the default), s filled spans
+'     type: n number, c list (default = a/b/c, first entry is the default), s filled spans,
+'     w list whose entries a function of this workbook returns (default = Module.Function, text a/b/c; read with UiTxt),
+'     t text, may be empty (read with UiTxt)
 '     optional 5th part of a field, key~label~type~default~ctl=1,2 (2026-12-03a): the field shows only
 '     while the list field ctl is shown and has its entry 1 or 2 picked (1 = first entry); & joins parts
 '     that must all hold, / separates alternatives (yay=3/yay=2&model=1,3); the window
@@ -46,8 +48,8 @@ Private Declare PtrSafe Function ApiSetFocus Lib "user32" Alias "SetFocus" (ByVa
 ' ============================================================================
 
 Private Const SCRIPT_ID As String = "macro-panel"
-Private Const SCRIPT_VERSION As String = "2026-12-03a"
-Private Const SCRIPT_CHANGELOG As String = "A field can show only for some choices of a list field of its tool (5th part of its @TOOL field: ctl=1,2, & for and, / for or); the fields are laid out again when that list changes. 2026-11-30b: window laid out like the Theme A picture (version pill, scrolling tool list, PARAMETRELER and SONUCLAR boxes); the first window after an UPDATE builds; question box with tick boxes (UiTicks); tool rows come from the @TOOL lines of the modules; tools start in workbooks whose file name has an apostrophe; the picked tool shows its modules and versions"
+Private Const SCRIPT_VERSION As String = "2026-12-15a"
+Private Const SCRIPT_CHANGELOG As String = "Field types w (list read from the workbook) and t (text), read with UiTxt. 2026-12-03a: A field can show only for some choices of a list field of its tool (5th part of its @TOOL field: ctl=1,2, & for and, / for or); the fields are laid out again when that list changes. 2026-11-30b: window laid out like the Theme A picture (version pill, scrolling tool list, PARAMETRELER and SONUCLAR boxes); the first window after an UPDATE builds; question box with tick boxes (UiTicks); tool rows come from the @TOOL lines of the modules; tools start in workbooks whose file name has an apostrophe; the picked tool shows its modules and versions"
 Private Const FORM_VERSION As String = "2026-12-03a"
 Private Const ASK_VERSION As String = "2026-11-06d"
 Private Const F_PANEL As String = "frmPanel"
@@ -801,19 +803,22 @@ Private Sub DrawFields(ByVal spec As String)
             Set c = pForm.Controls.Add("Forms.Label.1", "q_" & q(0), True)
             c.BackStyle = 0: c.ForeColor = C_TEXT: c.WordWrap = False
             c.Font.Name = "Segoe UI": c.Font.Size = 9.5: c.Caption = U(CStr(q(1)))
-            If q(2) = "n" Then
+            If q(2) = "n" Or q(2) = "t" Then
                 Set c = pForm.Controls.Add("Forms.TextBox.1", "p_" & q(0), True)
-                c.Text = Remembered(CStr(q(0)), CStr(q(3)))
+                If q(2) = "t" Then c.Text = mid$(Remembered(CStr(q(0)), "=" & q(3)), 2) Else c.Text = Remembered(CStr(q(0)), CStr(q(3)))
                 c.TextAlign = 1
             Else
                 Set c = pForm.Controls.Add("Forms.ComboBox.1", "p_" & q(0), True)
                 c.style = 2
                 If q(2) = "s" Then
                     FillSpans c
+                ElseIf q(2) = "w" Then
+                    FillWorkbook c, CStr(q(3))
                 Else
                     For Each o In Split(q(3), "/"): c.AddItem U(CStr(o)): Next o
                 End If
                 keep = Remembered(CStr(q(0)), "0")
+                If q(2) = "w" Then keep = CStr(ListPos(c, mid$(keep, 2)))
                 If c.ListCount > 0 Then c.ListIndex = IIf(Val(keep) < c.ListCount, Val(keep), 0)
                 HookField c
             End If
@@ -900,6 +905,23 @@ Private Sub FillSpans(c As Object)
     Next i
 End Sub
 
+' entries of a w field: text a/b/c from a function of this workbook; an empty list when it is missing or fails
+Private Sub FillWorkbook(c As Object, ByVal fn As String)
+    Dim s As String, o As Variant
+    On Error Resume Next
+    s = CStr(Application.Run("'" & Replace(ThisWorkbook.Name, "'", "''") & "'!" & fn))
+    On Error GoTo 0
+    If s = "" Then Exit Sub
+    For Each o In Split(s, "/"): c.AddItem CStr(o): Next o
+End Sub
+
+Private Function ListPos(c As Object, ByVal txt As String) As Long
+    Dim i As Long
+    For i = 0 To c.ListCount - 1
+        If CStr(c.List(i)) = txt Then ListPos = i: Exit Function
+    Next i
+End Function
+
 Private Function Remembered(ByVal key As String, ByVal def As String) As String
     Dim n As String
     n = "PNL_" & curTool & "_" & key
@@ -934,6 +956,9 @@ Private Function ReadFields() As Boolean
             End If
             vals(fKey(i)) = Val(t)
             Remember fKey(i), c.Text
+        ElseIf fTyp(i) = "t" Or fTyp(i) = "w" Then
+            vals(fKey(i)) = CStr(c.Text)
+            Remember fKey(i), "=" & CStr(c.Text)      ' "=": an emptied field stays empty
         Else
             vals(fKey(i)) = c.ListIndex + 1
             If fTyp(i) = "s" Then vals(fKey(i)) = SpanNo(CStr(c.Text))
@@ -952,6 +977,11 @@ End Function
 
 Public Function UiHas(ByVal key As String) As Boolean
     If Not vals Is Nothing Then UiHas = vals.Exists(key)
+End Function
+
+Public Function UiTxt(ByVal key As String, ByVal def As String) As String
+    UiTxt = def
+    If UiHas(key) Then UiTxt = CStr(vals(key))
 End Function
 
 Public Function UiNum(ByVal key As String, ByVal def As Double) As Double
