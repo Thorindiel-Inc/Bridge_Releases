@@ -104,6 +104,16 @@ Option Explicit
 '  bridge Deprem was dropped and the bridge model must be read again; the marker stays in the stamp (a segment 'ENV_DEP
 '  empty, bridge read needed; ...') until the next bridge read. A group-model GSD read reads only the static rows of a
 '  pier whose seismic stamp is marked and keeps its seismic rows. Unmarked piers: exactly as 2026-11-27a.
+'  Eylemsizlik (owner 2026-12-17, docs/plans/abutment-inertial-axial-plan.md E1, E2, E6, E11), abutment workbooks only: window
+'  field Okunacak tesir = Eylemsizlik reads the axial forces of the envelope ENV_DEP_Y at the pile heads of the open model:
+'  the bridge model of MIDAS_KOPRU (PJCF COMMENT; group SG_KA_KAZIK, the abutment KA_SECIM) or an own abutment model (group
+'  KAZIK, else SG_KA_KAZIK, or the chosen elements). The piles are those of M_KAZIK_TABLO, matched by position (EYL_TOL):
+'  bridge model turned by the chord angle, own model in the axes of the KA model (a regular grid looks the same when turned,
+'  so the model axes cannot be checked; the scripted entries take an angle); another count or layout stops. Written: only
+'  the block Y:AP of KAZIK_UC, names M_KAZIK_EYL (No, Elem KA, Elem model, node, x KA, y KA, Min, Mak), _HAM, _DAMGA, _ADET,
+'  _KAYNAK, _DURUM (OK while the rows belong to the pile table, else 'okunmadi'), _OZET. The normal read never writes it.
+'  Before the write the window shows the model, the match, the members of ENV_DEP_Y and, for an own model, its masses.
+'  Entries: MIDAS_KAZIK_EYL_RUN, _EYL_PLANYAZ <report file> [, 1 / 3, list, angle], MIDAS_KAZIK_EYL_TEST_YAZ (no model).
 '  MAPI key: read by MIDAS_CORE (G_MAPI_KEY, INPUT!T3, MIDAS_MAPI_KEY, asked; memory only).
 '  Test entries: MIDAS_KAZIK_RUN <report file> [, 1 / 2 / 3, list] (no questions), MIDAS_KAZIK_PLAN [1 / 2 / 3,
 '  list] (piles and envelopes of the open model; nothing is read from the result tables or written),
@@ -119,11 +129,11 @@ Option Explicit
 ' ============================================================================
 
 Private Const SCRIPT_ID As String = "midas-pile-loads"
-Private Const SCRIPT_VERSION As String = "2026-12-03a"
-Private Const SCRIPT_CHANGELOG As String = "Group mode (8'8): Deprem pile-head forces (ENV_DEP) also from the whole-bridge model of MIDAS_KOPRU with piles, for every or the ticked groups, rows kept by pier + pile No, Servis / Dayanim stay from the group model; GSD rows of the same; a later group-model read keeps the bridge Deprem and bridge GSD seismic rows of a pier; Foundation workbook with group sheets (8'8): every pier of the group (ENV_SER_<pier> ...) into the group's MIDAS_ data sheet, a stamp per pier; GSD loads per pier; pages by TEMEL_GRUP; The stamp names, for each kept envelope, the read it came from; Foundation workbook (8'8): KAZIK_UC with 2_KAZIK and GEO_KAZIK; New tool: pile forces for GSD into the load block of MIDAS_CIKTISI_KAZIK; Pile choice: group KAZIK, + added or only chosen; Reads the envelopes of the open model, keeps the others for the same piles; New: pile-head envelope loads into KAZIK_UC, report tables grow with the pile count"
+Private Const SCRIPT_VERSION As String = "2026-12-17a"
+Private Const SCRIPT_CHANGELOG As String = "Abutment workbooks: window field Okunacak tesir; Eylemsizlik reads the pile axials of ENV_DEP_Y from the global bridge model (MIDAS_KOPRU 2026-12-17a) or from the abutment's own seismic model into its own columns of KAZIK_UC, piles matched by position; every other read unchanged. 2026-12-03a: Group mode (8'8): Deprem pile-head forces (ENV_DEP) also from the whole-bridge model of MIDAS_KOPRU with piles, for every or the ticked groups, rows kept by pier + pile No, Servis / Dayanim stay from the group model; GSD rows of the same; a later group-model read keeps the bridge Deprem and bridge GSD seismic rows of a pier; Foundation workbook with group sheets (8'8): every pier of the group (ENV_SER_<pier> ...) into the group's MIDAS_ data sheet, a stamp per pier; GSD loads per pier; pages by TEMEL_GRUP; The stamp names, for each kept envelope, the read it came from."
 Private Const SCRIPT_NEEDS As String = "midas-core"   ' UPDATE adds this module when the workbook lacks it
 ' macro-window row(s) of this module (PANEL reads them): order|group|title|macro|sheet|text|fields[|modules]
-'@TOOL 84|MIDAS sonu\u00E7lar\u0131|Kaz\u0131k u\u00E7 y\u00FCkleri|MIDAS_KAZIK_OKU||Civil NX'te a\u00E7\u0131k modelden kaz\u0131k ba\u015Flar\u0131n\u0131n zarf y\u00FCklerini (ENV_SER / ENV_STR / ENV_DEP, en b\u00FCy\u00FCk ve en k\u00FC\u00E7\u00FCk) okur: kenar ayak dosyas\u0131nda KAZIK_UC sayfas\u0131na; temel gruplu dosyada etkin sayfan\u0131n grubunun (de\u011Filse sorulur) MIDAS_ veri sayfas\u0131na, her ayak kendi zarflar\u0131yla (ENV_SER_<ayak> ...). Rapor tablolar\u0131 kaz\u0131k say\u0131s\u0131na g\u00F6re b\u00FCy\u00FCr. Kaz\u0131klar alan\u0131: KAZIK grubu, gruba ek elemanlar ya da yaln\u0131z se\u00E7ilen elemanlar; liste, Civil NX'te se\u00E7ili elemanlarla dolu sorulur. Modele bir \u015Fey yazmaz. K\u00F6pr\u00FC modeli (MIDAS_KOPRU) a\u00E7\u0131ksa se\u00E7ilen gruplar\u0131n ayaklar\u0131na yaln\u0131z deprem (ENV_DEP) okunur.|kazik~Kaz\u0131klar~c~KAZIK grubu/KAZIK grubu + ek/Yaln\u0131z se\u00E7ilen;grup~Gruplar (k\u00F6pr\u00FC modeli)~c~T\u00FCm\u00FC/Se\u00E7ili gruplar
+'@TOOL 84|MIDAS sonu\u00E7lar\u0131|Kaz\u0131k u\u00E7 y\u00FCkleri|MIDAS_KAZIK_OKU||Civil NX'te a\u00E7\u0131k modelden kaz\u0131k ba\u015Flar\u0131n\u0131n zarf y\u00FCklerini okur. Kenar ayak modeli: ENV_SER / ENV_STR / ENV_DEP, kenar ayak dosyas\u0131nda KAZIK_UC'ye, temel gruplu dosyada grubun MIDAS_ sayfas\u0131na (k\u00F6pr\u00FC modelinden yaln\u0131z ENV_DEP). Eylemsizlik (yaln\u0131z kenar ayak dosyas\u0131): genel modelden ya da kenar aya\u011F\u0131n kendi deprem modelinden ENV_DEP_Y, yaln\u0131z Eylemsizlik s\u00FCtunlar\u0131na; kaz\u0131klar konumla e\u015Flenir. Kaz\u0131k listesi Civil NX'te se\u00E7ili elemanlarla sorulur. Modele bir \u015Fey yazmaz.|tesir~Okunacak tesir~c~Kenar ayak modeli/Eylemsizlik (ENV_DEP_Y);kazik~Kaz\u0131klar~c~KAZIK grubu/KAZIK grubu + ek/Yaln\u0131z se\u00E7ilen;grup~Gruplar (k\u00F6pr\u00FC modeli)~c~T\u00FCm\u00FC/Se\u00E7ili gruplar
 '@TOOL 85|MIDAS sonu\u00E7lar\u0131|Kaz\u0131k tesirleri (GSD)|MIDAS_KAZIK_GSD_OKU||Civil NX'te a\u00E7\u0131k modelden kaz\u0131k elemanlar\u0131n\u0131n tesirlerini (zarflar\u0131n kombinasyonlar\u0131, tek tek) GSD y\u00FCk blo\u011Funa okur (MIDAS_CIKTISI_KAZIK ya da temel grubunun MIDAS_ veri sayfas\u0131; grupta her ayak ayr\u0131 sat\u0131rlarla): ad, Pu, My, Mz, Vy, Vz, T. Statik ve deprem modeli ayr\u0131 ayr\u0131 okunur, di\u011Ferinin sat\u0131rlar\u0131 kal\u0131r. Elemanlar: kaz\u0131k ba\u015Flar\u0131, ba\u015Flar + ek ya da yaln\u0131z se\u00E7ilen; liste, Civil NX'te se\u00E7ili elemanlarla dolu sorulur. Modele bir \u015Fey yazmaz. K\u00F6pr\u00FC modelinde (MIDAS_KOPRU) se\u00E7ilen gruplar\u0131n deprem sat\u0131rlar\u0131 okunur, statik sat\u0131rlar kal\u0131r.|kazik~Elemanlar~c~Kaz\u0131k ba\u015Flar\u0131/Kaz\u0131k ba\u015Flar\u0131 + ek/Yaln\u0131z se\u00E7ilen;grup~Gruplar (k\u00F6pr\u00FC modeli)~c~T\u00FCm\u00FC/Se\u00E7ili gruplar
 
 Private Const MSG_TITLE As String = "MIDAS_KAZIK"
@@ -169,6 +179,10 @@ Private Const BR_ENV As String = "ENV_DEP"               ' its seismic envelope 
 Private Const BR_TOL As Double = 0.01                    ' m: one row of piles, the spacing check, distinct block centres
 Private Const BR_ANG_TOL As Double = 0.001               ' deg: one element ANGLE per pier
 Private Const BR_PI As Double = 3.14159265358979
+Private Const EYL_ENV As String = "ENV_DEP_Y"            ' envelope of the Y-main combinations (Eylemsizlik)
+Private Const EYL_GROUP As String = "SG_KA_KAZIK"        ' abutment piles of the bridge model
+Private Const EYL_TOL As Double = 0.02                   ' m: position match of a pile
+Private Const EYL_GAP As Double = 12#                    ' m: piles nearer than this are of one abutment
 Private Const BR_MARK As String = "Kopru modeli: "        ' start of a bridge read's stamp: its Deprem stays (owner 2026-12-03)
 Private Const BR_DROP As String = " empty, bridge read needed; bridge Deprem was from: "   ' after ENV_DEP: keeps the mark
 Private Const N_NPX As String = "T_KAZIK_ADET_X"         ' group-row inputs of 8'8 (as MIDAS_TEMEL reads them)
@@ -183,7 +197,11 @@ Private mLog As String
 Public Sub MIDAS_KAZIK_OKU()
     Dim s As String
     mScripted = False
-    s = RunRead(False, UiIdx("kazik", MODE_GROUP), "")
+    If UiIdx("tesir", 1) = 2 Then
+        s = RunEyl(False, UiIdx("kazik", MODE_GROUP), "", 0)
+    Else
+        s = RunRead(False, UiIdx("kazik", MODE_GROUP), "")
+    End If
     UiMsg s, IIf(Left$(s, 8) = "STOPPED:", vbExclamation, vbInformation), MSG_TITLE
 End Sub
 
@@ -3520,4 +3538,424 @@ Private Function U(ByVal s As String) As String
         p = InStr(p + 1, s, "\u")
     Loop
     U = s
+End Function
+
+' ============================================================================
+'  EYLEMSIZLIK: pile axial loads of the transverse inertial interaction (8.6.7), owner 2026-12-17,
+'  docs/plans/abutment-inertial-axial-plan.md. Contract in the header of this module.
+' ============================================================================
+Public Sub MIDAS_KAZIK_EYL_RUN(ByVal reportFile As String, Optional ByVal pileMode As Long = 1, Optional ByVal pileList As String = "", Optional ByVal rotDeg As Double = 0)
+    mScripted = True
+    WriteText reportFile, RunEyl(False, pileMode, pileList, rotDeg)
+End Sub
+
+Public Sub MIDAS_KAZIK_EYL_PLANYAZ(ByVal reportFile As String, Optional ByVal pileMode As Long = 1, Optional ByVal pileList As String = "", Optional ByVal rotDeg As Double = 0)
+    mScripted = True
+    WriteText reportFile, RunEyl(True, pileMode, pileList, rotDeg)
+End Sub
+
+' the empty Eylemsizlik block (headers, names, state cell) for the layout script tools/ka_eyl_layout.ps1; "OK" or the fault
+Public Function MIDAS_KAZIK_EYL_CERCEVE() As String
+    Dim v As Variant, n As Long
+    On Error GoTo Fail
+    EylFrame EylSheet(v, n)
+    MIDAS_KAZIK_EYL_CERCEVE = "OK"
+    Exit Function
+Fail:
+    MIDAS_KAZIK_EYL_CERCEVE = "STOPPED: " & Err.Description
+End Function
+
+' test without a model: heads made from the piles of KAZIK_UC turned by rotDeg and shifted by dx, dy, numbered backwards
+' from 90001, force of the pile in row i = 5000 + i / 5500 + i (+ addP) compression; nDrop piles left out, stretch = factor
+' on the spacing, matchRot = the angle the match is told (default rotDeg)
+Public Sub MIDAS_KAZIK_EYL_TEST_YAZ(ByVal reportFile As String, Optional ByVal rotDeg As Double = 0, Optional ByVal dx As Double = 0, Optional ByVal dy As Double = 0, Optional ByVal addP As Double = 0, _
+        Optional ByVal nDrop As Long = 0, Optional ByVal stretch As Double = 1, Optional ByVal matchRot As Double = -999, Optional ByVal tag As String = "")
+    Dim uc As Worksheet, v As Variant, n As Long, i As Long, e As Long, heads As Collection, res As Object, mp As Variant, c As Double, s As Double, t As String
+    On Error GoTo Fail
+    mScripted = True: mLog = ""
+    Set uc = EylSheet(v, n)
+    Set heads = New Collection
+    Set res = CreateObject("Scripting.Dictionary")
+    c = Cos(rotDeg * BR_PI / 180#): s = Sin(rotDeg * BR_PI / 180#)
+    For i = n To 1 + nDrop Step -1
+        e = 90001 + n - i
+        heads.Add Array(e, e, dx + stretch * (c * v(i, 4) - s * v(i, 5)), dy + stretch * (s * v(i, 4) + c * v(i, 5)), "I")
+        res(e & "|" & EYL_ENV & "|max") = Array(-(5000 + i + addP), 1, 2, 3, 4, 5, "I[" & e & "]")
+        res(e & "|" & EYL_ENV & "|min") = Array(-(5500 + i + addP), 1, 2, 3, 4, 5, "I[" & e & "]")
+    Next i
+    mp = EylMatch(v, n, heads, IIf(matchRot = -999, rotDeg, matchRot))
+    If tag = "" Then tag = "TEST | " & Format$(Now, "yyyy-mm-dd hh:nn")
+    t = EylWrite(uc, v, n, heads, mp, res, tag, "test (MIDAS_KAZIK_EYL_TEST_YAZ)")
+    WriteText reportFile, "Done. " & t & mLog
+    Exit Sub
+Fail:
+    Application.ScreenUpdating = True
+    WriteText reportFile, "STOPPED: " & Err.Description & IIf(Len(mLog) > 0, vbCrLf & mLog, "")
+End Sub
+
+Private Function RunEyl(ByVal planOnly As Boolean, ByVal pileMode As Long, ByVal pileList As String, ByVal rotDeg As Double) As String
+    Dim wb As Workbook, uc As Worksheet, v As Variant, n As Long, t As String, pj As String, tag As String, lc As Object, k As Variant, hasY As Boolean, hasD As Boolean
+    Dim bridge As Boolean, heads As Collection, src As String, mp As Variant, ans As Variant, info As String, keys As String, h As Variant, res As Object, s As String, i As Long, side As Long
+    On Error GoTo Fail
+    mLog = ""
+    Set wb = ThisWorkbook
+    t = TemelTipi(wb)
+    If Not GroupMode(wb) And Len(t) > 0 And t <> "KAZIKLI" Then RunEyl = "STOPPED: the foundation type is " & t & ", not KAZIKLI: the pile sheets are hidden, nothing was read.": Exit Function
+    Set uc = EylSheet(v, n)
+
+    ' ---- the model ----
+    If Not McGetKey(wb, Not mScripted, MSG_TITLE) Then RunEyl = "STOPPED: no MAPI key: nothing was read.": Exit Function
+    Logp "Civil NX: model"
+    If Not Api("GET", "db/PJCF", "", pj) Then
+        If Left$(pj, 10) = "HTTP error" Or pj = "" Then RunEyl = "STOPPED: Civil NX does not answer (is it open, is the MAPI connected?). " & Left$(pj, 200): Exit Function
+        pj = ""
+    End If
+    tag = ModelTag(pj)
+    bridge = (InStr(1, PjComment(pj), BR_ID, vbBinaryCompare) > 0)
+    Logp "Civil NX: combinations"
+    Set lc = TableGet("LCOM-GEN")
+    If lc Is Nothing Then Err.Raise vbObjectError + 4, , "The open model (" & tag & ") has no load combinations (db/LCOM-GEN)."
+    For Each k In lc.keys
+        If UCase$(CStr(lc(k)("NAME"))) = EYL_ENV Then hasY = True
+        If UCase$(CStr(lc(k)("NAME"))) = BR_ENV Then hasD = True
+    Next k
+    If Not hasY Then Err.Raise vbObjectError + 5, , "The open model (" & tag & ") has no envelope " & EYL_ENV & " (the Y-main combinations, 100 % across + 30 % along)" & _
+        IIf(bridge, ": build it with MIDAS_KOPRU 2026-12-17a or later, Sismik, Kenar ayak = Kazikli model.", IIf(hasD, "; its " & BR_ENV & " holds every seismic combination and is not used for this table: add the envelope to the model.", ": add it to the model."))
+
+    ' ---- the piles and their match ----
+    If pileMode <> MODE_GROUP Then pileMode = MODE_ONLY
+    If pileMode = MODE_ONLY And Not bridge And Not mScripted Then
+        Logp "Civil NX: selected elements"
+        ans = AskPiles("", MODE_ONLY, False)
+        If VarType(ans) = vbBoolean Then RunEyl = "STOPPED: nothing was read.": Exit Function
+        pileList = CStr(ans)
+    End If
+    Logp "Civil NX: piles (elements, nodes)"
+    If bridge Then
+        side = EylSide(wb)
+        Set heads = EylBridgeHeads(side, rotDeg, src)
+    ElseIf pileMode = MODE_GROUP Then
+        Set heads = EylGroupHeads(src)
+    Else
+        Set heads = PileHeads(src, MODE_ONLY, pileList)
+    End If
+    mp = EylMatch(v, n, heads, rotDeg)
+    h = heads(mp(1))
+    info = "Model: " & tag & vbCrLf & "Recognised as: " & IIf(bridge, "global bridge model of MIDAS_KOPRU, abutment A" & side, "own abutment model") & vbCrLf & _
+        "Piles: " & n & " of " & n & " matched by position (" & src & ")" & vbCrLf & _
+        "  e.g. KA element " & v(1, 2) & " = model element " & h(0) & " (x " & Format$(h(2), "0.00") & ", y " & Format$(h(3), "0.00") & ")" & vbCrLf
+    If Not bridge Then info = info & "  The model is taken with the axes of the KA model" & IIf(rotDeg = 0, "", " turned by " & rotDeg & " deg") & _
+        " (x across, y along the bridge): a regular grid looks the same when turned, so check this." & vbCrLf
+    info = info & EylMembers(lc)
+    If Not bridge Then info = info & EylMassInfo()
+    If UiStopped() Then RunEyl = "STOPPED: by the user.": Exit Function
+
+    If planOnly Then
+        s = "PLAN (nothing read or written). " & info & "KA element = model element, node, x, y" & vbCrLf
+        For i = 1 To n
+            h = heads(mp(i))
+            s = s & "  " & v(i, 2) & " = " & h(0) & ", " & h(1) & ", " & Format$(h(2), "0.000") & ", " & Format$(h(3), "0.000") & vbCrLf
+        Next i
+        RunEyl = s & mLog
+        Exit Function
+    End If
+    If Not mScripted Then
+        If UiMsg(info & vbCrLf & "Only the Eylemsizlik columns of " & SH_UC & " are written. Continue?", vbOKCancel + vbQuestion, MSG_TITLE) <> vbOK Then RunEyl = "STOPPED: nothing was read.": Exit Function
+    End If
+
+    ' ---- forces ----
+    For i = 1 To n
+        h = heads(mp(i))
+        keys = keys & IIf(keys = "", "", ",") & h(0)
+    Next i
+    Set res = CreateObject("Scripting.Dictionary")
+    Logp "Civil NX: pile-head forces (max)"
+    ReadTable keys, "max", res, EYL_ENV
+    Logp "Civil NX: pile-head forces (min)"
+    ReadTable keys, "min", res, EYL_ENV
+    If UiStopped() Then RunEyl = "STOPPED: by the user (nothing was written).": Exit Function
+    Logp "Workbook: " & SH_UC
+    s = EylWrite(uc, v, n, heads, mp, res, IIf(bridge, BR_MARK, "") & tag & " | " & Format$(Now, "yyyy-mm-dd hh:nn") & " [" & EYL_ENV & "]", src)
+    RunEyl = "Done. " & info & s & mLog
+    Exit Function
+Fail:
+    Application.ScreenUpdating = True
+    RunEyl = "STOPPED: " & Err.Description & IIf(Len(mLog) > 0, vbCrLf & mLog, "")
+End Function
+
+' KAZIK_UC with its pile table (v = rows 1..n of M_KAZIK_TABLO): the piles the Eylemsizlik rows belong to; writes nothing
+Private Function EylSheet(ByRef v As Variant, ByRef n As Long) As Worksheet
+    Dim uc As Worksheet
+    If GroupMode(ThisWorkbook) Then Err.Raise vbObjectError + 60, , "Eylemsizlik is read into an abutment workbook (KA) only. In this workbook choose Kenar ayak modeli; the bridge model is recognised there."
+    Set uc = SheetOf(ThisWorkbook, SH_UC)
+    If uc Is Nothing Then Err.Raise vbObjectError + 60, , "This workbook has no sheet " & SH_UC & "."
+    CheckUcLayout uc
+    n = CLng(NumOr0(McAnchor(uc, "M_KAZIK_ADET", "B3").Value))
+    If n < 2 Then Err.Raise vbObjectError + 60, , SH_UC & " holds no piles yet: read the abutment model first (Okunacak tesir = Kenar ayak modeli), the Eylemsizlik rows follow its piles."
+    v = McAnchor(uc, "M_KAZIK_TABLO", "A8:M1007").Resize(n).Value
+    Set EylSheet = uc
+End Function
+
+' the Eylemsizlik block right of the raw table (Y:AP), headers and names written on first use; stops when something else
+' is there
+Private Sub EylFrame(uc As Worksheet)
+    Dim tbl As Range, raw As Range, r As Range
+    Set tbl = McAnchor(uc, "M_KAZIK_EYL", "Y8:AF1007")
+    Set raw = McAnchor(uc, "M_KAZIK_EYL_HAM", "AH8:AP2007")
+    If tbl.Columns.Count <> 8 Or tbl.Rows.Count < MAX_PILES Or tbl.Row < 8 Then Err.Raise vbObjectError + 61, , "Name M_KAZIK_EYL must be 8 columns and " & MAX_PILES & " rows, from row 8 or below."
+    If raw.Columns.Count <> 9 Or raw.Rows.Count < 2 * MAX_PILES Then Err.Raise vbObjectError + 61, , "Name M_KAZIK_EYL_HAM must be 9 columns and " & 2 * MAX_PILES & " rows."
+    If CellTxt(tbl.Cells(0, 2).Value) = "Elem (KA)" And CellTxt(raw.Cells(0, 1).Value) = "Elem" Then Exit Sub
+    Set r = uc.Range(tbl.Cells(-6, 1), raw.Cells(raw.Rows.Count, 9))
+    If Application.WorksheetFunction.CountA(r) > 0 Then Err.Raise vbObjectError + 61, , SH_UC & " " & r.Address(False, False) & " is not empty and is not the Eylemsizlik block: nothing was written."
+    tbl.Cells(-6, 1).Value = U("EYLEMS\u0130ZL\u0130K (ENV_DEP_Y: genel model ya da kenar aya\u011F\u0131n kendi deprem modeli)")
+    McAnchor(uc, "M_KAZIK_EYL_DAMGA", "Z2").Offset(0, -1).Value = "Model"
+    McAnchor(uc, "M_KAZIK_EYL_ADET", "Z3").Offset(0, -1).Value = U("Kaz\u0131k say\u0131s\u0131")
+    McAnchor(uc, "M_KAZIK_EYL_KAYNAK", "Z4").Offset(0, -1).Value = U("Kaz\u0131k listesi")
+    ' OK only while the rows belong to the piles of the pile table (same count, same elements in order, same places)
+    With McAnchor(uc, "M_KAZIK_EYL_DURUM", "Z5")
+        .Offset(0, -1).Value = "Durum"
+        .Formula = "=IF(IFERROR(AND(N(M_KAZIK_EYL_ADET)>0,N(M_KAZIK_EYL_ADET)=N(M_KAZIK_ADET),SUMPRODUCT(--(INDEX(M_KAZIK_EYL,0,2)<>INDEX(M_KAZIK_TABLO,0,2)))=0," & _
+            "SUMPRODUCT(--(ABS(INDEX(M_KAZIK_EYL,0,5)-INDEX(M_KAZIK_TABLO,0,4))+ABS(INDEX(M_KAZIK_EYL,0,6)-INDEX(M_KAZIK_TABLO,0,5))>0.001))=0),FALSE),""OK"",""" & U("okunmad\u0131") & """)"
+    End With
+    With McAnchor(uc, "M_KAZIK_EYL_OZET", "AE5:AF5")
+        .Cells(1, 0).Value = "Min / Mak"
+        .Cells(1, 1).Formula = "=IF(M_KAZIK_EYL_DURUM=""OK"",MIN(INDEX(M_KAZIK_EYL,0,7)),"""")"
+        .Cells(1, 2).Formula = "=IF(M_KAZIK_EYL_DURUM=""OK"",MAX(INDEX(M_KAZIK_EYL,0,8)),"""")"
+    End With
+    tbl.Cells(-1, 7).Value = "Eylemsizlik (kN)"
+    raw.Cells(0, 1).Resize(1, 9).Value = Array("Elem", "Load", "Part", "Axial", "Shear-y", "Shear-z", "Torsion", "Moment-y", "Moment-z")
+    tbl.Cells(0, 1).Resize(1, 8).Value = Array("No", "Elem (KA)", "Elem (model)", U("D\u00FC\u011F\u00FCm"), "x KA (m)", "y KA (m)", "Min", "Mak")
+End Sub
+
+' rows of the Eylemsizlik block in the order of the pile table; nothing outside the block is written
+Private Function EylWrite(uc As Worksheet, v As Variant, ByVal n As Long, heads As Collection, mp As Variant, res As Object, ByVal stamp As String, ByVal src As String) As String
+    Dim out() As Variant, rw() As Variant, i As Long, r As Long, h As Variant, f As Variant, sd As Variant, j As Long, c As Long, tbl As Range, raw As Range, mn As Double, mx As Double
+    ReDim out(1 To n, 1 To 8)
+    ReDim rw(1 To 2 * n, 1 To 9)
+    For i = 1 To n
+        h = heads(mp(i))
+        out(i, 1) = i: out(i, 2) = v(i, 2): out(i, 3) = h(0): out(i, 4) = h(1): out(i, 5) = v(i, 4): out(i, 6) = v(i, 5)
+        c = 6
+        For Each sd In Array("max", "min")
+            c = c + 1: r = r + 1
+            f = ForceOf(res, h, EYL_ENV, CStr(sd))
+            out(i, c) = Round(-f(0), 2)                ' compression +: Min from (max), Mak from (min)
+            rw(r, 1) = h(0): rw(r, 2) = EYL_ENV & "(" & sd & ")": rw(r, 3) = f(6): rw(r, 4) = f(0)
+            For j = 1 To 5: rw(r, 4 + j) = f(j): Next j
+        Next sd
+        If i = 1 Or out(i, 7) < mn Then mn = out(i, 7)
+        If i = 1 Or out(i, 8) > mx Then mx = out(i, 8)
+    Next i
+    Application.ScreenUpdating = False
+    EylFrame uc
+    Set tbl = McAnchor(uc, "M_KAZIK_EYL", "Y8:AF1007"): Set raw = McAnchor(uc, "M_KAZIK_EYL_HAM", "AH8:AP2007")
+    tbl.ClearContents
+    raw.ClearContents
+    tbl.Resize(n).Value = out
+    raw.Resize(2 * n).Value = rw
+    McAnchor(uc, "M_KAZIK_EYL_DAMGA", "Z2").Value = stamp
+    McAnchor(uc, "M_KAZIK_EYL_ADET", "Z3").Value = n
+    McAnchor(uc, "M_KAZIK_EYL_KAYNAK", "Z4").Value = src
+    Application.Calculate
+    Application.ScreenUpdating = True
+    EylWrite = SH_UC & ": Eylemsizlik of " & n & " piles, Min " & mn & " / Mak " & mx & " kN (compression +), durum " & CellTxt(McAnchor(uc, "M_KAZIK_EYL_DURUM", "Z5").Value) & "." & vbCrLf
+End Function
+
+' heads index per KA pile row: the pile table (x across, y along) turned by rotDeg and shifted must lie on the model heads
+' within EYL_TOL, every pile once; another count or another layout stops
+Private Function EylMatch(v As Variant, ByVal n As Long, heads As Collection, ByVal rotDeg As Double) As Variant
+    Dim px() As Double, py() As Double, hx() As Double, hy() As Double, mp() As Long, used() As Boolean, i As Long, j As Long, c As Double, s As Double, h As Variant
+    Dim ax As Double, ay As Double, bx As Double, by As Double, best As Double, d As Double, jb As Long, worst As Double, iw As Long
+    If heads.Count <> n Then Err.Raise vbObjectError + 62, , "The open model has " & heads.Count & " piles, " & SH_UC & " holds " & n & ": the layouts must be the same (read the abutment model again when its piles changed). Nothing was written."
+    ReDim px(1 To n): ReDim py(1 To n): ReDim hx(1 To n): ReDim hy(1 To n): ReDim mp(1 To n): ReDim used(1 To n)
+    c = Cos(rotDeg * BR_PI / 180#): s = Sin(rotDeg * BR_PI / 180#)
+    For i = 1 To n
+        px(i) = c * NumOr0(v(i, 4)) - s * NumOr0(v(i, 5)): py(i) = s * NumOr0(v(i, 4)) + c * NumOr0(v(i, 5))
+        h = heads(i)
+        hx(i) = h(2): hy(i) = h(3)
+        ax = ax + px(i) / n: ay = ay + py(i) / n: bx = bx + hx(i) / n: by = by + hy(i) / n
+    Next i
+    iw = 1
+    For i = 1 To n
+        best = -1: jb = 0
+        For j = 1 To n
+            If Not used(j) Then
+                d = Sqr((px(i) - ax - hx(j) + bx) ^ 2 + (py(i) - ay - hy(j) + by) ^ 2)
+                If best < 0 Or d < best Then best = d: jb = j
+            End If
+        Next j
+        used(jb) = True: mp(i) = jb
+        If best > worst Then worst = best: iw = i
+    Next i
+    If worst > EYL_TOL Then Err.Raise vbObjectError + 62, , "The pile layout of the open model is not that of " & SH_UC & ": KA element " & v(iw, 2) & " has no pile within " & EYL_TOL & " m (nearest " & Format$(worst, "0.000") & _
+        " m, after moving one group onto the other" & IIf(rotDeg = 0, "", ", turned by " & Format$(rotDeg, "0.00") & " deg") & "). An own model must use the axes of the KA model (x across, y along the bridge). Nothing was written."
+    EylMatch = mp
+End Function
+
+' abutment of this workbook: KA_SECIM A1 / A2
+Private Function EylSide(wb As Workbook) As Long
+    Dim nm As Name, t As String
+    Set nm = WbName(wb, "KA_SECIM")
+    If Not nm Is Nothing Then t = UCase$(CellTxt(nm.RefersToRange.Cells(1, 1).Value))
+    If t <> "A1" And t <> "A2" Then Err.Raise vbObjectError + 63, , "KA_SECIM of this workbook is '" & t & "', not A1 or A2: the abutment of the bridge model is not known."
+    EylSide = CLng(Mid$(t, 2))
+End Function
+
+' elements of a structure group as dictionary keys; Nothing when the group is missing or empty
+Private Function EylGroup(gr As Object, ByVal nm As String) As Object
+    Dim k As Variant, d As Object, e As Variant, el As Variant
+    If gr Is Nothing Then Exit Function
+    For Each k In gr.keys
+        If StrComp(CStr(gr(k)("NAME")), nm, vbTextCompare) = 0 Then
+            If Not gr(k).Exists("E_LIST") Then Exit Function
+            el = gr(k)("E_LIST")
+            If Not IsArray(el) Then Exit Function
+            Set d = CreateObject("Scripting.Dictionary")
+            For Each e In el
+                d(CStr(CLng(NumOr0(e)))) = True
+            Next e
+            If d.Count > 0 Then Set EylGroup = d
+            Exit Function
+        End If
+    Next k
+End Function
+
+' own model: the piles of group KAZIK, else of SG_KA_KAZIK
+Private Function EylGroupHeads(ByRef src As String) As Collection
+    Dim gr As Object, ev As Object, nd As Object, els As Object, nm As String
+    Set gr = TableGet("GRUP"): Set ev = TableGet("ELEM"): Set nd = TableGet("NODE")
+    If ev Is Nothing Or nd Is Nothing Then Err.Raise vbObjectError + 7, , "Elements or nodes could not be read."
+    nm = PILE_GROUP
+    Set els = EylGroup(gr, nm)
+    If els Is Nothing Then nm = EYL_GROUP: Set els = EylGroup(gr, nm)
+    If els Is Nothing Then Err.Raise vbObjectError + 7, , "The open model has no structure group " & PILE_GROUP & " or " & EYL_GROUP & " with elements: make one with the abutment piles, or choose the third entry of the field Kaziklar."
+    Set EylGroupHeads = ChainHeads(els, ev, nd, nm, False)
+    src = "structure group " & nm & ", head = upper end"
+End Function
+
+' bridge model: the piles of abutment side in SG_KA_KAZIK (both abutments are in it). The heads fall into one or two
+' clusters (EYL_GAP apart); A1 lies before the middle of the model along the chord, A2 after it. rotDeg = the turn from
+' the KA axes (x across, y toward the span) to the bridge axes: y = +chord at A1, -chord at A2 (MIDAS_KOPRU KgPlace);
+' the chord angle is -ANGLE of the pile elements
+Private Function EylBridgeHeads(ByVal side As Long, ByRef rotDeg As Double, ByRef src As String) As Collection
+    Dim gr As Object, ev As Object, nd As Object, els As Object, hd As Collection, cl() As Long, n As Long, i As Long, j As Long, nc As Long, grew As Boolean, x() As Double, y() As Double, el() As Long
+    Dim k As Variant, h As Variant, mx As Double, my As Double, m As Long, phi As Double, q As Long, cx As Double, cy As Double, cn As Long, t As Double, got As Long, out As Collection, a As Double
+    Set gr = TableGet("GRUP"): Set ev = TableGet("ELEM"): Set nd = TableGet("NODE")
+    If ev Is Nothing Or nd Is Nothing Then Err.Raise vbObjectError + 7, , "Elements or nodes could not be read."
+    Set els = EylGroup(gr, EYL_GROUP)
+    If els Is Nothing Then Err.Raise vbObjectError + 64, , "The open bridge model has no abutment piles (structure group " & EYL_GROUP & "): build it with Kenar ayak = Kazikli model."
+    Set hd = ChainHeads(els, ev, nd, EYL_GROUP, False)
+    n = hd.Count
+    ReDim cl(1 To n): ReDim x(1 To n): ReDim y(1 To n): ReDim el(1 To n)
+    For i = 1 To n
+        h = hd(i): el(i) = h(0): x(i) = h(2): y(i) = h(3)
+    Next i
+    For i = 1 To n
+        If cl(i) = 0 Then
+            nc = nc + 1: cl(i) = nc
+            Do
+                grew = False
+                For j = 1 To n
+                    If cl(j) = 0 Then
+                        For q = 1 To n
+                            If cl(q) = nc And Sqr((x(j) - x(q)) ^ 2 + (y(j) - y(q)) ^ 2) < EYL_GAP Then cl(j) = nc: grew = True: Exit For
+                        Next q
+                    End If
+                Next j
+            Loop While grew
+        End If
+    Next i
+    If nc > 2 Then Err.Raise vbObjectError + 64, , "The piles of " & EYL_GROUP & " form " & nc & " groups, at most 2 abutments are expected."
+    For Each k In nd.keys
+        mx = mx + NodeC(nd, CLng(k), "X"): my = my + NodeC(nd, CLng(k), "Y"): m = m + 1
+    Next k
+    mx = mx / m: my = my / m
+    For q = 1 To nc
+        cx = 0: cy = 0: cn = 0: phi = 0
+        For i = 1 To n
+            If cl(i) = q Then
+                a = -BrAngle(ev, el(i))
+                If cn = 0 Then phi = a
+                If Abs(a - phi) > BR_ANG_TOL Then Err.Raise vbObjectError + 64, , "The abutment piles have different element angles (" & -phi & " / " & -a & " deg)."
+                cx = cx + x(i): cy = cy + y(i): cn = cn + 1
+            End If
+        Next i
+        t = (cx / cn - mx) * Cos(phi * BR_PI / 180#) + (cy / cn - my) * Sin(phi * BR_PI / 180#)
+        If (side = 1 And t < 0) Or (side = 2 And t > 0) Then
+            If got > 0 Then Err.Raise vbObjectError + 64, , "Two pile groups of " & EYL_GROUP & " lie at the A" & side & " end of the bridge model."
+            got = q
+            rotDeg = phi - 90# + IIf(side = 2, 180#, 0#)
+        End If
+    Next q
+    If got = 0 Then Err.Raise vbObjectError + 64, , "The open bridge model has no piled abutment A" & side & " (it is fixed there): build it with the KA file of A" & side & " pulled."
+    Set out = New Collection
+    For i = 1 To n
+        If cl(i) = got Then out.Add hd(i)
+    Next i
+    src = "bridge model, structure group " & EYL_GROUP & ", abutment A" & side & ", head = upper end"
+    Set EylBridgeHeads = out
+End Function
+
+' the members of ENV_DEP_Y with their cases and factors; static earthquake cases used with one sign only are named
+Private Function EylMembers(lc As Object) As String
+    Dim k As Variant, it As Variant, byNm As Object, s As String, nMem As Long, m As String, st As Object, eq As Object, sg As Object, nm As String, nRs As Long, one As String
+    Set byNm = CreateObject("Scripting.Dictionary"): byNm.CompareMode = vbTextCompare
+    For Each k In lc.keys
+        Set byNm(CStr(lc(k)("NAME"))) = lc(k)
+    Next k
+    Set eq = CreateObject("Scripting.Dictionary"): eq.CompareMode = vbTextCompare
+    Set sg = CreateObject("Scripting.Dictionary"): sg.CompareMode = vbTextCompare
+    Set st = TableGet("STLD")
+    If Not st Is Nothing Then
+        For Each k In st.keys
+            If UCase$(CStr(st(k)("TYPE"))) = "E" Then eq(CStr(st(k)("NAME"))) = True
+        Next k
+    End If
+    If CLng(NumOr0(byNm(EYL_ENV)("iTYPE"))) <> 1 Then s = "  WARNING: " & EYL_ENV & " is not of type Envelope." & vbCrLf
+    For Each it In byNm(EYL_ENV)("vCOMB")
+        nMem = nMem + 1: m = ""
+        nm = CStr(it("LCNAME"))
+        If CStr(it("ANAL")) = "CB" And byNm.Exists(nm) Then
+            EylItems byNm(nm)("vCOMB"), eq, sg, nRs, m
+        Else
+            EylItems Array(it), eq, sg, nRs, m
+        End If
+        s = s & "  " & nm & ": " & m & vbCrLf
+    Next it
+    For Each k In sg.keys
+        If InStr(sg(k), "+") = 0 Or InStr(sg(k), "-") = 0 Then one = one & IIf(one = "", "", ", ") & k
+    Next k
+    s = EYL_ENV & ": " & nMem & " members" & vbCrLf & s
+    If nRs = 0 Then s = s & "  NOTE: no response-spectrum case in these combinations." & vbCrLf
+    If one <> "" Then s = s & "  CHECK: static earthquake case(s) with one sign only: " & one & " (right for an earth pressure toward the span; inertia and seat loads across the bridge need both signs)." & vbCrLf
+    EylMembers = s
+End Function
+
+Private Sub EylItems(ByVal v As Variant, eq As Object, sg As Object, ByRef nRs As Long, ByRef m As String)
+    Dim it As Variant, nm As String, f As Double
+    For Each it In v
+        nm = CStr(it("LCNAME")): f = NumOr0(it("FACTOR"))
+        m = m & IIf(m = "", "", " + ") & Trim$(Str$(f)) & " " & nm
+        If CStr(it("ANAL")) = "RS" Then nRs = nRs + 1
+        If CStr(it("ANAL")) = "ST" And eq.Exists(nm) Then sg(nm) = sg(nm) & IIf(f < 0, "-", "+")
+    Next it
+End Sub
+
+' own model: what mass it declares. The amount is not judged (TKDY 7.3.1: cap, walls and backfill across the bridge)
+Private Function EylMassInfo() As String
+    Dim d As Object, k As Variant, sx As Double, sy As Double, sz As Double, n As Long, hasL As Boolean
+    Set d = TableGet("NMAS")
+    If Not d Is Nothing Then
+        For Each k In d.keys
+            n = n + 1
+            If d(k).Exists("mX") Then sx = sx + NumOr0(d(k)("mX"))
+            If d(k).Exists("mY") Then sy = sy + NumOr0(d(k)("mY"))
+            If d(k).Exists("mZ") Then sz = sz + NumOr0(d(k)("mZ"))
+        Next k
+    End If
+    Set d = TableGet("LTOM")
+    If Not d Is Nothing Then hasL = (d.Count > 0)
+    EylMassInfo = "Masses: " & n & " nodal masses, sum X " & Format$(sx, "0.0") & ", Y " & Format$(sy, "0.0") & ", Z " & Format$(sz, "0.0") & "; loads to masses: " & IIf(hasL, "yes", "no") & _
+        " (the self-weight switch is not read). Across the bridge the model needs the cap, the walls and the backfill (TKDY 7.3.1): check the amount." & vbCrLf
+    If n = 0 And Not hasL Then EylMassInfo = EylMassInfo & "  WARNING: no nodal mass and no loads to masses: the backfill mass is missing." & vbCrLf
 End Function

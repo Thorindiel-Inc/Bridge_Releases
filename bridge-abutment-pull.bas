@@ -53,8 +53,8 @@ Option Explicit
 ' ============================================================================
 
 Private Const SCRIPT_ID As String = "bridge-abutment-pull"
-Private Const SCRIPT_VERSION As String = "2026-12-14a"
-Private Const SCRIPT_CHANGELOG As String = "Pile tip kv and the kh layers (keys KA_KAZIK_UC_KV, KA_ZEMIN_TABAKA r.c) from the EK-2 spring group of each end's type (KIN_YAY_GRUBU -> YAY_GRUP), no longer from the KA file; missing map or block stops the pull. 2026-12-11a: Abutment types: each end takes the KA file of its type in G_KA_TIPI (KA1-KA4, a type at both ends fills both from one file, design end = KA_SECIM); PY bands from the EK-2 workbook (KIN_GRUP_TABLO Kaynak KAn), stop when their D / sX / sY differ from the KA file; EK-2 path, time and type in the stamp. 2026-12-04b: Also pulls KA_P_EV and KA_P_EV_ON (fill on the heel and the toe, owner P4); new: pulls the KA_ inputs and the PY band of the closed KA1 / KA2 abutment workbooks into the hidden sheet KA_YAY (names M_KY_PY, M_KY_DAMGA, M_KY_KA) for the abutment gate of MIDAS_KOPRU"
+Private Const SCRIPT_VERSION As String = "2026-12-17a"
+Private Const SCRIPT_CHANGELOG As String = "Earth pressures of the abutment walls (KA_P_EHA, KA_P_EQX, KA_P_EQY, KA_P_EQ_EGIM) pulled too, after the older keys, for the EH of MIDAS_KOPRU 2026-12-17a. 2026-12-14a: Pile tip kv and the kh layers (keys KA_KAZIK_UC_KV, KA_ZEMIN_TABAKA r.c) from the EK-2 spring group of each end's type (KIN_YAY_GRUBU -> YAY_GRUP), no longer from the KA file; missing map or block stops the pull. 2026-12-11a: Abutment types: each end takes the KA file of its type in G_KA_TIPI (KA1-KA4, a type at both ends fills both from one file, design end = KA_SECIM); PY bands from the EK-2 workbook (KIN_GRUP_TABLO Kaynak KAn), stop when their D / sX / sY differ from the KA file; EK-2 path, time and type in the stamp. 2026-12-04b: Also pulls KA_P_EV and KA_P_EV_ON (fill on the heel and the toe, owner P4); new: pulls the KA_ inputs and the PY band of the closed KA1 / KA2 abutment workbooks into the hidden sheet KA_YAY (names M_KY_PY, M_KY_DAMGA, M_KY_KA) for the abutment gate of MIDAS_KOPRU"
 ' macro-window row(s) of this module (PANEL reads them): order|group|title|macro|sheet|text|fields[|modules]
 '@TOOL 58|MIDAS modelleri|Kenar ayak yaylar\u0131 (EK-2 ve KA'dan \u00E7ek)|KA_YAY_CEK_AC||Her k\u00F6pr\u00FC ucunun kenar ayak tipine g\u00F6re (G_KA_TIPI: KA1-KA4) kenar ayak dosyas\u0131ndan (salt okunur a\u00E7\u0131l\u0131r, kaydedilmeden kapat\u0131l\u0131r) kenar ayak geometrisini ve kaz\u0131k girdilerini (KA_ adlar\u0131), EK-2 dosyas\u0131ndan da tipin yay grubundaki (EK-2 INPUT 'Yay grubu', YAY_GRUP sayfas\u0131) kh tabakalar\u0131n\u0131 ve kaz\u0131k ucu kv'yi ve PY sayfas\u0131ndaki PY band\u0131n\u0131 gizli KA_YAY sayfas\u0131na \u00E7eker; K\u00F6pr\u00FC genel modelinin kenar ayak se\u00E7ene\u011Fi bunlar\u0131 okur. Her tip i\u00E7in dosya sorulur (iki u\u00E7ta ayn\u0131 tip = tek dosya); iptal = o u\u00E7 oldu\u011Fu gibi kal\u0131r.|
 
@@ -102,6 +102,9 @@ Private Const KA_LIST As String = "KA_SECIM,KA_TEMEL_TIPI,KA_YUKSEKLIK,KA_TEMEL_
     "KA_ON_GENISLIK,KA_ARKA_GENISLIK,?KA_DOLGU_BOYU,?KA_ON_DOLGU_YUKSEKLIK,KA_KULAK_BOYU,KA_KULAK_UC_YUKSEKLIK,KA_KULAK_KOK_YUKSEKLIK,KA_KULAK_KACIKLIK," & _
     "KA_KAZIK_ADET_ENINE,KA_KAZIK_ADET_BOYUNA,KA_KAZIK_ARALIK_ENINE,KA_KAZIK_ARALIK_BOYUNA,?KA_KAZIK_KENAR_ENINE,?KA_KAZIK_KENAR_BOYUNA," & _
     "KA_KAZIK_BOY,KA_KAZIK_ELEMAN,!KA_KAZIK_UC_KV,?KA_RIJITLIK_PLAK,?KA_RIJITLIK_KAZIK,KA_AG_BOYU,KA_VEREVLIK,?KA_DEPREM_DUZEYI,KA_P_EV,?KA_P_EV_ON"
+' earth pressures of the walls for MIDAS_KOPRU (owner 2026-12-17, abutment-inertial-axial-plan.md E3 / E7), all optional;
+' they come after every older key, so a KA_YAY of an older version keeps its rows and gets these below them
+Private Const KA_LIST2 As String = "KA_P_EHA,KA_P_EQX,KA_P_EQY,KA_P_EQ_EGIM"
 ' G_ copies of the KA file compared with the main workbook's own (single cells)
 Private Const G_LIST As String = "G_GRANULER_DOLGU,G_BIRIM_AGIRLIK_BETONARME"
 ' KA_ names compared with the main workbook's pier-table row of the abutment: name:column of G_AYAK_TABLOSU
@@ -125,6 +128,7 @@ Private Const PY_NQZ As Long = 12
 Private warnTxt As String
 Private keys() As String          ' part 3 keys, 1..nKeys
 Private nKeys As Long
+Private nKeysOld As Long          ' keys up to 2026-12-14a (the KA_LIST2 keys follow them)
 
 ' ============================================================================
 '  entries
@@ -453,6 +457,11 @@ Private Sub BuildKeys()
     For i = 0 To UBound(p)
         nKeys = nKeys + 1: keys(nKeys) = CStr(p(i))
     Next i
+    nKeysOld = nKeys
+    p = Split(KA_LIST2, ",")
+    For i = 0 To UBound(p)
+        nKeys = nKeys + 1: keys(nKeys) = CStr(p(i))
+    Next i
     ReDim Preserve keys(1 To nKeys)
     If ROW_K0 + nKeys - 1 >= ROW_END Then Err.Raise vbObjectError + 9, , "Internal: " & nKeys & " keys do not fit before row " & ROW_END & "."
 End Sub
@@ -516,6 +525,17 @@ Private Sub ReadKA(wb As Workbook, ByVal slot As Long, ByRef kv As Variant, ByRe
         j = j + 1
         Set r = SrcCell(wb, CStr(p(i)), True)
         If r Is Nothing Then v(j) = Empty Else v(j) = r.Cells(1, 1).Value
+    Next i
+    p = Split(KA_LIST2, ",")
+    For i = 0 To UBound(p)
+        j = j + 1
+        Set r = SrcCell(wb, CStr(p(i)), True)
+        If r Is Nothing Then
+            v(j) = Empty
+            AddWarn "A" & slot & ": " & wb.Name & " has no name " & p(i) & " (optional): left empty."
+        Else
+            v(j) = r.Cells(1, 1).Value
+        End If
     Next i
     kv = v
 End Sub
@@ -765,6 +785,10 @@ End Sub
 Private Sub CheckFrame(ws As Worksheet)
     Dim j As Long
     If CellTxt(ws.Cells(ROW_K_HDR, 1).Value) <> "Ad" Then Err.Raise vbObjectError + 60, , SH_KY & " exists but row " & ROW_K_HDR & " is not this tool's key header: rename or delete that sheet, then pull again."
+    ' the rows of the KA_LIST2 keys are empty in a sheet of an older version: name them
+    For j = nKeysOld + 1 To nKeys
+        If CellTxt(ws.Cells(ROW_K0 + j - 1, 1).Value) = "" Then ws.Cells(ROW_K0 + j - 1, 1).Value = "'" & keys(j)
+    Next j
     For j = 1 To nKeys
         If StrComp(CellTxt(ws.Cells(ROW_K0 + j - 1, 1).Value), keys(j), vbTextCompare) <> 0 Then Err.Raise vbObjectError + 61, , SH_KY & " row " & ROW_K0 + j - 1 & " holds '" & CellTxt(ws.Cells(ROW_K0 + j - 1, 1).Value) & "', this version expects '" & keys(j) & "': delete the sheet " & SH_KY & " and pull both abutments again."
     Next j

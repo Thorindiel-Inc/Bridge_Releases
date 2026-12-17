@@ -65,14 +65,16 @@ Option Explicit
 '  2026-12-14a (EK-2 spring groups plan D15): the kh layers and pile tip kv come from EK-2 too (pulled into TEMEL_YAY /
 '  KA_YAY by TEMEL_YAY_CEK / KA_YAY_CEK), so the EK-2 stale-stamp stop (EK-2 saved after the pull, or no EK-2 stamp)
 '  applies to every Yay tipi, Lineer kh included; messages name EK-2 as the kh source; spring code and payloads unchanged.
+'  2026-12-17a (docs/plans/abutment-inertial-axial-plan.md, owner polls E1-E10): with the abutment gate on, EH on the
+'  abutment walls in the H-TKDY-EQ-Y combinations only and the envelope ENV_DEP_Y (TKDY and H-TKDY, Y main).
 ' ============================================================================
 
 Private Const SCRIPT_ID As String = "midas-bridge-build"
-Private Const SCRIPT_VERSION As String = "2026-12-14a"
-Private Const SCRIPT_CHANGELOG As String = "kh layers and tip kv come from EK-2 too (EK-2 spring groups, D15): the EK-2 stale-stamp stop (EK-2 saved after the pull) now applies to every Yay tipi, Lineer kh included; messages name EK-2; payloads unchanged. 2026-12-11c: Messages name the PY sheet of EK-2 (text only). 2026-12-11b: Abutments by type (KA_YAY_CEK 2026-12-11a): the end type must match G_KA_TIPI, a type at both ends is built at its other end as a copy of its design end (KA_SECIM), abutment p-y bands from EK-2 with the same stale-stamp stop. 2026-12-11a: Pile p-y bands come from EK-2 (TEMEL_YAY_CEK 2026-12-11a): stop when EK-2 was saved after the pull or the pull has no EK-2 stamp. 2026-12-04a: Abutment gate: window field Kenar ayak (Sismik) = Sabit / Kazikli model (KAZIKLI abutments of KA_YAY under their bearings in the seismic model)."
+Private Const SCRIPT_VERSION As String = "2026-12-17a"
+Private Const SCRIPT_CHANGELOG As String = "Kenar ayak Kazikli model: earth pressures on the abutment walls in the H-TKDY Y combinations (EHA x 1, EQ-X x 0.3, EQ-Y both ways in one envelope, window field Enine dinamik itki Var / Yok) and the envelope ENV_DEP_Y for the abutment piles; needs a pull by KA_YAY_CEK 2026-12-17a; without that gate payloads unchanged. 2026-12-14a: kh layers and tip kv come from EK-2 too (EK-2 spring groups, D15): the EK-2 stale-stamp stop (EK-2 saved after the pull) now applies to every Yay tipi, Lineer kh included; messages name EK-2; payloads unchanged. 2026-12-11c: Messages name the PY sheet of EK-2 (text only). 2026-12-11b: Abutments by type (KA_YAY_CEK 2026-12-11a): the end type must match G_KA_TIPI, a type at both ends is built at its other end as a copy of its design end (KA_SECIM), abutment p-y bands from EK-2 with the same stale-stamp stop."
 Private Const SCRIPT_NEEDS As String = "midas-core"   ' UPDATE adds this module when the workbook lacks it
 ' macro-window row(s) of this module (PANEL reads them): order|group|title|macro|sheet|text|fields[|modules]
-'@TOOL 60|MIDAS modelleri|K\u00F6pr\u00FC genel modeli|MIDAS_KOPRU_OLUSTUR||Civil NX'te a\u00E7\u0131k modele t\u00FCm k\u00F6pr\u00FC modelini kurar. A\u00E7\u0131k model silinir.|model~Model~c~Statik/Sismik/RTI;mesh~Eleman boyu (m)~n~1.5;link~Mesnet link boyu (m)~n~0.35;kfix~Sabit yatay rijitlik kh (kN/m)~n~100000;ll~Hareketli y\u00FCk (RTI)~c~Do\u011Frusal (MV)/Do\u011Frusal olmayan~model=3;dd~Deprem d\u00FCzeyi (Sismik)~c~DD2a/DD1/DD2/DD3~model=2;temel~Temel (Statik/Sismik)~c~Sabit/Kaz\u0131k grubu~model=1,2;tmesh~Temel a\u011F boyu (m)~n~1~temel=2;kenar~Kenar ayak (Sismik)~c~Sabit/Kaz\u0131kl\u0131 model~model=2;kmesh~Kenar ayak a\u011F boyu (m)~n~1~kenar=2;yay~Yay tipi (Kaz\u0131k)~c~p-y ba\u015Flang\u0131\u00E7/Sekant/Lineer kh~temel=2/kenar=2;pm~Pm (Kaz\u0131k)~c~Sat\u0131r (ger\u00E7ek)/Ortalama~yay=1,2
+'@TOOL 60|MIDAS modelleri|K\u00F6pr\u00FC genel modeli|MIDAS_KOPRU_OLUSTUR||Civil NX'te a\u00E7\u0131k modele t\u00FCm k\u00F6pr\u00FC modelini kurar. A\u00E7\u0131k model silinir.|model~Model~c~Statik/Sismik/RTI;mesh~Eleman boyu (m)~n~1.5;link~Mesnet link boyu (m)~n~0.35;kfix~Sabit yatay rijitlik kh (kN/m)~n~100000;ll~Hareketli y\u00FCk (RTI)~c~Do\u011Frusal (MV)/Do\u011Frusal olmayan~model=3;dd~Deprem d\u00FCzeyi (Sismik)~c~DD2a/DD1/DD2/DD3~model=2;temel~Temel (Statik/Sismik)~c~Sabit/Kaz\u0131k grubu~model=1,2;tmesh~Temel a\u011F boyu (m)~n~1~temel=2;kenar~Kenar ayak (Sismik)~c~Sabit/Kaz\u0131kl\u0131 model~model=2;kmesh~Kenar ayak a\u011F boyu (m)~n~1~kenar=2;eqy~Enine dinamik itki (EQ-Y)~c~Var (dolgu k\u00FCtlesi + EQ-Y)/Yok (yaln\u0131z dolgu k\u00FCtlesi)~kenar=2;yay~Yay tipi (Kaz\u0131k)~c~p-y ba\u015Flang\u0131\u00E7/Sekant/Lineer kh~temel=2/kenar=2;pm~Pm (Kaz\u0131k)~c~Sat\u0131r (ger\u00E7ek)/Ortalama~yay=1,2
 
 Private Const MSG_TITLE As String = "MIDAS_KOPRU"
 Private Const DEF_MESH As Double = 1.5          ' deck element length (m)
@@ -230,6 +232,8 @@ Private nSpring As Long, spBuf() As String, sprId() As Long, sprX() As Double, s
 ' path; kaOn is decided in ReadAbutments (seismic model only)
 Private Const KY_SHEET As String = "KA_YAY"     ' hidden pull sheet of the main workbook (KA_YAY_CEK)
 Private Const KA_WTOL As Double = 0.01          ' a bearing bottom this far beyond a wing-wall axis is reported (warning only)
+Private kaEqY As Long, kaPEha(1 To 2) As Double, kaPEqx(1 To 2) As Double, kaPEqy(1 To 2) As Double, kaPEgim(1 To 2) As Double   ' EH of the walls: kaEqY 1 = with EQ-Y, 2 = without
+Private kaPr As Object, kaNEh As Long, kaRes(1 To 2, 1 To 4) As Double   ' plate -> PRES items, loaded plates, resultants (kN)
 Private kaReq As Long, kaMesh As Double, kaOn As Boolean, kaMod(1 To 2) As Boolean, kaStamp As String, kaG(1 To 2) As Long
 Private kaTyp(1 To 2) As String              ' abutment type of each end (KA_YAY stamp column J, KA_YAY_CEK 2026-12-11a); "" = older pull
 Private kaV(1 To 2) As Object, kaD(1 To 2) As Double, kaFPl(1 To 2) As Double, kaPEv(1 To 2) As Double, kaPEvOn(1 To 2) As Double
@@ -272,7 +276,7 @@ Private kgNPl As Long
 Private kgNR As Long, kgRM() As Long, kgRS() As Long
 Private kgNK As Long, kgKN() As Long, kgKD() As Double, kgKS() As Long, kgKI() As Long, kgKJ() As Long
 Private kgSeat() As Long, kgNSeat As Long, kgStem() As Long, kgNStem As Long
-Private kgWarn As String, kgECu() As Double, kgECv() As Double   ' plate centre (u, v) of the footing plates (EV rule)
+Private kgWarn As String, kgECu() As Double, kgECv() As Double   ' plate centre (u, v) of the footing and wing plates (EV and EH rules)
 
 ' ---- placement ----
 Private kgPlaced As Boolean, kgOx As Double, kgOy As Double, kgTx As Double, kgTy As Double, kgSx As Double, kgSy As Double, kgZ0 As Double
@@ -288,18 +292,19 @@ End Sub
 
 Public Sub MIDAS_KOPRU_PAYLOAD(ByVal outDir As String, Optional ByVal seismicModel As Boolean = False, Optional ByVal rtiModel As Boolean = False, Optional ByVal rtiNonlinear As Boolean = False, Optional ByVal eqLvl As String = "", _
         Optional ByVal temel As Long = 0, Optional ByVal yayTip As Long = 2, Optional ByVal tMesh As Double = 1, Optional ByVal pmMode As Long = 1, _
-        Optional ByVal kenar As Long = 0, Optional ByVal kMesh As Double = 1)
+        Optional ByVal kenar As Long = 0, Optional ByVal kMesh As Double = 1, Optional ByVal eqyMode As Long = 1)
     rtiNL = rtiNonlinear
     eqLevel = IIf(eqLvl = "", EQ_FUNC, eqLvl)
     fdReq = temel: fdYay = yayTip: fdMesh = tMesh: fdPm = pmMode   ' pmMode 1 Satir (per row), 2 Ortalama (owner G11)
     kaReq = kenar: kaMesh = kMesh   ' abutment gate: 1 = Kenar ayak Kazikli model (seismic model only)
+    kaEqY = IIf(eqyMode = 2, 2, 1)   ' 1 fill mass + EQ-Y, 2 fill mass only (owner 2026-12-17, E10)
     RunBuild outDir, True, seismicModel, rtiModel
 End Sub
 
 ' scripted build, no dialogs (tests)
 Public Sub MIDAS_KOPRU_BUILD(ByVal reportFile As String, ByVal apiKey As String, Optional ByVal saveModel As Boolean = True, Optional ByVal seismicModel As Boolean = False, Optional ByVal rtiModel As Boolean = False, Optional ByVal rtiNonlinear As Boolean = False, Optional ByVal eqLvl As String = "", _
         Optional ByVal temel As Long = 0, Optional ByVal yayTip As Long = 2, Optional ByVal tMesh As Double = 1, Optional ByVal pmMode As Long = 1, _
-        Optional ByVal kenar As Long = 0, Optional ByVal kMesh As Double = 1)
+        Optional ByVal kenar As Long = 0, Optional ByVal kMesh As Double = 1, Optional ByVal eqyMode As Long = 1)
     Dim rep As String
     On Error GoTo Fail
     warnText = ""
@@ -307,6 +312,7 @@ Public Sub MIDAS_KOPRU_BUILD(ByVal reportFile As String, ByVal apiKey As String,
     eqLevel = IIf(eqLvl = "", EQ_FUNC, eqLvl)
     fdReq = temel: fdYay = yayTip: fdMesh = tMesh: fdPm = pmMode   ' pmMode 1 Satir (per row), 2 Ortalama (owner G11)
     kaReq = kenar: kaMesh = kMesh   ' abutment gate: 1 = Kenar ayak Kazikli model (seismic model only)
+    kaEqY = IIf(eqyMode = 2, 2, 1)   ' 1 fill mass + EQ-Y, 2 fill mass only (owner 2026-12-17, E10)
     meshDx = DEF_MESH: linkLen = DEF_LINK_LEN: kFix = DEF_K_FIX
     PrepareModel
     McSetKey apiKey
@@ -354,6 +360,7 @@ Private Sub RunBuild(ByVal outDir As String, ByVal dry As Boolean, ByVal seismic
         ' abutment gate (owner 2026-12-04, window option A): Kenar ayak 1 Sabit (default) / 2 Kazikli model, and its mesh
         kaReq = IIf(UiIdx("kenar", 1) = 2, 1, 0)
         kaMesh = UiNum("kmesh", 1)
+        kaEqY = IIf(UiIdx("eqy", 1) = 2, 2, 1)
     End If
     If Not dry Then
         If Not AskModelValues() Then Exit Sub
@@ -1871,6 +1878,14 @@ Private Function CaseList() As Collection
         c.Add "DW_1|DC|Ballast, kerb, railing, panel, cross beams"
         c.Add "DW_2|DW|Protection concrete, rails"
         c.Add MASS_CASE & "|L|Uniform train load: seismic mass and TKDY combinations"
+        If EhOn() Then
+            c.Add "EHA|EH|Static earth pressure on the abutment walls"
+            c.Add "EH-EQX|E|Dynamic earth pressure along the bridge (stem, back wall)"
+            If kaEqY = 1 Then
+                c.Add "EH-EQY+|E|Dynamic earth pressure toward +Y (one wing wall)"
+                c.Add "EH-EQY-|E|Dynamic earth pressure toward -Y (the other wing wall)"
+            End If
+        End If
         If EvOn() Then c.Add "EV|EV|" & IIf(kaOn, "Fill on the pile footings and abutments", "Fill on the pile footings (Temel Kazik grubu)")
         Set CaseList = c
         Exit Function
@@ -2100,8 +2115,10 @@ End Function
 
 ' TKDY: Tablo 14 dead and LL factors; H-TKDY: minimum dead load (Tablo 15 DC min), no live load, as ALTYAPI
 Private Sub AddSeisCombs()
-    Dim t As String, k As Long, f As Variant, pr As Variant, q As Variant, envD As String
+    Dim t As String, k As Long, f As Variant, pr As Variant, q As Variant, envD As String, envY As String
     combNo = 0
+    ' the two directions of EQ-Y as one envelope (owner 2026-12-17, E9); it goes before the combinations that use it
+    If EhOn() And kaEqY = 1 Then Add "db/LCOM-GEN", "{""Assign"":{" & Comb("EH-EQY", 1, It("ST", "EH-EQY+", 1) & It("ST", "EH-EQY-", 1)) & "}}"
     f = facRows("TKDY")
     pr = Array("X-1|EQ-X-(+)|EQ-Y-(+)", "Y-1|EQ-Y-(+)|EQ-X-(+)", "X-2|EQ-X-(+)|EQ-Y-(-)", "Y-2|EQ-Y-(-)|EQ-X-(+)", _
                "X-3|EQ-X-(-)|EQ-Y-(+)", "Y-3|EQ-Y-(+)|EQ-X-(-)", "X-4|EQ-X-(-)|EQ-Y-(-)", "Y-4|EQ-Y-(-)|EQ-X-(-)")
@@ -2109,14 +2126,18 @@ Private Sub AddSeisCombs()
         q = Split(pr(k), "|")
         t = t & IIf(k = 0, "", ",") & Comb("TKDY-EQ-" & q(0), 0, EqItems(f(0), f(1), CStr(q(1)), CStr(q(2))) & EvIt(C_TKDY))
         envD = envD & It("CB", "TKDY-EQ-" & q(0), 1)
+        If Left$(q(0), 1) = "Y" Then envY = envY & It("CB", "TKDY-EQ-" & q(0), 1)
     Next k
     For k = 0 To 7
         q = Split(pr(k), "|")
-        t = t & "," & Comb("H-TKDY-EQ-" & q(0), 0, EqItems(dcMin, -1, CStr(q(1)), CStr(q(2))) & EvIt(C_HTKDY))
+        t = t & "," & Comb("H-TKDY-EQ-" & q(0), 0, EqItems(dcMin, -1, CStr(q(1)), CStr(q(2))) & EvIt(C_HTKDY) & EhIt(CStr(q(0))))
         envD = envD & It("CB", "H-TKDY-EQ-" & q(0), 1)
+        If Left$(q(0), 1) = "Y" Then envY = envY & It("CB", "H-TKDY-EQ-" & q(0), 1)
     Next k
     Add "db/LCOM-GEN", "{""Assign"":{" & t & "}}"
     Add "db/LCOM-GEN", "{""Assign"":{" & Comb("ENV_DEP", 1, envD) & "}}"
+    ' Y-main combinations only: the pile loads of the transverse inertial interaction (MIDAS_KAZIK, owner E1)
+    If kaOn Then Add "db/LCOM-GEN", "{""Assign"":{" & Comb("ENV_DEP_Y", 1, envY) & "}}"
 End Sub
 
 Private Sub AddCombs()
@@ -2755,6 +2776,19 @@ Private Function EvIt(ByVal cls As Long) As String
     If Not EvOn() Then Exit Function
     If Abs(evFac(cls)) < 0.000000000001 Then Exit Function
     EvIt = ";ST|EV|" & JN(evFac(cls))
+End Function
+
+' earth pressures on the abutment walls exist (abutment gate, owner 2026-12-17)
+Private Function EhOn() As Boolean
+    If kaOn Then EhOn = (kaNEh > 0)
+End Function
+
+' EH members of the combination H-TKDY-EQ-<nm>: the Y-main ones only (owner E3, E7)
+Private Function EhIt(ByVal nm As String) As String
+    If Not EhOn() Then Exit Function
+    If Left$(nm, 1) <> "Y" Then Exit Function
+    EhIt = It("ST", "EHA", 1) & It("ST", "EH-EQX", eqOther)
+    If kaEqY = 1 Then EhIt = EhIt & It("CB", "EH-EQY", 1)
 End Function
 
 ' EV in the seismic P-Delta at the TKDY EV factor (owner G3); "" when the gate is off
@@ -3740,8 +3774,13 @@ Private Sub FndPresPayloads()
     Dim buf() As String, nb As Long, k As Long, rec As String, curLen As Double
     ReDim buf(1 To 64)
     For k = 1 To nPl
+        rec = ""
         If plP(k) <> 0 Then
             rec = QS(CStr(eCnt + k)) & ":{""ITEMS"":[{""ID"":1,""LCNAME"":""EV"",""GROUP_NAME"":"""",""CMD"":""PRES"",""ELEM_TYPE"":""PLATE"",""FACE_EDGE_TYPE"":""FACE"",""DIRECTION"":""LZ"",""FORCES"":[" & JN(plP(k)) & ",0,0,0,0]}]}"
+        ElseIf kaOn Then
+            If kaPr.Exists(k) Then rec = QS(CStr(eCnt + k)) & ":{""ITEMS"":[" & kaPr(k) & "]}"     ' EH on an abutment wall
+        End If
+        If rec <> "" Then
             If nb > 0 And curLen + Len(rec) > FD_PRES_BYTES Then
                 Add "db/PRES", "{""Assign"":{" & SbJoin(buf, nb) & "}}"
                 ReDim buf(1 To 64): nb = 0: curLen = 0
@@ -3826,12 +3865,13 @@ Private Function FndSpringCheck() As String
 End Function
 
 Private Function FndReadBack() As String
-    Dim resp As String, n As Long, r As String
+    Dim resp As String, n As Long, r As String, k As Long
     Prog "read-back foundation"
     r = FndSpringCheck()
     If Api("GET", "db/PRES", "", resp) Then
         n = CountOf(Replace(resp, " ", ""), """ITEMS"":")
-        r = r & "  footing fill pressures " & n & " / " & nPresPl & IIf(n = nPresPl, "", "  FAIL") & vbCrLf
+        k = nPresPl + IIf(kaOn, kaNEh, 0)
+        r = r & IIf(EhOn(), "  fill and wall pressures ", "  footing fill pressures ") & n & " / " & k & IIf(n = k, "", "  FAIL") & vbCrLf
     Else
         r = r & "  footing fill pressures: FAIL (db/PRES not readable)" & vbCrLf
     End If
@@ -3897,7 +3937,12 @@ End Function
 '    loads    the same plate weights as DC nodal loads (P3); EV = KA_P_EV on the heel plates between the wing walls and
 '             KA_P_EV_ON on the toe (P4, the MIDAS_KENARAYAK rule) in case EV, in the P-Delta and in the TKDY / H-TKDY
 '             combinations at the T_YUK_KATSAYI factors of TEMEL_YAY (P5, read from TEMEL_YAY also when Temel = Sabit);
-'             no EH (Q7)
+'    EH       (owner 2026-12-17, replaces 'no EH' of Q7) pressures of the MIDAS_KENARAYAK rule in local z of the wall
+'             plates, away from the fill: case EHA = KA_P_EHA x depth on stem, back wall, ear walls and the wing walls
+'             beside the fill; EH-EQX = KA_P_EQX - KA_P_EQ_EGIM x depth on stem and back wall; EH-EQY+ / EH-EQY- = KA_P_EQY
+'             - KA_P_EQ_EGIM x depth on the wing and ear wall that is pushed toward global +Y / -Y. Combination EH-EQY =
+'             envelope of the two. Members of H-TKDY-EQ-Y-1..4 only: EHA x 1, EH-EQX x the second direction factor,
+'             EH-EQY x 1 (window field Enine dinamik itki = Var); not in TKDY, not in the P-Delta, not converted to mass
 '    springs  the window's Yay tipi and Pm on the abutment piles (Q6): p-y / t-z / Q-z from the abutment's PY band in
 '             KA_YAY (band X = boyuna, Y = enine), Lineer kh from KA_ZEMIN_TABAKA and KA_KAZIK_UC_KV (EK-2 since 2026-12-14a); node axes along the
 '             end-span chord; Pm Satir: row 1 along the bridge = the toe row (away from the fill), across = the largest
@@ -3921,7 +3966,9 @@ End Function
 
 ' every build starts from an empty abutment model (module values persist between calls in one Excel session)
 Private Sub KaReset()
-    kaNLo(1) = 0: kaNLo(2) = 0: kaNCo = 0: kaNMas = 0: kaNPs = 0: kaNEv = 0
+    kaNLo(1) = 0: kaNLo(2) = 0: kaNCo = 0: kaNMas = 0: kaNPs = 0: kaNEv = 0: kaNEh = 0
+    Set kaPr = CreateObject("Scripting.Dictionary")
+    Erase kaRes
     ReDim kaLo(1 To 2, 1 To 64): ReDim kaLoY(1 To 2, 1 To 64)
     Set kaW = CreateObject("Scripting.Dictionary"): Set kaF = CreateObject("Scripting.Dictionary")
     nCntP = 0: eCntP = 0: nPlP = 0: nSprP = 0: nPresP = 0: nThkP = 0: nPileSecP = 0
@@ -4148,6 +4195,11 @@ Private Sub KaReadSide(ByVal side As Long, ByVal gi As Long, wb As Workbook)
     ' fill pressures on the footing (owner P4)
     kaPEv(side) = KaNum(side, "KA_P_EV")
     kaPEvOn(side) = KaNum0(side, "KA_P_EV_ON")
+    If Not kaV(side).Exists("KA_P_EHA") Then Err.Raise vbObjectError + 93, , w & "no earth pressures (KA_P_EHA ...): pull both abutments again with KA_YAY_CEK 2026-12-17a or later."
+    kaPEha(side) = KaNum(side, "KA_P_EHA"): kaPEqx(side) = KaNum(side, "KA_P_EQX"): kaPEgim(side) = KaNum(side, "KA_P_EQ_EGIM")
+    kaPEqy(side) = 0
+    If kaEqY = 1 Then kaPEqy(side) = KaNum(side, "KA_P_EQY")
+    If kaPEha(side) < 0 Or kaPEqx(side) < 0 Or kaPEqy(side) < 0 Or kaPEgim(side) < 0 Then Err.Raise vbObjectError + 93, , w & "an earth pressure (KA_P_EHA, KA_P_EQX, KA_P_EQY, KA_P_EQ_EGIM) is negative."
     ' wing walls out to out = G_YATAY_GABARI of the end span's Yatay Gabari (as MIDAS_KENARAYAK)
     gab = tGab(spType(sp))
     kaWOut(side) = Num(NmRange(wb, "G_YATAY_GABARI").Cells(gab).Value, "G_YATAY_GABARI " & gab & " (wing walls out to out of A" & side & ")")
@@ -4293,6 +4345,7 @@ Private Sub BuildAbutment(ByVal side As Long)
                 psf = kaFPl(side)
             End If
             KaAddPlate n, th, pEv, psf
+            If kgEMem(e) <> KG_FOOT Then KaEhPlate side, e
             wt = KgArea(e) * kgET(e) * denS
             wAll = wAll + wt
             For q = 1 To kgENn(e)
@@ -4355,6 +4408,71 @@ Private Sub KaAddPlate(n() As Long, ByVal th As Long, ByVal pEv As Double, ByVal
     plThk(nPl) = th: plMt(nPl) = MAT_PILE: plPsf(nPl) = psf: plP(nPl) = 0
     If psf > 0 Then kaNPs = kaNPs + 1
     If Abs(pEv) > FD_EPS Then plP(nPl) = pEv: nPresPl = nPresPl + 1: kaNEv = kaNEv + 1
+End Sub
+
+' EH of wall plate e of the abutment being built (= plate nPl): nodal pressures, negative = away from the fill
+Private Sub KaEhPlate(ByVal side As Long, ByVal e As Long)
+    Dim mem As Long, i As Long, nn As Long, dep(1 To 4) As Double, p(1 To 4) As Double, cz As Double, earth As Boolean, s As String, c As Long, a As Double, yPos As Boolean
+    mem = kgEMem(e): nn = kgENn(e)
+    For i = 1 To nn
+        dep(i) = kgZTop - kgZ(kgENd(e, i)): cz = cz + kgZ(kgENd(e, i)) / nn
+    Next i
+    earth = True
+    ' a wing wall is loaded beside the fill only: above the footing and behind the stem
+    If mem = KG_WINGL Or mem = KG_WINGR Then earth = (kgECv(e) <= kgVBk + KG_EPS And cz >= kgZFt - KG_EPS)
+    If Not earth Then Exit Sub
+    a = KgArea(e)
+    ' the right wing / ear wall (largest local x) pushes along +kgS, the left one along -kgS
+    yPos = ((mem = KG_WINGR Or mem = KG_EARR) = (kgSy > 0))
+    For c = 1 To 3
+        For i = 1 To nn
+            Select Case c
+                Case 1: p(i) = -kaPEha(side) * dep(i)
+                Case 2: p(i) = -Pos0(kaPEqx(side) - kaPEgim(side) * dep(i))
+                Case 3: p(i) = -Pos0(kaPEqy(side) - kaPEgim(side) * dep(i))
+            End Select
+        Next i
+        Select Case c
+            Case 1: KaPresAdd s, "EHA", p, nn: KaResAdd side, 1, p, nn, a
+            Case 2: If mem = KG_STEM Or mem = KG_BACK Then KaPresAdd s, "EH-EQX", p, nn: KaResAdd side, 2, p, nn, a
+            Case 3
+                If kaEqY = 1 And mem <> KG_STEM And mem <> KG_BACK Then
+                    KaPresAdd s, IIf(yPos, "EH-EQY+", "EH-EQY-"), p, nn
+                    KaResAdd side, IIf(yPos, 3, 4), p, nn, a
+                End If
+        End Select
+    Next c
+    If s <> "" Then kaPr(nPl) = s: kaNEh = kaNEh + 1
+End Sub
+
+Private Function Pos0(ByVal v As Double) As Double
+    If v > 0 Then Pos0 = v
+End Function
+
+' one PRES item (uniform, or HYDRO with the nodal values, as MIDAS_KENARAYAK PresItem); a zero pressure is left out
+Private Sub KaPresAdd(s As String, ByVal lc As String, p() As Double, ByVal nn As Long)
+    Dim i As Long, uni As Boolean, zero As Boolean, f As String, id As Long
+    uni = True: zero = True
+    For i = 1 To nn
+        If Abs(p(i) - p(1)) > 0.0000001 Then uni = False
+        If Abs(p(i)) > 0.0000001 Then zero = False
+    Next i
+    If zero Then Exit Sub
+    If uni Then
+        f = "[" & JN(p(1)) & ",0,0,0,0]"
+    Else
+        If nn = 3 Then p(4) = 0
+        f = "[0," & JN(p(1)) & "," & JN(p(2)) & "," & JN(p(3)) & "," & JN(p(4)) & "]"
+    End If
+    id = (Len(s) - Len(Replace(s, "LCNAME", ""))) / 6 + 1
+    s = s & IIf(s = "", "", ",") & "{""ID"":" & id & ",""LCNAME"":" & QS(lc) & ",""GROUP_NAME"":"""",""CMD"":""" & IIf(uni, "PRES", "HYDRO") & """,""ELEM_TYPE"":""PLATE"",""FACE_EDGE_TYPE"":""FACE"",""DIRECTION"":""LZ"",""FORCES"":" & f & "}"
+End Sub
+
+' pressure sum of the summary: mean nodal pressure x area (1 EHA, all walls; 2 EQ-X; 3 EQ-Y+; 4 EQ-Y-)
+Private Sub KaResAdd(ByVal side As Long, ByVal c As Long, p() As Double, ByVal nn As Long, ByVal a As Double)
+    Dim i As Long, m As Double
+    For i = 1 To nn: m = m - p(i) / nn: Next i
+    kaRes(side, c) = kaRes(side, c) + m * a
 End Sub
 
 ' grow the plate arrays to hold plate nPl
@@ -4441,10 +4559,14 @@ Private Function KaSummary() As String
     For Each k In kaF.Keys: tf = tf + kaF(k): Next k
     s = vbCrLf & "ABUTMENTS (Kenar ayak Kazikli model): " & IIf(kaMod(1) And kaMod(2), "A1 and A2", IIf(kaMod(1), "A1 (A2 fixed)", "A2 (A1 fixed)")) & " on their piles; Yay tipi " & YayName() & "; Pm " & PmName() & "; mesh " & JN(kaMesh) & " m" & vbCrLf
     For side = 1 To 2
-        If kaMod(side) Then s = s & "  " & kaInfo(side) & vbCrLf
+        If kaMod(side) Then
+            s = s & "  " & kaInfo(side) & vbCrLf
+            s = s & "    EH (sum of pressure x area): EHA " & JN(Round(kaRes(side, 1), 1)) & " kN on all walls, EH-EQX " & JN(Round(kaRes(side, 2), 1)) & " kN" & _
+                IIf(kaEqY = 1, ", EH-EQY+ " & JN(Round(kaRes(side, 3), 1)) & " kN, EH-EQY- " & JN(Round(kaRes(side, 4), 1)) & " kN", "; no EQ-Y (window: fill mass only)") & vbCrLf
+        End If
     Next side
     s = s & "  masses in Y only: " & kaNMas & " nodes, " & JN(Round((tw + tf) / GRAV_STYP, 2)) & " t (no X / Z abutment mass); weightless material; " & kaNPs & " wall plates PSSF; EV on " & kaNEv & " plate(s)" & _
-        IIf(EvOn(), ", EV factors " & FacList(), "") & vbCrLf & "  " & kaStamp
+        IIf(EvOn(), ", EV factors " & FacList(), "") & "; EH on " & kaNEh & " wall plates, in H-TKDY-EQ-Y-1..4 only; ENV_DEP_Y = the 8 Y-main combinations" & vbCrLf & "  " & kaStamp
     KaSummary = s
 End Function
 
@@ -4740,7 +4862,7 @@ Private Sub KgWing(ByVal mem As Long)
                 n(3) = KgNodeAt(x, kgVF(j + 1), kgZW(k + 1)): n(4) = KgNodeAt(x, kgVF(j), kgZW(k + 1))
                 cv = (kgVF(j) + kgVF(j + 1)) / 2#: cz = (kgZW(k) + kgZW(k + 1)) / 2#
                 rj = (cz < kgZFt) Or (cv > kgVBk)
-                KgPlate mem, kgTWg, 0, n, 4, IIf(mem = KG_WINGL, 1, -1), 0, 0, rj, Not rj
+                KgPlate mem, kgTWg, 0, n, 4, IIf(mem = KG_WINGL, 1, -1), 0, 0, rj, Not rj, x, cv
             Next k
         End If
     Next j
