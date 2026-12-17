@@ -27,8 +27,8 @@ Option Explicit
 ' ============================================================================
 
 Private Const SCRIPT_ID As String = "chapter-manager"
-Private Const SCRIPT_VERSION As String = "2026-12-08a"
-Private Const SCRIPT_CHANGELOG As String = "CopySet copies after the last visible sheet and matches new sheets by a pre-copy dictionary so trailing hidden sheets (TEMEL_YAY, KA_YAY, TDTH_VERI) do not break multi-span creation; RTI sheets found by M_RTI_SAYFA and M_RTI_SON_SAYFA (3-5_RTI, 3-5_RTI_Y); Each span type exports its bearing loads for the abutments into INPUT rows G_MESNET_PD, G_MESNET_PLL, G_MESNET_KY, G_MESNET_DL; exports found by names, not fixed rows; Macro-window row declared in this module ('@TOOL line); Cells read and written found by M_ names (MIDAS_CORE McAnchor); RTI_SONUC stays right after SPECTRUM; One span: headings 3, 4, 5, 6, 7 without a letter; more spans: 3A, 3B ...; KILIF sheets stay next to SPECTRUM"
+Private Const SCRIPT_VERSION As String = "2026-12-17a"
+Private Const SCRIPT_CHANGELOG As String = "Default INPUT rows of the bearing loads 287-290 (axis table has 61 rows); CopySet copies after the last visible sheet and matches new sheets by a pre-copy dictionary so trailing hidden sheets (TEMEL_YAY, KA_YAY, TDTH_VERI) do not break multi-span creation; RTI sheets found by M_RTI_SAYFA and M_RTI_SON_SAYFA (3-5_RTI, 3-5_RTI_Y); Each span type exports its bearing loads for the abutments into INPUT rows G_MESNET_PD, G_MESNET_PLL, G_MESNET_KY, G_MESNET_DL; exports found by names, not fixed rows; Macro-window row declared in this module ('@TOOL line); Cells read and written found by M_ names (MIDAS_CORE McAnchor); RTI_SONUC stays right after SPECTRUM; One span: headings 3, 4, 5, 6, 7 without a letter; more spans: 3A, 3B ...; KILIF sheets stay next to SPECTRUM"
 Private Const SCRIPT_NEEDS As String = "midas-core"   ' UPDATE adds this module when the workbook lacks it
 ' macro-window row(s) of this module (PANEL reads them): order|group|title|macro|sheet|text|fields[|modules]
 '@TOOL 40|Girdiler|A\u00E7\u0131kl\u0131k b\u00F6l\u00FCmlerini g\u00FCncelle|BOLUMLERI_GUNCELLE||Dolu a\u00E7\u0131kl\u0131k say\u0131s\u0131na g\u00F6re 3. ve 4. b\u00F6l\u00FCm sayfalar\u0131n\u0131 ekler veya siler; sayfa s\u0131ras\u0131n\u0131, numaralar\u0131, ba\u015Fl\u0131klar\u0131 ve listeleri g\u00FCnceller.|
@@ -42,7 +42,7 @@ Private Const MSG_TITLE As String = "BOLUM_YONETICI"
 ' WHOLE = the place of the whole-bridge sheets (FindWhole) in the chapter order
 ' a one-character code gets a letter per span (3A, 3B ...; 4A, 4B ...), see Tag
 ' order of the entries = order of the chapters in the workbook
-Private Const REGISTRY As String = "3|DYN;DYN_Y|Z6|M_PHI3:Q122>G_PHI3:92,WHOLE,4|KDME;KDME_Y;KILIF|Z6;Z904>5;Z1134>6;Z1318>7|M_MESNET_PD:I1145>G_MESNET_PD:267;M_MESNET_PLL:I1146>G_MESNET_PLL:268;M_MESNET_KY:S1203>G_MESNET_KY:269;M_MESNET_DL:N1217>G_MESNET_DL:270"
+Private Const REGISTRY As String = "3|DYN;DYN_Y|Z6|M_PHI3:Q122>G_PHI3:92,WHOLE,4|KDME;KDME_Y;KILIF|Z6;Z904>5;Z1134>6;Z1318>7|M_MESNET_PD:I1145>G_MESNET_PD:287;M_MESNET_PLL:I1146>G_MESNET_PLL:288;M_MESNET_KY:S1203>G_MESNET_KY:289;M_MESNET_DL:N1217>G_MESNET_DL:290"
 ' names the whole-bridge sheets had so far, newest first: only for a workbook without the names of FindWhole
 Private Const WHOLE_MAIN As String = "3-5_RTI;3B_RTI"
 Private Const WHOLE_LAND As String = "3-5_RTI_Y;3B_RTI_Y"

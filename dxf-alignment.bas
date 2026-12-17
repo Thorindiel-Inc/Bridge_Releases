@@ -9,7 +9,7 @@ Option Explicit
 '  Axes = the points where the drawn axis lines cross the centerline (MIDAS_KOPRU makes each
 '  span a straight chord between its axes). A1 given by hand: axes at the span lengths along the line.
 '  A1: found from the lines of every other layer that cross the centerline - the one run of
-'  span count + 1 crossings whose spacing along the line matches the span list (TOL_SPAN),
+'  span count + 1 crossings whose spacing along the line matches the span list (each span within TOL_SPAN),
 '  in either direction of the line. If there is no such run, or more than one, the distance
 '  along the line from its first point to A1 is asked (negative = from its last point,
 '  against the drawing direction).
@@ -19,8 +19,8 @@ Option Explicit
 ' ============================================================================
 
 Private Const SCRIPT_ID As String = "dxf-alignment"
-Private Const SCRIPT_VERSION As String = "2026-11-12a"
-Private Const SCRIPT_CHANGELOG As String = "Its macro-window row is declared in this module ('@TOOL line), so a changed or new tool needs no PANEL release; Inputs and messages through the macro window; Span radius in the column next to G_AKS_XY (centrifugal load of MIDAS_KOPRU); G_AKS_XY default position A224:B264; axes at the drawn crossing points instead of the span list, axis names A1 / A2 / P1.. checked"
+Private Const SCRIPT_VERSION As String = "2026-12-17b"
+Private Const SCRIPT_CHANGELOG As String = "A1 found by checking each span on its own, not the running total (long bridges); layer list starts with lines as long as the bridge; G_AKS_XY default position A224:B284 (61 axes, 60 spans), not created over filled cells; Large DXF files read in pieces, only the ENTITIES section; Its macro-window row is declared in this module ('@TOOL line), so a changed or new tool needs no PANEL release; Inputs and messages through the macro window; Span radius in the column next to G_AKS_XY (centrifugal load of MIDAS_KOPRU); axes at the drawn crossing points instead of the span list, axis names A1 / A2 / P1.. checked"
 ' macro-window row(s) of this module (PANEL reads them): order|group|title|macro|sheet|text|fields[|modules]
 '@TOOL 10|Girdiler|DXF'ten g\u00FCzergah oku|DXF_OKU_OLUSTUR||Plan DXF dosyas\u0131ndaki eksen ve aks \u00E7izgilerini okur, aks koordinatlar\u0131n\u0131 ve a\u00E7\u0131kl\u0131k yar\u0131\u00E7aplar\u0131n\u0131 INPUT sayfas\u0131na yazar.|
 Private Const R_STRAIGHT As Double = 50000#     ' a span flatter than this counts as straight (m)
@@ -113,12 +113,12 @@ Private Sub ReadDxf(ByVal path As String)
     Set st = CreateObject("ADODB.Stream")
     st.Type = 2: st.Charset = "utf-8": st.Open
     st.LoadFromFile tmp
-    all = st.ReadText
+    all = EntitiesText(st)
     st.Close
     On Error Resume Next
     fso.DeleteFile tmp, True
     On Error GoTo 0
-    dl = Split(Replace(all, vbCr, ""), vbLf)
+    dl = Split(all, vbLf)
     all = ""
     nDl = UBound(dl)
     Exit Sub
@@ -130,6 +130,49 @@ CleanTmp:
     On Error GoTo 0
     Err.Raise vbObjectError + 10, , d
 End Sub
+
+' Only the ENTITIES section, from its "2 / ENTITIES" lines to "0 / ENDSEC" (Scan needs nothing else; block definitions can be
+' most of the file). Read in pieces: one ReadText of the whole stream gets much slower as the file grows (182 MB did not end).
+Private Function EntitiesText(ByVal st As Object) As String
+    Const PIECE As Long = 1048576, KEEP As Long = 64    ' KEEP: a mark cut by the end of a piece is found in the next one
+    Dim part() As String, n As Long, buf As String, rest As String, p As Long, inSec As Boolean, ended As Boolean
+    ReDim part(0 To 63)
+    Do Until st.EOS Or ended
+        buf = rest & Replace(st.ReadText(PIECE), vbCr, "")
+        If Not inSec Then
+            p = MarkPos(buf, "2", "ENTITIES")
+            If p > 0 Then inSec = True: buf = Mid$(buf, p)
+        End If
+        If inSec Then
+            p = MarkPos(buf, "0", "ENDSEC")
+            If n + 1 > UBound(part) Then ReDim Preserve part(0 To 2 * UBound(part) + 1)
+            If p > 0 Then
+                part(n) = Left$(buf, p - 1) & "0" & vbLf & "ENDSEC": n = n + 1
+                ended = True
+            ElseIf Len(buf) > KEEP Then
+                part(n) = Left$(buf, Len(buf) - KEEP): n = n + 1
+            End If
+        End If
+        rest = Right$(buf, KEEP)
+    Loop
+    If inSec And Not ended Then part(n) = rest
+    EntitiesText = Join(part, "")
+End Function
+
+' start of the code line when the lines code / word follow each other in s, else 0
+Private Function MarkPos(ByRef s As String, ByVal code As String, ByVal word As String) As Long
+    Dim p As Long, q As Long, e As Long
+    p = InStr(1, s, vbLf & word, vbBinaryCompare)
+    Do While p > 0
+        e = InStr(p + 1, s, vbLf, vbBinaryCompare)
+        If e = 0 Then Exit Function
+        If p > 1 And Trim$(Mid$(s, p + 1, e - p - 1)) = word Then
+            q = InStrRev(s, vbLf, p - 1, vbBinaryCompare)
+            If Trim$(Mid$(s, q + 1, p - q - 1)) = code Then MarkPos = q + 1: Exit Function
+        End If
+        p = InStr(p + 1, s, vbLf & word, vbBinaryCompare)
+    Loop
+End Function
 
 ' mode 1 = layer list, 2 = centerline pieces of layer lay, 3 = crossings of every other layer + station texts
 Private Sub Scan(ByVal mode As Long, ByVal lay As String)
@@ -272,10 +315,15 @@ Private Function IsPlanCand(ByVal s As String) As Boolean
 End Function
 
 Private Function BestLayer() As String
-    Dim k As Variant, b As Double, p As Long
-    For p = 1 To 2
+    Dim k As Variant, b As Double, p As Long, ok As Boolean
+    ReadSpans
+    ' single line as long as the bridge, then any layer with such a line, then the longest single line, then the longest
+    For p = 1 To 4
         For Each k In layLen.Keys
-            If (p = 2 Or (IsPlanCand(CStr(k)) And layN(k) = 1)) And layLen(k) > b Then b = layLen(k): BestLayer = CStr(k)
+            ok = (p = 4) Or IsPlanCand(CStr(k))
+            If p = 1 Or p = 3 Then ok = ok And layN(k) = 1
+            If p <= 2 Then ok = ok And layLen(k) >= cum(nSp) - TOL_SPAN * nSp
+            If ok And layLen(k) > b Then b = layLen(k): BestLayer = CStr(k)
         Next k
         If BestLayer <> "" Then Exit Function
     Next p
@@ -285,10 +333,11 @@ Private Function AskLayer() As String
     Dim nm() As String, ln() As Double, sc() As Double, n As Long, k As Variant, i As Long, j As Long, s As String, t As Double, u As String
     n = layN.Count
     If n = 0 Then Err.Raise vbObjectError + 1, , "No LINE, ARC or LWPOLYLINE in the ENTITIES section of the drawing."
+    ReadSpans
     ReDim nm(1 To n): ReDim ln(1 To n): ReDim sc(1 To n)
     For Each k In layN.Keys
         i = i + 1: nm(i) = CStr(k): ln(i) = layLen(k)
-        sc(i) = ln(i) + IIf(IsPlanCand(nm(i)), 1000000#, 0#) + IIf(layN(nm(i)) = 1, 100000#, 0#)
+        sc(i) = ln(i) + IIf(IsPlanCand(nm(i)), 1000000#, 0#) + IIf(layN(nm(i)) = 1, 100000#, 0#) + IIf(ln(i) >= cum(nSp) - TOL_SPAN * nSp, 10000000#, 0#)
     Next k
     For i = 1 To IIf(n < 12, n, 12)
         For j = i + 1 To n
@@ -566,16 +615,19 @@ End Function
 ' runs of crossings matching the span list; returns how many distinct runs (mtS / mtD / mtW, best first in a1S / a1Dir)
 Private Function FindA1(ByRef worst As Double) As Long
     Dim i As Long, k As Long, dirn As Long, s0 As Double, e As Double, w As Double, d As Double, j As Long, hit As Long
+    Dim s As Double, tol As Double
+    tol = TOL_SPAN * nSp    ' each span may be off by TOL_SPAN, so the far end by the sum
     nMt = 0: ReDim mtS(1 To 8): ReDim mtD(1 To 8): ReDim mtW(1 To 8)
     worst = 1E+30
     If nCr < nSp + 1 Then Exit Function
     For dirn = 1 To -1 Step -2
         For i = 1 To nCr
             s0 = crS(i): e = s0 + dirn * cum(nSp)
-            If e >= -TOL_SPAN And e <= totLen + TOL_SPAN Then
-                w = 0
+            If e >= -tol And e <= totLen + tol Then
+                w = 0: s = s0
                 For k = 1 To nSp
-                    d = NearestCr(s0 + dirn * cum(k))
+                    e = s + dirn * sp(k)
+                    d = NearestCr(e): s = NearestCrS(e)    ' the next span starts at the line found, not at the running total
                     If d > w Then w = d
                     If w > TOL_SPAN Then Exit For
                 Next k
@@ -741,12 +793,13 @@ Private Function Process(ByVal lay As String, ByVal a1Dist As String, ByVal ask 
         End If
     End If
     e = a1S + a1Dir * cum(nSp)
-    If a1S < -0.001 Or a1S > totLen + 0.001 Or e < -0.001 Or e > totLen + 0.001 Then Err.Raise vbObjectError + 9, , _
+    If Not drawn And (a1S < -0.001 Or a1S > totLen + 0.001 Or e < -0.001 Or e > totLen + 0.001) Then Err.Raise vbObjectError + 9, , _
         "The bridge (" & Format(cum(nSp), "0.000") & " m) runs past the end of the centerline (" & Format(totLen, "0.000") & " m, A1 at " & Format(a1S, "0.000") & " m " & IIf(a1Dir = 1, "along", "against") & " the line)."
     ReDim axX(0 To nSp): ReDim axY(0 To nSp): ReDim axS(0 To nSp)
     For k = 0 To nSp
         axS(k) = a1S + a1Dir * cum(k)
-        If drawn Then axS(k) = NearestCrS(axS(k))
+        If drawn And k = 0 Then axS(k) = NearestCrS(a1S)
+        If drawn And k > 0 Then axS(k) = NearestCrS(axS(k - 1) + a1Dir * sp(k))
         PointAt axS(k), axX(k), axY(k)
         If k > 0 Then
             dv = Abs(Abs(axS(k) - axS(k - 1)) - sp(k))
@@ -835,9 +888,11 @@ Private Function NamedRange(ByVal nm As String) As Range
         Set ws = ThisWorkbook.Worksheets("INPUT")
         On Error GoTo 0
         If Not ws Is Nothing Then
+            ' rows the 41-row table did not have: other inputs may stand there (bearing loads), WriteTable would clear them
+            If Application.WorksheetFunction.CountA(ws.Range("A265:C284")) > 0 Then Err.Raise vbObjectError + 21, , "INPUT name G_AKS_XY is missing and INPUT A265:C284 is not empty. Give the name to the axis table (X and Y columns, one row per axis) in the Name Manager."
             ws.Cells(223, 1).Value = "Aks X": ws.Cells(223, 2).Value = "Aks Y"
-            ThisWorkbook.Names.Add Name:="G_AKS_XY", RefersTo:=ws.Range("A224:B264")
-            Set NamedRange = ws.Range("A224:B264")
+            ThisWorkbook.Names.Add Name:="G_AKS_XY", RefersTo:=ws.Range("A224:B284")
+            Set NamedRange = ws.Range("A224:B284")
         End If
     End If
     If NamedRange Is Nothing Then Err.Raise vbObjectError + 20, , "INPUT name " & nm & " is missing in this workbook."
