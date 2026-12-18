@@ -70,11 +70,14 @@ Option Explicit
 '  2026-12-18a (owner polls 2026-12-18): RTI on slab track. G_HAT_TIPI Slab-Track no longer stops the RTI build:
 '  rail springs on the deck follow UIC 774-3 1.2.2 (direct fastenings, 0.5 mm, 40 / 60 kN/m), the embankments keep the
 '  ballast law (2 mm, 12 / 60), the rail node over each deck end carries both halves (trilinear). Ballast: unchanged.
+'  2026-12-18c (owner polls 2026-12-18): DeckGapCheck in BearingOffsets: gap at a pier joint along the axis from the
+'  modelled deck ends; gap <= 0 stops every build kind before Civil NX, 0 < gap < 25 mm (railway) warns.
 ' ============================================================================
 
 Private Const SCRIPT_ID As String = "midas-bridge-build"
-Private Const SCRIPT_VERSION As String = "2026-12-18b"
-Private Const SCRIPT_CHANGELOG As String = "Pile length per pier (owner 2026-12-18): a pier with its own length in TEMEL_YAY part 4 column E (8'8 T_KAZIK_BOY_AYAK, TEMEL_YAY_CEK 2026-12-18a) gets piles of that length, an empty cell the group's T_KAZIK_BOY (payloads as 2026-12-18a when all are empty); soil-layer warning at the deepest tip of the group, p-y / t-z warnings name the pier. " & _
+Private Const SCRIPT_VERSION As String = "2026-12-18c"
+Private Const SCRIPT_CHANGELOG As String = "Deck overlap stop (owner 2026-12-18): the build stops before Civil NX when two decks overlap at a pier joint (gap along the axis from the modelled deck ends, bearing + (joint spacing - Hesap Acikligi) / 2, at least the sag length), naming the pier, spans, type, joint spacing and the overlap in mm; a gap under 25 mm (railway) gives a warning; payloads unchanged otherwise. " & _
+    "2026-12-18b: Pile length per pier (owner 2026-12-18): a pier with its own length in TEMEL_YAY part 4 column E (8'8 T_KAZIK_BOY_AYAK, TEMEL_YAY_CEK 2026-12-18a) gets piles of that length, an empty cell the group's T_KAZIK_BOY (payloads as 2026-12-18a when all are empty); soil-layer warning at the deepest tip of the group, p-y / t-z warnings name the pier. " & _
     "2026-12-18a: RTI on slab track (G_HAT_TIPI Slab-Track, owner 2026-12-18): no stop any more; deck springs UIC 774-3 1.2.2 0.5 mm 40 / 60 kN/m, embankment ballast 2 mm 12 / 60, deck-end node = sum of both halves; ballast payloads unchanged. 2026-12-17a: Kenar ayak Kazikli model: earth pressures on the abutment walls in the H-TKDY Y combinations (EHA x 1, EQ-X x 0.3, EQ-Y both ways in one envelope, window field Enine dinamik itki Var / Yok) and the envelope ENV_DEP_Y for the abutment piles; needs a pull by KA_YAY_CEK 2026-12-17a; without that gate payloads unchanged. 2026-12-14a: kh layers and tip kv come from EK-2 too (EK-2 spring groups, D15): the EK-2 stale-stamp stop (EK-2 saved after the pull) now applies to every Yay tipi, Lineer kh included; messages name EK-2; payloads unchanged. 2026-12-11c: Messages name the PY sheet of EK-2 (text only). 2026-12-11b: Abutments by type (KA_YAY_CEK"
 Private Const SCRIPT_NEEDS As String = "midas-core"   ' UPDATE adds this module when the workbook lacks it
 ' macro-window row(s) of this module (PANEL reads them): order|group|title|macro|sheet|text|fields[|modules]
@@ -113,6 +116,7 @@ Private Const LM71_AXL As Double = 6.4          ' m, length the axles replace th
 Private Const TRK_U0 As Double = 0.002          ' m, ballast track law: displacement at the plateau
 Private Const TRK_Q_UNL As Double = 12#         ' kN/m per track, unloaded, moderate maintenance (owner 2026-11-05)
 Private Const TRK_Q_LOAD As Double = 60#        ' kN/m per track, loaded
+Private Const MIN_JOINT_GAP As Double = 0.025   ' m, smallest deck gap at a pier joint without a warning; railway bridges only (owner 2026-12-18), highway bridges will need their own value
 Private Const TRK_SLAB_U0 As Double = 0.0005    ' m, slab track on the deck: UIC 774-3 1.2.2 direct fastenings (owner 2026-12-18)
 Private Const TRK_SLAB_Q_UNL As Double = 40#    ' kN/m per track, unloaded slab track
 Private Const TRK_SLAB_Q_LOAD As Double = 60#   ' kN/m per track, loaded slab track
@@ -900,6 +904,7 @@ Private Sub BearingOffsets()
         seatOnLedge(i) = (Not capRect) And ePier(i) * Cos(skA(i) * PI / 180) > capS(4) / 2 + 0.0005
     Next i
     If msg <> "" Then Err.Raise vbObjectError + 38, , "Axis to bearing distance does not fit the span list and Hesap Acikligi: " & msg
+    DeckGapCheck
     ' warnings: bearings on the cap
     For i = 1 To nSp - 1
         ep = ePier(i) * Cos(skA(i) * PI / 180)
@@ -915,6 +920,52 @@ Private Sub BearingOffsets()
         Next d
     Next i
 End Sub
+
+' deck overlap at a pier joint (owner 2026-12-18): BuildModel ends each deck at bearing + ext, ext =
+' (G_GENLESME_DERZ_ARALIGI of the span's Hesap Acikligi type - Hesap Acikligi) / 2, at least the sag length; the
+' gap along the axis at pier i = (eRs(i) - ext(i)) + (eLs(i + 1) - ext(i + 1)); gap <= 0 stops every build kind
+' before anything is sent to Civil NX; 0 < gap < MIN_JOINT_GAP gives a warning (owner polls 2026-12-18: gap along the
+' axis, modelled deck end, warning below 25 mm for railway bridges only)
+Private Sub DeckGapCheck()
+    Dim i As Long, d1 As Long, d2 As Long, x1 As Double, x2 As Double, gap As Double, nOv As Long, nSm As Long
+    Dim first As String, more As String, small As String
+    For i = 1 To nSp - 1
+        d1 = spType(i): d2 = spType(i + 1)
+        x1 = DeckExt(d1): x2 = DeckExt(d2)
+        gap = (eRs(i) - x1) + (eLs(i + 1) - x2)
+        If gap <= 0.000001 Then
+            nOv = nOv + 1
+            If nOv = 1 Then
+                first = "P" & i & ": span " & i & " (Hesap Acikligi " & tHes(d1) & " = " & tLc(d1) & " m, joint spacing " & tJoint(d1) & " m, axis spacing " & Format(lenS(i), "0.000") & " m, deck end " & _
+                        AxisSide(eRs(i) - x1) & ") and span " & i + 1 & " (Hesap Acikligi " & tHes(d2) & " = " & tLc(d2) & " m, joint spacing " & tJoint(d2) & " m, axis spacing " & _
+                        Format(lenS(i + 1), "0.000") & " m, deck end " & AxisSide(eLs(i + 1) - x2) & ") overlap by " & Format(-gap * 1000, "0") & " mm"
+            ElseIf nOv <= 13 Then
+                more = more & IIf(more = "", "", ", ") & "P" & i & " " & Format(-gap * 1000, "0") & " mm"
+            End If
+        ElseIf gap < MIN_JOINT_GAP - 0.0000005 Then
+            nSm = nSm + 1
+            If nSm <= 12 Then small = small & IIf(small = "", "", ", ") & "P" & i & " " & Format(gap * 1000, "0") & " mm"
+        End If
+    Next i
+    If nOv > 13 Then more = more & " and " & nOv - 13 & " more"
+    If nOv > 0 Then Err.Raise vbObjectError + 112, , "Decks overlap at " & nOv & " of " & nSp - 1 & " pier joints. " & first & "." & _
+        IIf(more = "", "", " Also: " & more & ".") & " Deck length = joint spacing (Genlesme Derzleri Arasi Mesafe, G_GENLESME_DERZ_ARALIGI, INPUT row 25, " & _
+        "column of the Hesap Acikligi type), centred on the span's bearings; with the gaps it must fit the axis spacing."
+    If nSm > 12 Then small = small & " and " & nSm - 12 & " more"
+    If nSm > 0 Then warnText = warnText & "- Deck joint gap below the railway minimum " & Format(MIN_JOINT_GAP * 1000, "0") & " mm at " & nSm & " of " & nSp - 1 & _
+        " pier joints: " & small & "; check Genlesme Derzleri Arasi Mesafe (G_GENLESME_DERZ_ARALIGI)." & vbCrLf
+End Sub
+
+' a deck end measured from the pier axis: short of it (gap side) or past it into the next span
+Private Function AxisSide(ByVal v As Double) As String
+    If v < 0 Then AxisSide = Format(-v, "0.000") & " m past the axis" Else AxisSide = Format(v, "0.000") & " m short of the axis"
+End Function
+
+' how far the deck runs past its bearing at a pier, as BuildModel builds it: the joint half, at least the sag length
+Private Function DeckExt(ByVal d As Long) As Double
+    DeckExt = (tJoint(d) - tLc(d)) / 2
+    If DeckExt <= sark + 0.0005 Then DeckExt = sark
+End Function
 
 Private Sub BuildModel()
     Dim i As Long, j As Long, m As Long, k As Long, a As Long, b As Long, xL As Double, xR As Double, ext As Double

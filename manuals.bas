@@ -8,8 +8,8 @@ Option Explicit
 ' ============================================================================
 
 Private Const SCRIPT_ID As String = "manuals"
-Private Const SCRIPT_VERSION As String = "2026-12-18b"
-Private Const SCRIPT_CHANGELOG As String = "2026-12-18b: Pile length per pier: MIDAS_KOPRU 10b and MIDAS_TEMEL take the own pile length of a pier (foundation workbook INPUT column O, T_KAZIK_BOY_AYAK; empty = the group T_KAZIK_BOY). 2026-12-18a: MIDAS_DYN 2026-12-18a: deck mass per metre (kg/m) into M_DYN_KUTLE (Z231) for Annex F Table F1 / F2. 2026-12-17a: MIDAS_KOPRU 10c: earth pressure on the abutment walls, field Enine dinamik itki (EQ-Y), envelope ENV_DEP_Y. MIDAS_KAZIK 3a: Okunacak tesir = Eylemsizlik. 2026-12-11c: TEMEL_GRUP 2026-12-11a: the PY sheet and its import tool are out of the foundation workbook (curves on the EK-2 PY sheet); KA_PY retired. 2026-12-11b: New manual EK2_PY (EK-2 PY sheet: KKZE group table, band upkeep, geometry pull, curve import); TEMEL_GRUP: its PY sheet is no longer read."
+Private Const SCRIPT_VERSION As String = "2026-12-18c"
+Private Const SCRIPT_CHANGELOG As String = "2026-12-18c: MIDAS_KOPRU 2026-12-18c: stop when two decks overlap at a pier joint, warning under 25 mm. 2026-12-18b: Pile length per pier: MIDAS_KOPRU 10b and MIDAS_TEMEL take the own pile length of a pier (foundation workbook INPUT column O, T_KAZIK_BOY_AYAK; empty = the group T_KAZIK_BOY). 2026-12-18a: MIDAS_DYN 2026-12-18a: deck mass per metre (kg/m) into M_DYN_KUTLE (Z231) for Annex F Table F1 / F2. 2026-12-17a: MIDAS_KOPRU 10c: earth pressure on the abutment walls, field Enine dinamik itki (EQ-Y), envelope ENV_DEP_Y. MIDAS_KAZIK 3a: Okunacak tesir = Eylemsizlik. 2026-12-11c: TEMEL_GRUP 2026-12-11a: the PY sheet and its import tool are out of the foundation workbook (curves on the EK-2 PY sheet); KA_PY retired. 2026-12-11b: New manual EK2_PY (EK-2 PY sheet: KKZE group table, band upkeep, geometry pull, curve import); TEMEL_GRUP: its PY sheet is no longer read."
 
 Public Sub KILAVUZ_AC()
     Dim d As String
@@ -1460,7 +1460,7 @@ Private Function P5_1() As String
     s = s & "</nav>" & vbLf
     s = s & "<main>" & vbLf
     s = s & "<h1 id=""midas_kopru-reference-manual"">MIDAS_KOPRU - reference manual</h1>" & vbLf
-    s = s & "<p>Macro <code>scripts/midas/MIDAS_KOPRU.bas</code>, version <strong>2026-12-17a</strong> (SCRIPT_ID <code>midas-bridge-build</code>)." & vbLf
+    s = s & "<p>Macro <code>scripts/midas/MIDAS_KOPRU.bas</code>, version <strong>2026-12-18c</strong> (SCRIPT_ID <code>midas-bridge-build</code>)." & vbLf
     s = s & "It builds the whole-bridge model (deck, bearings, caps, piers) in <strong>MIDAS Civil NX</strong> through the" & vbLf
     s = s & "MAPI REST API. You run it from the MAKROLAR window of <code>global/1-7_YHT_XXXXX_INT-LDS-DYN-RTI-KDME.xlsm</code>. The layout follows" & vbLf
     s = s & "<code>models/ALTYAPI.mct</code>, but every value comes from the workbooks, not from that file.</p>" & vbLf
@@ -1917,6 +1917,10 @@ Private Function P5_3() As String
     s = s & "  width / 2) beyond the cap length.</li>" & vbLf
     s = s & "<li>Half of (joint spacing - Hesap A&#231;&#305;kl&#305;&#287;&#305;) sets the end of each span. Joint spacing = the cell of the same" & vbLf
     s = s & "  Hesap A&#231;&#305;kl&#305;&#287;&#305; in <code>G_GENLESME_DERZ_ARALIGI</code>, or the first cell if that is empty.</li>" & vbLf
+    s = s & "<li>At each pier the gap between the two deck ends is checked along the axis (deck end = bearing + the larger of" & vbLf
+    s = s & "  that half and the sark&#305;kl&#305;k). If the decks touch or overlap, the macro stops before anything is sent to Civil NX" & vbLf
+    s = s & "  and names the pier, both spans, their Hesap A&#231;&#305;kl&#305;&#287;&#305;, the joint spacing and the overlap in mm. A gap under" & vbLf
+    s = s & "  25 mm (railway bridges) gives a warning.</li>" & vbLf
     s = s & "<li>If bearing-to-bearing length differs from Hesap A&#231;&#305;kl&#305;&#287;&#305; by over 0.01 m, the summary warns.</li>" & vbLf
     s = s & "</ul>" & vbLf
     s = s & "<p><strong>Deck types.</strong> One type per Yatay Gabari + Kiris combination. Each span picks its own.</p>" & vbLf
@@ -1945,15 +1949,15 @@ Private Function P5_3() As String
     s = s & "<td>kh</td>" & vbLf
     s = s & "</tr>" & vbLf
     s = s & "<tr>" & vbLf
-    s = s & "<td>SDz (longitudinal), free end</td>" & vbLf
-    s = s & "<td>ky from 4A_KDME</td>" & vbLf
-    s = s & "</tr>" & vbLf
-    s = s & "</tbody>" & vbLf
     P5_3 = s
 End Function
 
 Private Function P5_4() As String
     Dim s As String
+    s = s & "<td>SDz (longitudinal), free end</td>" & vbLf
+    s = s & "<td>ky from 4A_KDME</td>" & vbLf
+    s = s & "</tr>" & vbLf
+    s = s & "</tbody>" & vbLf
     s = s & "</table></div>" & vbLf
     s = s & "<p><code>G_SABIT_UC</code> gives the fixed end of each span. All bearings use the chapter 4 values, so the macro accepts only" & vbLf
     s = s & "<code>Mesnet - 1</code> until chapter 4 reports the others.</p>" & vbLf
@@ -2130,15 +2134,15 @@ Private Function P5_4() As String
     s = s & "<tr>" & vbLf
     s = s & "<td>IVME \&lt;axis&gt;</td>" & vbLf
     s = s & "<td>33 kN/m &#215; &#945;, longitudinal, at most 30 m centred on the span, one case per span</td>" & vbLf
-    s = s & "<td>Static</td>" & vbLf
-    s = s & "</tr>" & vbLf
-    s = s & "<tr>" & vbLf
-    s = s & "<td>MOVE</td>" & vbLf
     P5_4 = s
 End Function
 
 Private Function P5_5() As String
     Dim s As String
+    s = s & "<td>Static</td>" & vbLf
+    s = s & "</tr>" & vbLf
+    s = s & "<tr>" & vbLf
+    s = s & "<td>MOVE</td>" & vbLf
     s = s & "<td>Qsk &#215; &#945; spread over the middle element(s) of each span, transverse, at rail level</td>" & vbLf
     s = s & "<td>Static</td>" & vbLf
     s = s & "</tr>" & vbLf
@@ -2315,15 +2319,15 @@ Private Function P5_5() As String
     s = s & "<td>The same moving-load case, plus static LM71 stages <code>LL_&lt;first span&gt;_&lt;last span&gt;_&lt;axle span&gt;</code> before END.</td>" & vbLf
     s = s & "</tr>" & vbLf
     s = s & "</tbody>" & vbLf
-    s = s & "</table></div>" & vbLf
-    s = s & "<p>The nonlinear stages use load case <code>LLS</code>:</p>" & vbLf
-    s = s & "<ul>" & vbLf
-    s = s & "<li><strong>Trains:</strong> whole spans only: one span, two spans, and from each span to either end of the bridge. Axles sit" & vbLf
     P5_5 = s
 End Function
 
 Private Function P5_6() As String
     Dim s As String
+    s = s & "</table></div>" & vbLf
+    s = s & "<p>The nonlinear stages use load case <code>LLS</code>:</p>" & vbLf
+    s = s & "<ul>" & vbLf
+    s = s & "<li><strong>Trains:</strong> whole spans only: one span, two spans, and from each span to either end of the bridge. Axles sit" & vbLf
     s = s & "  at the middle of the first span of the train, and also of the last span for longer trains.</li>" & vbLf
     s = s & "<li><strong>Load:</strong> both tracks, 80 kN/m plus the four axles, &#215; &#945; &#215; &#934;3. The axles are spread over 6.4 m at the middle of" & vbLf
     s = s & "  the span, with the same total.</li>" & vbLf
@@ -2500,15 +2504,15 @@ Private Function P5_6() As String
     s = s & "one file: its design end is the file's own <code>KA_SECIM</code>, the other end is built as a copy on its own axis / skew, with a" & vbLf
     s = s & "warning (pier-table differences only warn). An abutment without a file stays fixed (state YOK). The stamp (columns H:J)" & vbLf
     s = s & "holds the EK-2 path, its save time and the type. A later save of a KA file or of EK-2 makes the stamp stale and the build" & vbLf
-    s = s & "stops until you pull again.</p>" & vbLf
-    s = s & "<p><strong>What is built per KAZIKLI abutment</strong> (A1 = axis 0, A2 = the last axis):</p>" & vbLf
-    s = s & "<div class=""tw""><table>" & vbLf
-    s = s & "<thead>" & vbLf
     P5_6 = s
 End Function
 
 Private Function P5_7() As String
     Dim s As String
+    s = s & "stops until you pull again.</p>" & vbLf
+    s = s & "<p><strong>What is built per KAZIKLI abutment</strong> (A1 = axis 0, A2 = the last axis):</p>" & vbLf
+    s = s & "<div class=""tw""><table>" & vbLf
+    s = s & "<thead>" & vbLf
     s = s & "<tr>" & vbLf
     s = s & "<th>Part</th>" & vbLf
     s = s & "<th>How</th>" & vbLf
