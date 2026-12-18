@@ -8,7 +8,7 @@ Option Explicit
 ' ============================================================================
 
 Private Const SCRIPT_ID As String = "manuals"
-Private Const SCRIPT_VERSION As String = "2026-12-18c"
+Private Const SCRIPT_VERSION As String = "2026-12-18d"
 Private Const SCRIPT_CHANGELOG As String = "2026-12-18c: MIDAS_KOPRU 2026-12-18c: stop when two decks overlap at a pier joint, warning under 25 mm. 2026-12-18b: Pile length per pier: MIDAS_KOPRU 10b and MIDAS_TEMEL take the own pile length of a pier (foundation workbook INPUT column O, T_KAZIK_BOY_AYAK; empty = the group T_KAZIK_BOY). 2026-12-18a: MIDAS_DYN 2026-12-18a: deck mass per metre (kg/m) into M_DYN_KUTLE (Z231) for Annex F Table F1 / F2. 2026-12-17a: MIDAS_KOPRU 10c: earth pressure on the abutment walls, field Enine dinamik itki (EQ-Y), envelope ENV_DEP_Y. MIDAS_KAZIK 3a: Okunacak tesir = Eylemsizlik. 2026-12-11c: TEMEL_GRUP 2026-12-11a: the PY sheet and its import tool are out of the foundation workbook (curves on the EK-2 PY sheet); KA_PY retired. 2026-12-11b: New manual EK2_PY (EK-2 PY sheet: KKZE group table, band upkeep, geometry pull, curve import); TEMEL_GRUP: its PY sheet is no longer read."
 
 Public Sub KILAVUZ_AC()
@@ -2295,9 +2295,10 @@ Private Function P5_5() As String
     s = s & "<li>Cleans the open model: deletes 45 tables, reads them back, and stops if anything is left. An empty model skips this.</li>" & vbLf
     s = s & "<li>Imports the deck sections by MCT. This replaces the model content, so it comes first.</li>" & vbLf
     s = s & "<li>Sends all tables.</li>" & vbLf
-    s = s & "<li>Reads back nodes, elements, load cases, combinations and the deck area. The seismic model also checks the stiffness factors.</li>" & vbLf
-    s = s & "<li>Saves, unless a read-back failed.</li>" & vbLf
     s = s & "</ol>" & vbLf
+    s = s & "<p><strong>Linear RTI model (2026-12-18d):</strong> steps 4 and 5 become one MCT. The macro writes the whole model (nodes, elements, groups, materials, deck and other sections, springs, links, supports, loads, lanes, vehicle, moving load case and all construction stages) into one MCT file and imports it in one call; only the project info, the stage analysis control, the dynamic factor by element and the section colours go by API after it. On the 52-span slab model this took 204 s against 4685 s table by table. If a table holds a form the MCT writer does not know, the report says so and every table goes by API as before. The nonlinear RTI model still sends every table by API. The dry run writes the same file as <code>00_RTI_whole.mct</code>." & vbLf
+    s = s & "6. Reads back nodes, elements, load cases, combinations and the deck area. The seismic model also checks the stiffness factors." & vbLf
+    s = s & "7. Saves, unless a read-back failed.</p>" & vbLf
     s = s & "<p>Tables outside the clean list stay in the model, so start from an empty file.</p>" & vbLf
     s = s & "<hr />" & vbLf
     s = s & "<h2 id=""10a-rti-live-load-gate"">10a. RTI live load gate</h2>" & vbLf
@@ -2318,12 +2319,12 @@ Private Function P5_5() As String
     s = s & "<td>Do&#287;rusal olmayan</td>" & vbLf
     s = s & "<td>The same moving-load case, plus static LM71 stages <code>LL_&lt;first span&gt;_&lt;last span&gt;_&lt;axle span&gt;</code> before END.</td>" & vbLf
     s = s & "</tr>" & vbLf
-    s = s & "</tbody>" & vbLf
     P5_5 = s
 End Function
 
 Private Function P5_6() As String
     Dim s As String
+    s = s & "</tbody>" & vbLf
     s = s & "</table></div>" & vbLf
     s = s & "<p>The nonlinear stages use load case <code>LLS</code>:</p>" & vbLf
     s = s & "<ul>" & vbLf
@@ -2503,12 +2504,12 @@ Private Function P5_6() As String
     s = s & "unit weights, takes the bands from EK-2, and closes the files without saving. A type used at both ends fills both from" & vbLf
     s = s & "one file: its design end is the file's own <code>KA_SECIM</code>, the other end is built as a copy on its own axis / skew, with a" & vbLf
     s = s & "warning (pier-table differences only warn). An abutment without a file stays fixed (state YOK). The stamp (columns H:J)" & vbLf
-    s = s & "holds the EK-2 path, its save time and the type. A later save of a KA file or of EK-2 makes the stamp stale and the build" & vbLf
     P5_6 = s
 End Function
 
 Private Function P5_7() As String
     Dim s As String
+    s = s & "holds the EK-2 path, its save time and the type. A later save of a KA file or of EK-2 makes the stamp stale and the build" & vbLf
     s = s & "stops until you pull again.</p>" & vbLf
     s = s & "<p><strong>What is built per KAZIKLI abutment</strong> (A1 = axis 0, A2 = the last axis):</p>" & vbLf
     s = s & "<div class=""tw""><table>" & vbLf
