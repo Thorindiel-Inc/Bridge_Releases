@@ -27,8 +27,12 @@ Option Explicit
 '      per pile node 4 one-sided multilinear links to ground nodes 0.1 m away
 '      (active behind, passive in front, Pm on the passive links only, K22),
 '      t-z / Q-z at initial stiffness, DL on the cap, pushes +X and +Y (K23) by
-'      the free-field profile on the active ground nodes; DL first by LDSQ (K9),
-'      one analysis per push; k_eq = passive reaction / L / pile displacement
+'      the free-field profile on the active ground nodes; no DL / gravity since 2026-12-18b (owner: no P-delta in the kinematic run; was DL first by LDSQ, K9),
+'      one analysis per push; k_eq = passive reaction / L / pile displacement;
+'      after each analysis the pile-head forces (head end of the top element) of the
+'      push's last step and of the DL state go into kuvvet_<group>.csv beside the k_eq
+'      file: increment = push - DL state (owner S11-S14, abutment-second-phase-plan.md),
+'      read by MIDAS_KAZIK (Okunacak tesir = Kinematik) into KAZIK_UC_KIN
 '    3 springs into the open inertial model (one linear NSPR item per pile node):
 '      gate 1 k_eq of step 2 (2. asama), gate 2 secant at the typed y_EQ of the
 '      nearest curve x Pm by row (1. and 2. asama), K21. Gate 1 per pile, or the mean of all
@@ -46,8 +50,8 @@ Option Explicit
 ' ============================================================================
 
 Private Const SCRIPT_ID As String = "midas-kinematic"
-Private Const SCRIPT_VERSION As String = "2026-12-15a"
-Private Const SCRIPT_CHANGELOG As String = "Step 3 can write the depth average of k_eq over all piles to every pile (window default), or k_eq per pile as before. 2026-12-11a: The curves come from the PY sheet through the KKZE sheet's band links; the curve import left this module (PY sheet import). 2026-12-03a: Window: Yay and Dusey yaylar show only for step 3 (PANEL 2026-12-03a). 2026-12-01a: New: kinematic soil-pile interaction (TKDY 7.4 KKZE-B) for one pile group: snapshot of the inertial model, kinematic model build + DL-first pushes + k_eq, springs into the inertial model (k_eq or typed y), curve import"
+Private Const SCRIPT_VERSION As String = "2026-12-18b"
+Private Const SCRIPT_CHANGELOG As String = "Step 2 also writes the pile-head forces of each push (last step minus the DL state, and the DL axial) to kuvvet_<group>.csv beside the k_eq file, for MIDAS_KAZIK Kinematik in the second phase abutment workbook. 2026-12-15a: Step 3 can write the depth average of k_eq over all piles to every pile (window default), or k_eq per pile as before. 2026-12-11a: The curves come from the PY sheet through the KKZE sheet's band links; the curve import left this module (PY sheet import). 2026-12-03a: Window: Yay and Dusey yaylar show only for step 3 (PANEL 2026-12-03a). 2026-12-01a: New: kinematic soil-pile interaction (TKDY 7.4 KKZE-B) for one pile group: snapshot of the inertial model, kinematic model build + DL-first pushes + k_eq, springs into the inertial model (k_eq or typed y), curve import"
 Private Const SCRIPT_NEEDS As String = "midas-core"
 Private Const MSG_TITLE As String = "MIDAS_KINEMATIK"
 '@TOOL 74|MIDAS modelleri|Kinematik etkile\u015Fim (KKZE-B)|MIDAS_KINEMATIK_AC|KKZE_*|Se\u00E7ilen KKZE grup sayfas\u0131 i\u00E7in: 1 Civil NX'te a\u00E7\u0131k atalet modelinin anl\u0131k g\u00F6r\u00FCnt\u00FCs\u00FC (kaz\u0131klar, ba\u015Fl\u0131k plaklar\u0131, DC + EV), 2 kinematik modeli yeni dosyada kur, \u00F6nce d\u00FC\u015Fey y\u00FCk sonra +X / +Y itme ile \u00E7\u00F6z, k_eq oku, 3 yaylar\u0131 a\u00E7\u0131k atalet modeline yaz.|islem~\u0130\u015Flem~c~1 Atalet modelinin anl\u0131k g\u00F6r\u00FCnt\u00FCs\u00FC/2 Kinematik model: kur + \u00E7\u00F6z + oku/3 Yaylar\u0131 atalet modeline yaz;yay~Yay (3)~c~Kinematik k_eq (2. a\u015Fama)/Yaz\u0131lan y_EQ (1. ve 2. a\u015Fama)~islem=3;kdag~k_eq da\u011F\u0131l\u0131m\u0131 (3)~c~Derinlik ortalamas\u0131 (y\u00F6n belirsiz)/Kaz\u0131k baz\u0131nda (+X, +Y itme)~islem=3&yay=1;dusey~D\u00FC\u015Fey yaylar (3)~c~Ba\u015Flang\u0131\u00E7 rijitli\u011Fi/Yaz\u0131lan z_EQ~islem=3
@@ -166,6 +170,8 @@ Private gnMeta() As Variant  ' per pile node: pile, s, curve index, pmx, pmy, ux
 Private progStep As Long, progTotal As Long
 Private stage As String
 Private resW As Object, resR As Object   ' "X|node" / "Y|node" -> pile displacement / passive reaction
+Private resF As Object      ' "X|p" / "Y|p" -> Array(N, Vy, Vz, T, My, Mz increments, N of the DL state, Part text) at the head
+Private Const KUV_HEAD As String = "group;dir;elem;head_node;part;X;Y;N;Vy;Vz;T;My;Mz;N_DL;N_total"
 
 Private Const ORDER_T As String = "UNIT,MATL,SECT,THIK,BNGR,NODE,ELEM,CONS,RIGD,SECF,NSPR,MLFC,ELNK,STLD,CNLD,SDSP"
 
@@ -393,6 +399,7 @@ Private Function StepKinematic() As String
     Dim pj As String, nm As String, resp As String, mcb As String, k As Variant, i As Long, msg As String, t0 As Single
     Dim tA As Single, tB As Single, okX As Boolean, rd As String
     stage = "StepKinematic"
+    Set resF = CreateObject("Scripting.Dictionary")
     ReadCurves False, False
     ReadProfile
     LoadSnapshot SnapFolder()
@@ -429,7 +436,7 @@ Private Function StepKinematic() As String
         Prog "analysis X"
         tA = Analyse()
         Prog "read X"
-        rd = ReadPush("X")
+        rd = ReadPush("X") & "; " & ReadHead("X")
         msg = msg & "Analysis " & IIf(dlFirst, "DL + PUSHX", "") & " " & Format$(tA, "0") & " s; " & rd & vbCrLf
         okX = True
     End If
@@ -441,10 +448,10 @@ Private Function StepKinematic() As String
             msg = msg & "Analysis " & IIf(dlFirst, "DL + PUSHY", "") & " " & Format$(tB, "0") & " s; "
         End If
         Prog "read Y"
-        msg = msg & ReadPush("Y") & vbCrLf
+        msg = msg & ReadPush("Y") & "; " & ReadHead("Y") & vbCrLf
     End If
     Prog "results"
-    msg = msg & WriteResults()
+    msg = msg & WriteResults() & WriteHeads()
     Av(K_S_KINT) = Now
     RefreshPages
     StepKinematic = "Kinematic model " & mcb & ": " & nP & " piles, " & tbl("NODE").Count & " nodes, " & tbl("ELNK").Count & " links, " & _
@@ -646,7 +653,7 @@ Private Sub ReadSettings()
     capGroup = AvTxt(K_CAPGR, "TEMEL")
     If capPlates Then capT = AvNum(K_CAPT, "cap thickness (m)")
     dlCases = AvTxt(K_DLCASE, "DC,EV")
-    dlFirst = (Fold(AvTxt(K_DLFIRST, "EVET")) <> "HAYIR")
+    dlFirst = False   ' owner 2026-12-18: no gravity / P-delta in the kinematic run; the 'Once dusey yuk' row is not read
     t = Fold(AvTxt(K_PUSH, "X+Y"))
     pushX = (InStr(1, t, "X", vbBinaryCompare) > 0)
     pushY = (InStr(1, t, "Y", vbBinaryCompare) > 0)
@@ -1203,7 +1210,7 @@ Private Sub BuildKinematic()
             gnMeta((p - 1) * (ns + 1) + s + 1) = Array(p, s, c, pmX(Min4(pRX(p))), pmY(Min4(pRY(p))), ux, uy, kz)
         Next s
     Next p
-    TAdd "STLD", "1", "{""NAME"":""DL"",""TYPE"":""USER"",""DESC"":" & QS(Replace(dlCases, ",", "+") & " on the cap") & "}"
+    If dlFirst Then TAdd "STLD", "1", "{""NAME"":""DL"",""TYPE"":""USER"",""DESC"":" & QS(Replace(dlCases, ",", "+") & " on the cap") & "}"
     TAdd "STLD", "2", "{""NAME"":""PUSHX"",""TYPE"":""USER"",""DESC"":" & QS("free-field profile X (" & prLabel & ")") & "}"
     TAdd "STLD", "3", "{""NAME"":""PUSHY"",""TYPE"":""USER"",""DESC"":" & QS("free-field profile Y (" & prLabel & ")") & "}"
     If dlFirst Then
@@ -1363,6 +1370,80 @@ Private Function ReadPush(ByVal dirn As String) As String
     End If
     ReadPush = "push " & dirn & ": largest pile displacement " & Format$(wm * 1000#, "0.00") & " mm, active / passive reactions " & _
                Format$(sa, "0.0") & " / " & Format$(sp, "0.0") & " kN (no inertia: they cancel)"
+End Function
+
+' pile-head forces of one push: last push step minus the DL state (DL first), or the push alone (no sequence)
+Private Function ReadHead(ByVal dirn As String) As String
+    ' owner 2026-12-18: no gravity and no DL state in the kinematic run; the head forces are the push results alone
+    Dim keys As String, p As Long, pu As Object, k As String, a As Variant, i As Long, sN As Double, sAbs As Double, lastS As String
+    stage = "ReadHead " & dirn
+    For p = 1 To nP
+        keys = keys & IIf(p = 1, "", ",") & pElem(p, 0)
+    Next p
+    lastS = "nl_" & Format$(nStep, "000")
+    Set pu = HeadVals(keys, "PUSH" & dirn & "(ST)", lastS)
+    If pu.Count <> 2 * nP Then Err.Raise vbObjectError + 43, , "Push " & dirn & ": " & pu.Count & " beam-force rows at step " & lastS & " for " & nP & " head elements (2 ends each expected)."
+    For p = 1 To nP
+        k = pElem(p, 0) & "|" & pHead(p)
+        If Not pu.Exists(k) Then Err.Raise vbObjectError + 43, , "Push " & dirn & ": no beam force of element " & pElem(p, 0) & " at its head node " & pHead(p) & " at step " & lastS & "."
+        a = pu(k)
+        resF(dirn & "|" & p) = Array(a(0), a(1), a(2), a(3), a(4), a(5), 0#, a(6))
+        sN = sN + a(0): sAbs = sAbs + Abs(a(0))
+    Next p
+    If Abs(sN) > 0.01 * sAbs + 1 Then Warn "Push " & dirn & ": the head axials sum to " & Format$(sN, "0.0") & " kN, not near 0 (a push adds no vertical load)."
+    ReadHead = "head axials: sum " & Format$(sN, "0.0") & " kN (near 0 expected)"
+End Function
+
+' beam forces of the head elements for one case at step stp (nl_<nStep>; never the nl_max / nl_min rows):
+' "elem|node" (node of the Part text I[n] / J[n]) -> Array(N, Vy, Vz, T, My, Mz, Part text)
+Private Function HeadVals(ByVal keys As String, ByVal lc As String, ByVal stp As String) As Object
+    Dim d As Object, body As String, resp As String, dat As Variant, nr As Long, i As Long, k As String, q As Long
+    Set d = CreateObject("Scripting.Dictionary")
+    body = "{""Argument"":{""TABLE_NAME"":""F"",""TABLE_TYPE"":""BEAMFORCE"",""UNIT"":{""FORCE"":""KN"",""DIST"":""M""}," & _
+           """STYLES"":{""FORMAT"":""Scientific"",""PLACE"":7},""COMPONENTS"":[""Elem"",""Load"",""Step"",""Part"",""Axial"",""Shear-y"",""Shear-z"",""Torsion"",""Moment-y"",""Moment-z""]," & _
+           """NODE_ELEMS"":{""KEYS"":[" & keys & "]},""LOAD_CASE_NAMES"":[" & QS(lc) & "],""PARTS"":[""PartI"",""PartJ""]}}"
+    If Not McApi("POST", "post/TABLE", body, resp, 3) Then Err.Raise vbObjectError + 42, , "post/TABLE BEAMFORCE " & lc & ": " & Left$(resp, 300)
+    resp = Compact(resp)
+    dat = TableData(resp, Array("Elem", "Load", "Step", "Part", "Axial", "Shear-y", "Shear-z", "Torsion", "Moment-y", "Moment-z"), nr)
+    If nr = 0 Then Err.Raise vbObjectError + 42, , "post/TABLE BEAMFORCE " & lc & ": no rows (analysis not run, or the case has no results in the kinematic model)."
+    For i = 1 To nr
+        If StrComp(dat(i, 2), stp, vbTextCompare) = 0 Then
+            q = InStr(1, dat(i, 3), "[", vbBinaryCompare)
+            If q = 0 Then Err.Raise vbObjectError + 42, , "post/TABLE BEAMFORCE " & lc & ": Part '" & dat(i, 3) & "' has no node in brackets."
+            k = CLng(Val(dat(i, 0))) & "|" & CLng(Val(Mid$(dat(i, 3), q + 1)))
+            If d.Exists(k) Then Err.Raise vbObjectError + 42, , "post/TABLE BEAMFORCE " & lc & ": element / node " & k & " twice at step " & stp & "."
+            d(k) = Array(Val(dat(i, 4)), Val(dat(i, 5)), Val(dat(i, 6)), Val(dat(i, 7)), Val(dat(i, 8)), Val(dat(i, 9)), dat(i, 3))
+        End If
+    Next i
+    Set HeadVals = d
+End Function
+
+' kuvvet_<group>.csv: stamp line, header, one row per pile and push; MIDAS signs (axial + = tension)
+Private Function WriteHeads() As String
+    Dim lines() As String, n As Long, p As Long, dd As Variant, f As Variant, fn As String, i As Long, t As String
+    stage = "WriteHeads"
+    ReDim lines(0 To 2 * nP + 1)
+    lines(0) = "# model=" & snapName & "; kin=" & Av(K_S_KIN) & "; date=" & Format$(Now, "yyyy-mm-ddThh:nn:ss") & "; route=" & IIf(geoGrid, "grid", "model") & _
+               "; DL first=" & IIf(dlFirst, "yes", "no") & "; steps=" & nStep & "; profile=" & prLabel & "; module=" & SCRIPT_ID & " " & SCRIPT_VERSION
+    lines(1) = KUV_HEAD
+    n = 1
+    For Each dd In Array("X", "Y")
+        For p = 1 To nP
+            If resF.Exists(dd & "|" & p) Then
+                f = resF(dd & "|" & p)
+                t = grpName & ";" & dd & ";" & pElem(p, 0) & ";" & pHead(p) & ";" & f(7) & ";" & JN(pX(p)) & ";" & JN(pY(p))
+                For i = 0 To 5
+                    t = t & ";" & JN(Round(f(i), 4))
+                Next i
+                n = n + 1
+                lines(n) = t & ";" & JN(Round(f(6), 4)) & ";" & JN(Round(f(0) + f(6), 4))
+            End If
+        Next p
+    Next dd
+    ReDim Preserve lines(0 To n)
+    fn = SnapFolder() & "\kuvvet_" & SafeName(grpName) & ".csv"
+    WriteUtf8NoBom fn, Join(lines, vbLf) & vbLf
+    WriteHeads = "Pile-head forces: " & (n - 1) & " rows (" & nP & " piles x pushes) in " & fn & "." & vbCrLf
 End Function
 
 ' one component of a result table at the last step: node -> value (node = pile node + ser)
