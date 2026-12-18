@@ -8,8 +8,8 @@ Option Explicit
 ' ============================================================================
 
 Private Const SCRIPT_ID As String = "manuals"
-Private Const SCRIPT_VERSION As String = "2026-12-17a"
-Private Const SCRIPT_CHANGELOG As String = "2026-12-17a: MIDAS_KOPRU 10c: earth pressure on the abutment walls, field Enine dinamik itki (EQ-Y), envelope ENV_DEP_Y. MIDAS_KAZIK 3a: Okunacak tesir = Eylemsizlik. 2026-12-11c: TEMEL_GRUP 2026-12-11a: the PY sheet and its import tool are out of the foundation workbook (curves on the EK-2 PY sheet); KA_PY retired. 2026-12-11b: New manual EK2_PY (EK-2 PY sheet: KKZE group table, band upkeep, geometry pull, curve import); TEMEL_GRUP: its PY sheet is no longer read. 2026-12-11a: MIDAS_KOPRU sections 10b / 10c and MIDAS_TEMEL: p-y bands from the PY sheet of the EK-2 workbook, end -> abutment type table G_KA_TIPI (INPUT N148:N150), EK-2 stamps and their stops. MIDAS_DYN 2026-12-08c: picked-width model views never narrower than the Civil NX view; stop instead of 0 mm on missing cases; post mode kept after a stop."
+Private Const SCRIPT_VERSION As String = "2026-12-18a"
+Private Const SCRIPT_CHANGELOG As String = "2026-12-18a: MIDAS_DYN 2026-12-18a: deck mass per metre (kg/m) into M_DYN_KUTLE (Z231) for Annex F Table F1 / F2. 2026-12-17a: MIDAS_KOPRU 10c: earth pressure on the abutment walls, field Enine dinamik itki (EQ-Y), envelope ENV_DEP_Y. MIDAS_KAZIK 3a: Okunacak tesir = Eylemsizlik. 2026-12-11c: TEMEL_GRUP 2026-12-11a: the PY sheet and its import tool are out of the foundation workbook (curves on the EK-2 PY sheet); KA_PY retired. 2026-12-11b: New manual EK2_PY (EK-2 PY sheet: KKZE group table, band upkeep, geometry pull, curve import); TEMEL_GRUP: its PY sheet is no longer read. 2026-12-11a: MIDAS_KOPRU sections 10b / 10c and MIDAS_TEMEL: p-y bands from the PY sheet of the EK-2 workbook, end -> abutment type table G_KA_TIPI (INPUT N148:N150), EK-2 stamps and their stops. MIDAS_DYN 2026-12-08c: picked-width model views never narrower than the Civil NX view; stop instead of 0 mm on missing cases; post mode kept after a stop."
 
 Public Sub KILAVUZ_AC()
     Dim d As String
@@ -1030,6 +1030,12 @@ Private Function P3_2() As String
     s = s & "<td><code>M_DYN_KONFOR</code> (<code>Q433</code>)</td>" & vbLf
     s = s & "<td>Comfort $d$ (mm)</td>" & vbLf
     s = s & "<td>Maximum downward <code>|DZ|</code> across girder nodes under single-track $\alpha = 1$ loading (<code>LM71 - a=1(min)</code>, falling back to <code>LM71 - S(min)</code> when $\alpha = 1$, or <code>LM71(min)</code> on a single-track bridge with $\alpha = 1$)</td>" & vbLf
+    s = s & "</tr>" & vbLf
+    s = s & "<tr>" & vbLf
+    s = s & "<td><code>3&lt;X&gt;_DYN</code></td>" & vbLf
+    s = s & "<td><code>M_DYN_KUTLE</code> (<code>Z231</code>, outside the print area)</td>" & vbLf
+    s = s & "<td>Deck mass $m$ (kg/m)</td>" & vbLf
+    s = s & "<td>Sum of the <code>Sum</code> column (nodal + load-to-mass + structure mass) of <code>post/TABLE</code> <code>MASS_SUMMARY_Z</code>, converted to kg from the table's force / length units (kN and m give kN&#183;s&#178;/m = t), divided by the deck length from the first to the last girder node. <code>AA231</code> gets the label with the length used. It is the mass for reading EN 1991-2 Annex F Table F1 (ballasted, $a_{max}$ &lt; 3.5 m/s&#178;) or F2 (slab track, &lt; 5.0 m/s&#178;); the $(v/n_0)_{lim}$ in <code>R231</code> stays typed by the user</td>" & vbLf
     s = s & "</tr>" & vbLf
     s = s & "</tbody>" & vbLf
     s = s & "</table></div>" & vbLf

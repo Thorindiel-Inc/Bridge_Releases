@@ -35,6 +35,10 @@ Private Declare PtrSafe Function ShowWindow Lib "user32" (ByVal h As LongPtr, By
 '                E367 (M_DYN_FH)     fh  transverse frequency (max TRAN-Y %)
 '                Q433 (M_DYN_KONFOR) d   max downward girder |DZ| under single-track a=1
 '                                        (LM71 - a=1; fallback LM71 - S / LM71 when a=1)
+'                Z231 (M_DYN_KUTLE)  m   deck mass per metre (kg/m), outside the print area, for
+'                                        reading EN 1991-2 Annex F Table F1 / F2: post/TABLE
+'                                        MASS_SUMMARY_Z total ('Sum' column) / deck length (first
+'                                        to last girder node); label in AA231
 '
 '  Pictures on 3<X>_DYN_Y (4 shapes across 3 landscape pages, MIDAS_MOD style):
 '    Page 1 (M_DYN_SEKIL_1, C29)  left: solid view with supports & point springs
@@ -51,8 +55,8 @@ Private Declare PtrSafe Function ShowWindow Lib "user32" (ByVal h As LongPtr, By
 ' ============================================================================
 
 Private Const SCRIPT_ID As String = "midas-dyn-read"
-Private Const SCRIPT_VERSION As String = "2026-12-08c"
-Private Const SCRIPT_CHANGELOG As String = "nT never the n0 mode; twist the larger of LM71 and LM71 - S, searched from deck end to deck end (owner 2026-12-10); pictures 1-2 at a picked width are never narrower than the Civil NX view (no small model); stops when DISPLACEMENTG has no rows for a needed case instead of writing 0 mm; Civil NX left in post mode and maximized also after an error, temporary PNGs deleted; mass columns checked by name; 2026-12-08b: mode-shape pictures on 3_DYN_Y now include the Civil NX right-hand legend captured at the slot aspect ratio so the full legend is legible and never cropped; 2026-12-08a: frequencies (n0, nT, fh), traffic-safety and comfort displacements (d1..d4, dv, end dv, dy, rz, comfort d) and the 4 model / mode-shape pictures of the open dynamic superstructure model into the span's 3_DYN and 3_DYN_Y sheets"
+Private Const SCRIPT_VERSION As String = "2026-12-18a"
+Private Const SCRIPT_CHANGELOG As String = "2026-12-18a: deck mass per metre (MASS_SUMMARY_Z total / deck length, kg/m) into 3_DYN Z231 (M_DYN_KUTLE) outside the print area, for EN 1991-2 Annex F Table F1 / F2 (owner 2026-12-18); 2026-12-08c: nT never the n0 mode; twist the larger of LM71 and LM71 - S, deck end to deck end (owner 2026-12-10); picked-width pictures 1-2 never narrower than the Civil NX view; stops instead of writing 0 mm on a missing case; Civil NX left in post mode and maximized also after an error; mass columns checked by name; 2026-12-08b: mode-shape pictures with the full right-hand legend; 2026-12-08a: frequencies, Annex A2 displacements and 4 model / mode-shape pictures into the span's 3_DYN and 3_DYN_Y sheets"
 Private Const SCRIPT_NEEDS As String = "midas-core"
 ' macro-window row(s) of this module (PANEL reads them): order|group|title|macro|sheet|text|fields[|modules]
 '@TOOL 75|MIDAS sonu\u00E7lar\u0131|\u00DCstyap\u0131 dinamik sonu\u00E7lar\u0131|MIDAS_DYN_OKU||Civil NX'te a\u00E7\u0131k \u00FCstyap\u0131 dinamik modelinden frekanslar\u0131, deplasmanlar\u0131 ve 4 model / mod g\u00F6r\u00FCnt\u00FCs\u00FCn\u00FC a\u00E7\u0131kl\u0131\u011F\u0131n 3_DYN / 3_DYN_Y sayfalar\u0131na yazar. Modele bir \u015Fey yazmaz.|islem~\u0130\u015Flem~c~Oku + resimle/Yaln\u0131z resimle/Yaln\u0131z oku;span~A\u00E7\u0131kl\u0131k~c~Otomatik (modelden)/1/2/3/4/5/6;res~\u00C7\u00F6z\u00FCn\u00FCrl\u00FCk (px)~c~Ekran boyutu/4000 px/3000 px/2000 px~islem=1,2
@@ -86,6 +90,7 @@ Private rN0 As Double, rNT As Double, rFH As Double
 Private rD1 As Double, rD2 As Double, rD3 As Double, rD4 As Double, rTwist As Double
 Private rDvMid As Double, rDvEnd As Double, rDyLat As Double, rRzLat As Double, rDvComf As Double
 Private rComfCase As String, rSpanModel As Double
+Private rMassKg As Double, rDeckLen As Double, rMassPerM As Double
 
 ' ============================================================================
 Public Sub MIDAS_DYN_OKU()
@@ -288,6 +293,8 @@ Private Function RunDyn(ByVal islem As Long, ByVal spanArg As Long, ByVal pxW As
         sPrimeM = Num(McAnchor(wsDyn, "M_DYN_BUKULME", "T291:T294", True).Cells(1, 1).Offset(-1, 0).Value, wsDyn.Name & " s'") / 1000#
         Prog 40, "Reading elements, supports and displacements"
         ComputeDisplacements wb, spanNo, lcSpan, sPrimeM, nodes, ask
+        Prog 60, "Reading the mass summary"
+        ReadMassPerMetre
         Prog 65, "Writing values to " & wsDyn.Name & " and " & wsFig.Name
         WriteValues wsDyn, wsFig, tag
     End If
@@ -314,7 +321,8 @@ Private Function ValueSummary() As String
     ValueSummary = "  n0 = " & Format$(rN0, "0.0000") & " Hz (Mode " & rMode0 & "), nT = " & Format$(rNT, "0.0000") & " Hz (Mode " & rModeT & "), fh = " & Format$(rFH, "0.0000") & " Hz (Mode " & rModeH & ")" & vbCrLf & _
                    "  Twist t = " & Format$(rTwist, "0.000") & " mm/3m, " & rTwCase & " (d1..d4 = " & Format$(rD1, "0.000") & ", " & Format$(rD2, "0.000") & ", " & Format$(rD3, "0.000") & ", " & Format$(rD4, "0.000") & " mm)" & vbCrLf & _
                    "  dv = " & Format$(rDvMid, "0.00") & " mm, end dv = " & Format$(rDvEnd, "0.000") & " mm, lateral d = " & Format$(rDyLat, "0.00") & " mm, end a = " & Format$(rRzLat, "0.000000") & " rad" & vbCrLf & _
-                   "  Comfort d (" & rComfCase & ") = " & Format$(rDvComf, "0.00") & " mm" & _
+                   "  Comfort d (" & rComfCase & ") = " & Format$(rDvComf, "0.00") & " mm" & vbCrLf & _
+                   "  Deck mass m = " & Format$(rMassPerM, "#,##0") & " kg/m (" & Format$(rMassKg, "#,##0") & " kg / deck " & Format$(rDeckLen, "0.###") & " m)" & _
                    IIf(rMissSt <> "", vbCrLf & "  ! Not in the model, left out of lateral d and end a: " & Mid$(rMissSt, 3), "")
 End Function
 
@@ -382,7 +390,7 @@ End Function
 
 Private Function LayoutOk(wb As Workbook, ByVal spanNo As Long, wsDyn As Worksheet, wsFig As Worksheet, ByVal needRead As Boolean, ByVal needPics As Boolean, ByRef why As String) As Boolean
     Dim rSpan As Range, v As Variant, bad As String
-    Dim cN0 As Range, cNT As Range, cTw As Range, cDv As Range, cDvU As Range, cDy As Range, cRz As Range, cFh As Range, cKf As Range
+    Dim cN0 As Range, cNT As Range, cTw As Range, cDv As Range, cDvU As Range, cDy As Range, cRz As Range, cFh As Range, cKf As Range, cKt As Range
     Dim shps(1 To 4) As Shape
 
     On Error Resume Next
@@ -426,6 +434,12 @@ Private Function LayoutOk(wb As Workbook, ByVal spanNo As Long, wsDyn As Workshe
         If LCase$(Trim$(CStr(cRz.Offset(0, -2).Value))) <> "a" Then bad = bad & " " & cRz.Address(False, False) & "(a)"
         If LCase$(Trim$(CStr(cFh.Offset(0, -2).Value))) <> "fh" Then bad = bad & " " & cFh.Address(False, False) & "(fh)"
         If Trim$(CStr(cKf.Offset(0, -1).Value)) <> "/" Then bad = bad & " " & cKf.Address(False, False) & "(L/d)"
+        Set cKt = McAnchor(wsDyn, "M_DYN_KUTLE", "Z231", True)
+        If cKt.Cells.Count <> 1 Or cKt.HasFormula Then
+            bad = bad & " " & cKt.Address(False, False) & "(m kg/m: one value cell)"
+        ElseIf Not IsEmpty(cKt.Value) And Not IsNumeric(cKt.Value) Then
+            bad = bad & " " & cKt.Address(False, False) & "(m kg/m: holds text)"
+        End If
 
         If bad <> "" Then
             why = "STOPPED: unexpected cell layout (" & Mid$(bad, 2) & "). Nothing was written."
@@ -489,6 +503,63 @@ Private Sub PickEigenModes(ByVal resp As String)
     rMode0 = CLng(eig(bZ)(1)): rN0 = Round(eig(bZ)(3), 6)
     rModeT = CLng(eig(bRX)(1)): rNT = Round(eig(bRX)(3), 6)
     rModeH = CLng(eig(bY)(1)): rFH = Round(eig(bY)(3), 6)
+End Sub
+
+' ============================================================================
+'  DECK MASS PER METRE (EN 1991-2 Annex F Table F1 / F2)
+' ============================================================================
+' Total mass of the model = sum of the 'Sum' column of MASS_SUMMARY_Z (nodal + load-to-mass
+' + structure mass per node). Mass comes in force / acceleration units of the table: kN with
+' m gives kN.s2/m = t, so kg = value x (force unit in N) / (length unit in m).
+' Divided by the deck length (first to last girder node, set in ComputeDisplacements).
+Private Sub ReadMassPerMetre()
+    Dim body As String, resp As String, p As Long, q As Long, root As Object
+    Dim head As Variant, data As Variant, j As Long, r As Long, iSum As Long, iNode As Long
+    Dim tot As Double, nRow As Long, fN As Double, dM As Double, uF As String, uD As String
+    body = "{""Argument"":{""TABLE_NAME"":""MASS_Z"",""TABLE_TYPE"":""MASS_SUMMARY_Z"",""UNIT"":{""FORCE"":""KN"",""DIST"":""M""},""STYLES"":{""FORMAT"":""Fixed"",""PLACE"":6}}}"
+    If Not Api("POST", "post/TABLE", body, resp) Then Err.Raise vbObjectError + 14, , "MASS_SUMMARY_Z could not be read. " & Left$(resp, 250)
+    p = SubStart(resp, "MASS_Z")
+    If p > 0 Then q = MatchBrace(resp, p)
+    If p = 0 Or q = 0 Then Err.Raise vbObjectError + 14, , "MASS_SUMMARY_Z answer has no MASS_Z table. " & Left$(resp, 250)
+    Set root = ParseJson(Mid$(resp, p, q - p + 1))
+    If root Is Nothing Then Err.Raise vbObjectError + 14, , "MASS_SUMMARY_Z answer could not be parsed."
+    If Not root.Exists("HEAD") Or Not root.Exists("DATA") Then Err.Raise vbObjectError + 14, , "MASS_SUMMARY_Z answer has no HEAD / DATA."
+    head = root("HEAD"): data = root("DATA")
+    If IsEmpty(head) Or IsEmpty(data) Then Err.Raise vbObjectError + 14, , "MASS_SUMMARY_Z is empty (no mass in the model?)."
+    For j = 1 To UBound(head)
+        Select Case LCase$(Trim$(CStr(head(j))))
+            Case "sum": iSum = j
+            Case "node": iNode = j
+        End Select
+    Next j
+    If iSum = 0 Or iNode = 0 Then Err.Raise vbObjectError + 14, , "MASS_SUMMARY_Z has no 'Node' / 'Sum' column."
+    For r = 1 To UBound(data)
+        If IsNumeric(CStr(data(r)(iNode))) Then        ' node rows only; a total row, if any, is left out
+            tot = tot + Val(CStr(data(r)(iSum)))
+            nRow = nRow + 1
+        End If
+    Next r
+    If nRow = 0 Or tot <= 0 Then Err.Raise vbObjectError + 14, , "MASS_SUMMARY_Z total is zero (" & nRow & " node rows)."
+
+    If Not root.Exists("FORCE") Or Not root.Exists("DIST") Then Err.Raise vbObjectError + 14, , "MASS_SUMMARY_Z answer has no unit keys (FORCE / DIST)."
+    uF = UCase$(Trim$(CStr(root("FORCE"))))
+    uD = UCase$(Trim$(CStr(root("DIST"))))
+    Select Case uF
+        Case "N": fN = 1#
+        Case "KN": fN = 1000#
+        Case "KGF": fN = 9.80665
+        Case "TONF": fN = 9806.65
+        Case Else: Err.Raise vbObjectError + 14, , "MASS_SUMMARY_Z force unit '" & uF & "' is not handled."
+    End Select
+    Select Case uD
+        Case "M": dM = 1#
+        Case "CM": dM = 0.01
+        Case "MM": dM = 0.001
+        Case Else: Err.Raise vbObjectError + 14, , "MASS_SUMMARY_Z length unit '" & uD & "' is not handled."
+    End Select
+    If rDeckLen <= 0 Then Err.Raise vbObjectError + 14, , "Deck length is unknown (girder nodes not read)."
+    rMassKg = tot * fN / dM
+    rMassPerM = rMassKg / rDeckLen
 End Sub
 
 Private Function SubData(ByVal resp As String, ByVal prefix As String, ByVal nCols As Long) As Variant
@@ -612,6 +683,7 @@ Private Sub ComputeDisplacements(wb As Workbook, ByVal spanNo As Long, ByVal lcW
     gXs = SortDoubleDict(gXDict)
     nGird = UBound(gYs)
     xMin = gXs(1): xMax = gXs(UBound(gXs))
+    rDeckLen = xMax - xMin
 
     Set brgXDict = CreateObject("Scripting.Dictionary")
     If Not cons Is Nothing Then
@@ -969,6 +1041,10 @@ Private Sub WriteValues(wsDyn As Worksheet, wsFig As Worksheet, ByVal tag As Str
     McAnchor(wsDyn, "M_DYN_RZ", "E363", True).Value = rRzLat
     McAnchor(wsDyn, "M_DYN_FH", "E367", True).Value = rFH
     McAnchor(wsDyn, "M_DYN_KONFOR", "Q433", True).Value = rDvComf
+    With McAnchor(wsDyn, "M_DYN_KUTLE", "Z231", True)
+        .Value = Round(rMassPerM, 0)
+        .Offset(0, 1).Value = "kg/m - MIDAS k" & ChrW(252) & "tle / d" & ChrW(246) & ChrW(351) & "eme boyu " & Format$(rDeckLen, "0.###") & " m"
+    End With
 
     Application.Calculation = calcWas
     Application.ScreenUpdating = True
