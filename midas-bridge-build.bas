@@ -67,11 +67,14 @@ Option Explicit
 '  applies to every Yay tipi, Lineer kh included; messages name EK-2 as the kh source; spring code and payloads unchanged.
 '  2026-12-17a (docs/plans/abutment-inertial-axial-plan.md, owner polls E1-E10): with the abutment gate on, EH on the
 '  abutment walls in the H-TKDY-EQ-Y combinations only and the envelope ENV_DEP_Y (TKDY and H-TKDY, Y main).
+'  2026-12-18a (owner polls 2026-12-18): RTI on slab track. G_HAT_TIPI Slab-Track no longer stops the RTI build:
+'  rail springs on the deck follow UIC 774-3 1.2.2 (direct fastenings, 0.5 mm, 40 / 60 kN/m), the embankments keep the
+'  ballast law (2 mm, 12 / 60), the rail node over each deck end carries both halves (trilinear). Ballast: unchanged.
 ' ============================================================================
 
 Private Const SCRIPT_ID As String = "midas-bridge-build"
-Private Const SCRIPT_VERSION As String = "2026-12-17a"
-Private Const SCRIPT_CHANGELOG As String = "Kenar ayak Kazikli model: earth pressures on the abutment walls in the H-TKDY Y combinations (EHA x 1, EQ-X x 0.3, EQ-Y both ways in one envelope, window field Enine dinamik itki Var / Yok) and the envelope ENV_DEP_Y for the abutment piles; needs a pull by KA_YAY_CEK 2026-12-17a; without that gate payloads unchanged. 2026-12-14a: kh layers and tip kv come from EK-2 too (EK-2 spring groups, D15): the EK-2 stale-stamp stop (EK-2 saved after the pull) now applies to every Yay tipi, Lineer kh included; messages name EK-2; payloads unchanged. 2026-12-11c: Messages name the PY sheet of EK-2 (text only). 2026-12-11b: Abutments by type (KA_YAY_CEK 2026-12-11a): the end type must match G_KA_TIPI, a type at both ends is built at its other end as a copy of its design end (KA_SECIM), abutment p-y bands from EK-2 with the same stale-stamp stop."
+Private Const SCRIPT_VERSION As String = "2026-12-18a"
+Private Const SCRIPT_CHANGELOG As String = "RTI on slab track (G_HAT_TIPI Slab-Track, owner 2026-12-18): no stop any more; deck springs UIC 774-3 1.2.2 0.5 mm 40 / 60 kN/m, embankment ballast 2 mm 12 / 60, deck-end node = sum of both halves; ballast payloads unchanged. 2026-12-17a: Kenar ayak Kazikli model: earth pressures on the abutment walls in the H-TKDY Y combinations (EHA x 1, EQ-X x 0.3, EQ-Y both ways in one envelope, window field Enine dinamik itki Var / Yok) and the envelope ENV_DEP_Y for the abutment piles; needs a pull by KA_YAY_CEK 2026-12-17a; without that gate payloads unchanged. 2026-12-14a: kh layers and tip kv come from EK-2 too (EK-2 spring groups, D15): the EK-2 stale-stamp stop (EK-2 saved after the pull) now applies to every Yay tipi, Lineer kh included; messages name EK-2; payloads unchanged. 2026-12-11c: Messages name the PY sheet of EK-2 (text only). 2026-12-11b: Abutments by type (KA_YAY_CEK"
 Private Const SCRIPT_NEEDS As String = "midas-core"   ' UPDATE adds this module when the workbook lacks it
 ' macro-window row(s) of this module (PANEL reads them): order|group|title|macro|sheet|text|fields[|modules]
 '@TOOL 60|MIDAS modelleri|K\u00F6pr\u00FC genel modeli|MIDAS_KOPRU_OLUSTUR||Civil NX'te a\u00E7\u0131k modele t\u00FCm k\u00F6pr\u00FC modelini kurar. A\u00E7\u0131k model silinir.|model~Model~c~Statik/Sismik/RTI;mesh~Eleman boyu (m)~n~1.5;link~Mesnet link boyu (m)~n~0.35;kfix~Sabit yatay rijitlik kh (kN/m)~n~100000;ll~Hareketli y\u00FCk (RTI)~c~Do\u011Frusal (MV)/Do\u011Frusal olmayan~model=3;dd~Deprem d\u00FCzeyi (Sismik)~c~DD2a/DD1/DD2/DD3~model=2;temel~Temel (Statik/Sismik)~c~Sabit/Kaz\u0131k grubu~model=1,2;tmesh~Temel a\u011F boyu (m)~n~1~temel=2;kenar~Kenar ayak (Sismik)~c~Sabit/Kaz\u0131kl\u0131 model~model=2;kmesh~Kenar ayak a\u011F boyu (m)~n~1~kenar=2;eqy~Enine dinamik itki (EQ-Y)~c~Var (dolgu k\u00FCtlesi + EQ-Y)/Yok (yaln\u0131z dolgu k\u00FCtlesi)~kenar=2;yay~Yay tipi (Kaz\u0131k)~c~p-y ba\u015Flang\u0131\u00E7/Sekant/Lineer kh~temel=2/kenar=2;pm~Pm (Kaz\u0131k)~c~Sat\u0131r (ger\u00E7ek)/Ortalama~yay=1,2
@@ -109,6 +112,9 @@ Private Const LM71_AXL As Double = 6.4          ' m, length the axles replace th
 Private Const TRK_U0 As Double = 0.002          ' m, ballast track law: displacement at the plateau
 Private Const TRK_Q_UNL As Double = 12#         ' kN/m per track, unloaded, moderate maintenance (owner 2026-11-05)
 Private Const TRK_Q_LOAD As Double = 60#        ' kN/m per track, loaded
+Private Const TRK_SLAB_U0 As Double = 0.0005    ' m, slab track on the deck: UIC 774-3 1.2.2 direct fastenings (owner 2026-12-18)
+Private Const TRK_SLAB_Q_UNL As Double = 40#    ' kN/m per track, unloaded slab track
+Private Const TRK_SLAB_Q_LOAD As Double = 60#   ' kN/m per track, loaded slab track
 Private Const RAIL_E As Double = 210000000#     ' kN/m2
 Private Const RAIL_SIZE As String = "0.172,0.144,0.033,0.051,0.3,0.015,0,0,0,0" ' m: H, B1, tw, tf1, B2, tf2 of 2 x UIC 60 per track
 Private Const SEC_RAIL As Long = 90
@@ -180,6 +186,7 @@ Private rFirst() As Long, rLast() As Long, xNo As Long, xX() As Double, xY() As 
 Private rtiNL As Boolean, nLL As Long, lpA() As Long, lpB() As Long, lpX() As Long
 Private nWin As Long, wNm() As String, wA() As Double, wB() As Double, wC() As Double, wD() As Double, wE() As Double, wF() As Double, wBr() As Boolean, wTr() As Boolean, wS() As Long, cut1() As Double, cut2() As Double
 Private bgUsed As Object, lgUsed As Object, railItems As Object, fnIds As Object
+Private slabTrk As Boolean, rTrS() As Double, fnS As Object, fnB As Object  ' slab track: slab part of each rail node's tributary (owner 2026-12-18)
 
 ' ---- model ----
 Private nodeKey As Object
@@ -1604,7 +1611,9 @@ Private Function Summary() As String
         IIf(seisMode, "SEISMIC MODEL: " & CaseList().Count & " cases, " & combNo & " combinations; train " & Format(qvk, "0") & " kN/m static on one track at most, reduced stiffness in EVERY case", "Loads: " & CaseList().Count & " cases, " & combNo & " combinations, " & nFW & " braking windows; rail level " & Format(railH, "0.00") & " m; alpha " & alphaLM & ", Wg " & wG & ", Wv " & wV & ", TU " & tuPos & "/" & tuNeg) & vbCrLf & _
         IIf(seisMode, "EQ " & eqLevel & IIf(eqLevel = "DD1", " (torsion x " & JN(EQ_TORS_DD1) & " caps / piers, deck Asy Asz x " & JN(EQ_SHEAR_DD1) & ")", "") & ", Ritz " & RITZ_X & "/" & RITZ_Y & "/" & RITZ_Z & PdelText(), IIf(hasCF, "Centrifugal: " & nCfSpans & " spans on a curve, up to " & Format(cfMax, "0.0") & " kN/m", "Centrifugal: none") & "; static model: no eigenvalue, spectra or seismic stiffness")
     If warnText <> "" Then s = "WARNINGS:" & vbCrLf & warnText & vbCrLf & s
-    If rtiMode Then s = s & vbCrLf & "RTI: " & nTrk & " rail line(s), " & rN(1) & " rail nodes per line, " & nWin & " train windows + " & IIf(rtiNL, nLL & " nonlinear live load stages + ", "") & "TU+, TU-, END; " & bgUsed.Count & " spring groups, " & lgUsed.Count & " load groups; embankment " & RTI_EMB & " m"
+    If rtiMode Then s = s & vbCrLf & "RTI: " & nTrk & " rail line(s), " & rN(1) & " rail nodes per line, " & nWin & " train windows + " & IIf(rtiNL, nLL & " nonlinear live load stages + ", "") & "TU+, TU-, END; " & bgUsed.Count & " spring groups, " & lgUsed.Count & " load groups; embankment " & RTI_EMB & " m" & vbCrLf & "Track law: " & _
+        IIf(slabTrk, "slab track on the deck (UIC 774-3 1.2.2: " & JN(TRK_SLAB_U0 * 1000) & " mm, " & JN(TRK_SLAB_Q_UNL) & " / " & JN(TRK_SLAB_Q_LOAD) & " kN/m), ballast on the embankment (", "ballast (") & _
+        JN(TRK_U0 * 1000) & " mm, " & JN(TRK_Q_UNL) & " / " & JN(TRK_Q_LOAD) & " kN/m)"
     s = s & FndSummary() & KaSummary()
     Summary = s
 End Function
@@ -1629,9 +1638,9 @@ Private Sub ReadLoadData(wb As Workbook)
     If NumOr0(NmRange(wb, "G_KOPRU_ONEM_SINIFI").Cells(1).Value) <> 1 Then warnText = warnText & "- KOS is not 1: EQ cases use " & eqLevel & " as picked." & vbCrLf
     ReadCombTables wb.Worksheets("1_GIRIS")
     If seisMode Then ReadSpectra wb.Worksheets("SPECTRUM")
-    If rtiMode Then
-        If InStr(UCase$(CStr(NmRange(wb, "G_HAT_TIPI").Cells(1).Value)), "SLAB") > 0 Then Err.Raise vbObjectError + 61, , "RTI: the track law is set for ballast only. Slab-track values are not defined yet."
-    End If
+    ' track type gates the RTI track law (owner 2026-11-06 / 2026-12-18): slab track on the deck, ballast on the embankment
+    slabTrk = False
+    If rtiMode Then slabTrk = (InStr(UCase$(CStr(NmRange(wb, "G_HAT_TIPI").Cells(1).Value)), "SLAB") > 0)
     phiByElem = False
     For k = 2 To nDk
         If tPhi(k) <> tPhi(1) Then phiByElem = True
@@ -2182,6 +2191,8 @@ End Sub
 '  nodes, embankment RTI_EMB each side on fixed ground nodes. Each rail node has a rigid-free
 '  link (longitudinal free) and two multilinear track springs in boundary groups: unloaded
 '  U<t>_<k> and loaded L<t>_<k>, k = segment between window ends.
+'  Track law by G_HAT_TIPI (owner 2026-12-18): ballast 2 mm 12 / 60 everywhere; Slab-Track = 0.5 mm 40 / 60 on the
+'  deck, ballast on the embankment, deck-end node with both halves (MLFC keys S<mm>B<mm>).
 '  Stages: braking window (BRAKE_L, track 1) with head and tail on every axis, both directions;
 '  traction (TRAC_L, rear of the window, last track); loads on the bridge part only, loaded
 '  spring under each train; then TU+, TU-, and END = loaded springs on the bridge for LM71.
@@ -2231,7 +2242,7 @@ Private Sub BuildRail()
     m = CLng(RTI_EMB / meshDx)
     mx = eCnt + 2 * m + 20
     ReDim rNode(1 To 2, 1 To mx): ReDim rGr(1 To 2, 1 To mx): ReDim rSt(1 To 2, 1 To mx): ReDim rTr(1 To 2, 1 To mx)
-    ReDim rAng(1 To 2, 1 To mx): ReDim rOn(1 To 2, 1 To mx)
+    ReDim rAng(1 To 2, 1 To mx): ReDim rOn(1 To 2, 1 To mx): ReDim rTrS(1 To 2, 1 To mx)
     ReDim xX(1 To 4 * mx): ReDim xY(1 To 4 * mx): ReDim xZ(1 To 4 * mx)
     ReDim rE1(1 To 2 * mx): ReDim rE2(1 To 2 * mx): ReDim rET(1 To 2 * mx): ReDim rEI(1 To 2 * mx)
     ReDim rFirst(1 To 2, 1 To nSp): ReDim rLast(1 To 2, 1 To nSp)
@@ -2261,6 +2272,16 @@ Private Sub BuildRail()
         For i = 1 To rN(t)
             rTr(t, i) = ((IIf(i < rN(t), rSt(t, IIf(i < rN(t), i + 1, i)) - rSt(t, i), 0)) + IIf(i > 1, rSt(t, i) - rSt(t, IIf(i > 1, i - 1, i)), 0)) / 2
         Next i
+        If slabTrk Then
+            ' slab law on the deck, ballast on the embankment; the deck-end node takes its deck half only
+            For i = rFirst(t, 1) To rLast(t, nSp)
+                rTrS(t, i) = rTr(t, i)
+            Next i
+            i = rFirst(t, 1)
+            If i > 1 Then rTrS(t, i) = rTr(t, i) - (rSt(t, i) - rSt(t, i - 1)) / 2
+            i = rLast(t, nSp)
+            If i < rN(t) Then rTrS(t, i) = rTr(t, i) - (rSt(t, i + 1) - rSt(t, i)) / 2
+        End If
     Next t
     BuildWindows
     BuildRailLoads
@@ -2489,11 +2510,13 @@ Private Sub BuildRailLoads()
     Set lgUsed = CreateObject("Scripting.Dictionary")
     Set railItems = CreateObject("Scripting.Dictionary")
     Set fnIds = CreateObject("Scripting.Dictionary")
+    Set fnS = CreateObject("Scripting.Dictionary")
+    Set fnB = CreateObject("Scripting.Dictionary")
     For t = 1 To nTrk
         For i = 1 To rN(t)
             k = SegOf(t, rSt(t, i))
             bgUsed("U" & t & "_" & k) = 1: bgUsed("L" & t & "_" & k) = 1
-            FnId rTr(t, i)
+            FnId rTr(t, i), rTrS(t, i)
         Next i
     Next t
     ' each bridge rail element is cut at the window ends inside it and every piece is loaded in the group
@@ -2526,10 +2549,21 @@ Private Sub BuildRailLoads()
 End Sub
 
 ' force-deformation function of a tributary length: id of the unloaded law; loaded = id + 1
-Private Function FnId(ByVal trib As Double) As Long
-    Dim k As String
-    k = Format(Round(trib * 1000), "0")
-    If Not fnIds.Exists(k) Then fnIds(k) = 2 * fnIds.Count + 1
+' trib = whole tributary (m), tribS = its slab-track part (0 on ballast); key in mm, ballast keys as before
+Private Function FnId(ByVal trib As Double, ByVal tribS As Double) As Long
+    Dim k As String, mS As Long, mB As Long
+    mS = Round(tribS * 1000)
+    If mS = 0 Then
+        k = Format(Round(trib * 1000), "0")
+        mB = CLng(k)
+    Else
+        mB = Round((trib - tribS) * 1000)
+        k = "S" & mS & IIf(mB > 0, "B" & mB, "")
+    End If
+    If Not fnIds.Exists(k) Then
+        fnIds(k) = 2 * fnIds.Count + 1
+        fnS(k) = mS / 1000#: fnB(k) = mB / 1000#
+    End If
     FnId = fnIds(k)
 End Function
 
@@ -2573,12 +2607,12 @@ Private Function BngrRti() As String
 End Function
 
 Private Sub AddRailLinks()
-    Dim s As String, t As Long, i As Long, k As Long, c As Long, no As Long, f As Long, kk As Variant, trib As Double
-    ' force-deformation functions: unloaded and loaded law per tributary length
+    Dim s As String, t As Long, i As Long, k As Long, c As Long, no As Long, f As Long, kk As Variant, tS As Double, tB As Double
+    ' force-deformation functions: unloaded and loaded law per tributary length (slab part + ballast part)
     For Each kk In fnIds.Keys
-        trib = CDbl(kk) / 1000#
+        tS = fnS(kk): tB = fnB(kk)
         f = fnIds(kk)
-        s = s & IIf(s = "", "", ",") & MlfcJson(f, "U_" & kk, trib * TRK_Q_UNL) & "," & MlfcJson(f + 1, "L_" & kk, trib * TRK_Q_LOAD)
+        s = s & IIf(s = "", "", ",") & MlfcJson(f, "U_" & kk, tS * TRK_SLAB_Q_UNL, tB * TRK_Q_UNL) & "," & MlfcJson(f + 1, "L_" & kk, tS * TRK_SLAB_Q_LOAD, tB * TRK_Q_LOAD)
     Next kk
     Add "db/MLFC", "{""Assign"":{" & s & "}}"
     ' links run down from the rail node to the track node, like the bearing links: ANGLE -phi then
@@ -2587,7 +2621,7 @@ Private Sub AddRailLinks()
     For t = 1 To nTrk
         For i = 1 To rN(t)
             k = SegOf(t, rSt(t, i))
-            f = FnId(rTr(t, i))
+            f = FnId(rTr(t, i), rTrS(t, i))
             no = no + 1
             s = s & IIf(s = "", "", ",") & QS(CStr(no)) & ":{""NODE"":[" & rNode(t, i) & "," & rGr(t, i) & "],""ANGLE"":" & JN(rAng(t, i)) & ",""LINK"":""GEN"",""R_S"":[true,true,false,true,false,true],""SDR"":[0,0,0,0,0,0],""bSHEAR"":false,""DR"":[0.5,0.5],""BNGR_NAME"":""BG_RAY""}"
             no = no + 1
@@ -2601,8 +2635,17 @@ Private Sub AddRailLinks()
     If s <> "" Then Add "db/ELNK", "{""Assign"":{" & s & "}}"
 End Sub
 
-Private Function MlfcJson(ByVal id As Long, ByVal nm As String, ByVal f As Double) As String
-    MlfcJson = QS(CStr(id)) & ":{""NAME"":" & QS(nm) & ",""TYPE"":""FORCE"",""SYMM"":true,""FUNC_ID"":0,""ITEMS"":[{""X"":0,""Y"":0},{""X"":" & JN(TRK_U0) & ",""Y"":" & JN(f) & "},{""X"":1,""Y"":" & JN(f) & "}]}"
+' fS = slab-track plateau force (u0 TRK_SLAB_U0), fB = ballast plateau force (u0 TRK_U0); both: their sum, trilinear
+Private Function MlfcJson(ByVal id As Long, ByVal nm As String, ByVal fS As Double, ByVal fB As Double) As String
+    Dim it As String
+    If fS = 0 Then
+        it = "{""X"":" & JN(TRK_U0) & ",""Y"":" & JN(fB) & "},{""X"":1,""Y"":" & JN(fB) & "}"
+    ElseIf fB = 0 Then
+        it = "{""X"":" & JN(TRK_SLAB_U0) & ",""Y"":" & JN(fS) & "},{""X"":1,""Y"":" & JN(fS) & "}"
+    Else
+        it = "{""X"":" & JN(TRK_SLAB_U0) & ",""Y"":" & JN(fS + fB * TRK_SLAB_U0 / TRK_U0) & "},{""X"":" & JN(TRK_U0) & ",""Y"":" & JN(fS + fB) & "},{""X"":1,""Y"":" & JN(fS + fB) & "}"
+    End If
+    MlfcJson = QS(CStr(id)) & ":{""NAME"":" & QS(nm) & ",""TYPE"":""FORCE"",""SYMM"":true,""FUNC_ID"":0,""ITEMS"":[{""X"":0,""Y"":0}," & it & "]}"
 End Function
 
 Private Sub AddRtiPayloads()
