@@ -16,7 +16,7 @@ Option Explicit
 '    M_TY_DAMGA = the stamp rows 1320-1321 (A 'TEMEL_YAY' / 'EK-2', B the 8'8 / EK-2 full path, C its saved time, D the
 '               pull time, E this tool + version); row 1321 = EK-2 since 2026-12-11a (EK-2 p-y plan stage B2)
 '    M_TY_GRUP  = the group rows written (A:AL), one per T_GRUP_TABLO row with a group number, at most 20
-'    M_TY_AYAK  = the pier rows written (A:D), one per labelled row of the 8'8 pier table G_AYAK_TABLOSU
+'    M_TY_AYAK  = the pier rows written (A:E), one per labelled row of the 8'8 pier table G_AYAK_TABLOSU
 '  Part 1 (rows 1-1310), since 2026-12-11a from the EK-2 workbook (owner Q7, docs/plans/ek2-py-inputs-plan.md stage B2):
 '    for the k-th group of T_GRUP_TABLO the EK-2 band of the KIN_GRUP_TABLO row with Kaynak 8'8 and Kaynak grup no =
 '    the group (band key in the row of EK-2 M_PY_GRUP = its No), its 11 columns as values at columns 11(k-1)+1 .. 11k,
@@ -38,7 +38,9 @@ Option Explicit
 '    layout has 6 pairs). A numbered T_GRUP_TABLO row without a KIN_GRUP_TABLO row stops only when a pier uses that
 '    group; else its springs stay empty (listed in the summary), as its PY band.
 '  Part 4 columns: A pier label (column 1, trimmed text), B T_GRUP_NO on that row (empty if none), C Temel Tip
-'    (column 7, text), D pile diameter (column 11).
+'    (column 7, text), D pile diameter (column 11), E the pier's own pile length T_KAZIK_BOY_AYAK on that row (8'8 INPUT
+'    O20:O80, beside T_GRUP_NO; since 2026-12-18a, decisions/foundations.md 'Pile length per pier'): copied as it is, an
+'    empty cell stays empty (= the group's T_KAZIK_BOY, MIDAS_KOPRU decides); an 8'8 file without the name = all empty.
 '  The pull stops (and writes nothing) when a name is missing, a group-row name is not on the sheet of T_GRUP_TABLO or
 '  does not cover a group's row, T_YUK_KATSAYI is not 2 x 6, the 8'8 file has no group or no pier, or the pier rows
 '  would reach the reserved phase-2 block (row 1400).
@@ -48,8 +50,8 @@ Option Explicit
 ' ============================================================================
 
 Private Const SCRIPT_ID As String = "bridge-pile-springs-pull"
-Private Const SCRIPT_VERSION As String = "2026-12-14a"
-Private Const SCRIPT_CHANGELOG As String = "Pile tip kv and the kh layers (part 3 I, N:Y) from the EK-2 spring group of each 8'8 group (KIN_YAY_GRUBU -> YAY_GRUP), no longer from 8'8 T_KAZIK_UC_KV / T_ZEMIN_TABAKA; missing map or block, more than 6 kh layers, or no EK-2 row for a group a pier uses, stops the pull. 2026-12-11a: PY bands from the EK-2 workbook next to this file (KIN_GRUP_TABLO Kaynak 8'8 rows, placed at the 8'8 group order), stop when a band's D / sX / sY differ from 8'8; EK-2 stamp in row 1321. 2026-12-01a: New: pulls the PY bands, the group-row T_ inputs and the pier table of the closed 8'8 foundation workbook into the hidden sheet TEMEL_YAY (names M_TY_PY, M_TY_DAMGA, M_TY_GRUP, M_TY_AYAK) for the pile-group gate of MIDAS_KOPRU"
+Private Const SCRIPT_VERSION As String = "2026-12-18a"
+Private Const SCRIPT_CHANGELOG As String = "Part 4 column E: the pier's own pile length (8'8 T_KAZIK_BOY_AYAK, empty = the group's T_KAZIK_BOY; an 8'8 file without the name gives all empty); M_TY_AYAK A:E. 2026-12-14a: Pile tip kv and the kh layers (part 3 I, N:Y) from the EK-2 spring group of each 8'8 group (KIN_YAY_GRUBU -> YAY_GRUP), no longer from 8'8 T_KAZIK_UC_KV / T_ZEMIN_TABAKA; missing map or block, more than 6 kh layers, or no EK-2 row for a group a pier uses, stops the pull. 2026-12-11a: PY bands from the EK-2 workbook next to this file (KIN_GRUP_TABLO Kaynak 8'8 rows, placed at the 8'8 group order), stop when a band's D / sX / sY differ from 8'8; EK-2 stamp in row 1321. 2026-12-01a: New: pulls the PY bands, the group-row T_ inputs and the pier table of the closed 8'8 foundation workbook into the hidden sheet TEMEL_YAY (names M_TY_PY, M_TY_DAMGA, M_TY_GRUP, M_TY_AYAK) for the pile-group gate of MIDAS_KOPRU"
 ' macro-window row(s) of this module (PANEL reads them): order|group|title|macro|sheet|text|fields[|modules]
 '@TOOL 59|MIDAS modelleri|Temel yaylar\u0131 (EK-2 ve 8'8'den \u00E7ek)|TEMEL_YAY_CEK_AC||Yaylar EK-2'den: her temel grubunun yay grubundan (EK-2 INPUT 'Yay grubu', YAY_GRUP sayfas\u0131) kh tabakalar\u0131 ve kaz\u0131k ucu kv, PY sayfas\u0131ndan PY bantlar\u0131. 8'8 temel dosyas\u0131ndan grup geometrisi ve y\u00FCk katsay\u0131lar\u0131 (T_ adlar\u0131) ve ayak tablosu. Hepsi gizli TEMEL_YAY sayfas\u0131na \u00E7ekilir (dosyalar salt okunur a\u00E7\u0131l\u0131r, kaydedilmeden kapat\u0131l\u0131r); K\u00F6pr\u00FC genel modelinin kaz\u0131k grubu se\u00E7ene\u011Fi bunlar\u0131 okur. Dosyalar sorulur, varsay\u0131lan bu dosyan\u0131n yan\u0131ndaki 8'8 ve EK-2.|
 
@@ -81,7 +83,7 @@ Private Const MAX_GROUPS As Long = 20
 Private Const NCOL_G As Long = 38              ' part 3 columns A .. AL
 Private Const ROW_A_HDR As Long = 1346         ' part 4 header
 Private Const ROW_A0 As Long = 1347            ' part 4 first data row
-Private Const NCOL_A As Long = 4               ' part 4 columns A .. D
+Private Const NCOL_A As Long = 5               ' part 4 columns A .. E
 Private Const ROW_PHASE2 As Long = 1400        ' reserved phase-2 block (section 12), not written
 ' ---- part 3 column numbers ----
 Private Const GC_NAME As Long = 2
@@ -97,6 +99,7 @@ Private Const N_CLASS As Long = 6
 Private Const N_PY As String = "M_PY_GRUP"
 Private Const N_GTAB As String = "T_GRUP_TABLO"
 Private Const N_GROUP As String = "T_GRUP_NO"
+Private Const N_PLEN As String = "T_KAZIK_BOY_AYAK"   ' per-pier pile length beside T_GRUP_NO (optional name)
 Private Const N_PIERS As String = "G_AYAK_TABLOSU"
 Private Const N_FAC As String = "T_YUK_KATSAYI"
 Private Const N_GAMMA As String = "T_BIRIM_AGIRLIK_DOLGU"
@@ -177,7 +180,7 @@ Private Function Pull(ByVal srcPath As String, ByVal ek2Path As String, ByVal si
     Dim savedT As Date, pullT As Date
     Dim pyV As Variant, pyCols As Long, pyShName As String
     Dim gOut() As Variant, nG As Long, bandTxt As String, sprTxt As String
-    Dim aOut() As Variant, nA As Long, nAgrp As Long
+    Dim aOut() As Variant, nA As Long, nAgrp As Long, nAlen As Long
     Dim ws As Worksheet, made As Boolean, st() As Variant, hdr As Variant, rep As String, writing As Boolean
 
     On Error GoTo Fail
@@ -216,7 +219,7 @@ Private Function Pull(ByVal srcPath As String, ByVal ek2Path As String, ByVal si
     If Not silent Then UiProgress 30, "8'8 / EK-2 okunuyor"
     ReadPY wbE, wbS, pyV, pyCols, pyShName, ek2Txt
     ReadGroups wbS, pyV, pyCols, gOut, nG, bandTxt
-    ReadPiers wbS, aOut, nA, nAgrp
+    ReadPiers wbS, aOut, nA, nAgrp, nAlen
     ReadSprings wbE, gOut, nG, aOut, nA, sprTxt
     GeoCheck pyV, gOut, nG, aOut, nA, wbE.Name
 
@@ -250,7 +253,7 @@ Private Function Pull(ByVal srcPath As String, ByVal ek2Path As String, ByVal si
     ws.Range(ws.Cells(ROW_G_HDR, 1), ws.Cells(ROW_G_HDR, NCOL_G)).Font.Bold = True
     ws.Range(ws.Cells(ROW_G0, 1), ws.Cells(ROW_G0 + nG - 1, NCOL_G)).Value = Textified(gOut)
     ' part 4
-    hdr = HeaderRow(U("Ayak|Temel grubu|Temel tipi|Kaz\u0131k \u00E7ap\u0131 D (m)"), NCOL_A)
+    hdr = HeaderRow(U("Ayak|Temel grubu|Temel tipi|Kaz\u0131k \u00E7ap\u0131 D (m)|Ayak kaz\u0131k boyu (m)"), NCOL_A)
     ws.Range(ws.Cells(ROW_A_HDR, 1), ws.Cells(ROW_A_HDR, NCOL_A)).Value = hdr
     ws.Range(ws.Cells(ROW_A_HDR, 1), ws.Cells(ROW_A_HDR, NCOL_A)).Font.Bold = True
     ws.Range(ws.Cells(ROW_A0, 1), ws.Cells(ROW_A0 + nA - 1, NCOL_A)).Value = Textified(aOut)
@@ -268,7 +271,7 @@ Private Function Pull(ByVal srcPath As String, ByVal ek2Path As String, ByVal si
         "  groups written: " & nG & " (rows " & ROW_G0 & "-" & ROW_G0 + nG - 1 & ")" & vbLf & _
         "  springs (tip kv, kh layers) from EK-2 YAY_GRUP:" & sprTxt & vbLf & _
         "  PY bands" & IIf(pyCols > 0, " (EK-2 sheet " & pyShName & ", written at columns 1-" & pyCols & ")", " (none)") & ":" & bandTxt & vbLf & _
-        "  piers written: " & nA & " (rows " & ROW_A0 & "-" & ROW_A0 + nA - 1 & "), " & nAgrp & " with a foundation group"
+        "  piers written: " & nA & " (rows " & ROW_A0 & "-" & ROW_A0 + nA - 1 & "), " & nAgrp & " with a foundation group, " & nAlen & " with their own pile length (" & N_PLEN & ")"
     If warnTxt <> "" Then rep = rep & vbLf & "Warnings:" & warnTxt
     Pull = rep
     ok = True
@@ -569,11 +572,14 @@ Private Sub Ek2Spring(wbE As Workbook, ByVal src As String, ByVal grp As Double,
 End Sub
 
 ' part 4: one row per labelled row of the pier table
-Private Sub ReadPiers(wb As Workbook, ByRef aOut() As Variant, ByRef nA As Long, ByRef nAgrp As Long)
-    Dim t As Variant, gn As Variant, i As Long, lab As String, v As Variant, n As Long
+Private Sub ReadPiers(wb As Workbook, ByRef aOut() As Variant, ByRef nA As Long, ByRef nAgrp As Long, ByRef nAlen As Long)
+    Dim t As Variant, gn As Variant, i As Long, lab As String, v As Variant, n As Long, pl As Variant, hasPl As Boolean
     t = Arr2(SrcRange(wb, N_PIERS))
     If UBound(t, 2) < COL_PD Then Err.Raise vbObjectError + 30, , N_PIERS & " of " & wb.Name & " must be " & COL_PD & " columns wide."
     gn = Arr2(SrcRange(wb, N_GROUP))
+    ' per-pier pile length (optional name, rows of the pier table as T_GRUP_NO); missing = every pier takes its group's
+    hasPl = Not WbName(wb, N_PLEN) Is Nothing
+    If hasPl Then pl = Arr2(SrcRange(wb, N_PLEN))
     n = 0
     For i = 1 To UBound(t, 1)
         If CellTxt(t(i, COL_LABEL)) <> "" Then n = n + 1
@@ -581,7 +587,7 @@ Private Sub ReadPiers(wb As Workbook, ByRef aOut() As Variant, ByRef nA As Long,
     If n = 0 Then Err.Raise vbObjectError + 31, , N_PIERS & " of " & wb.Name & " holds no pier label (column 1)."
     If ROW_A0 + n - 1 >= ROW_PHASE2 Then Err.Raise vbObjectError + 32, , n & " piers would reach row " & ROW_PHASE2 & ", the reserved phase-2 block of TEMEL_YAY (at most " & ROW_PHASE2 - ROW_A0 & " piers)."
     ReDim aOut(1 To n, 1 To NCOL_A)
-    nA = 0: nAgrp = 0
+    nA = 0: nAgrp = 0: nAlen = 0
     For i = 1 To UBound(t, 1)
         lab = CellTxt(t(i, COL_LABEL))
         If lab <> "" Then
@@ -594,6 +600,13 @@ Private Sub ReadPiers(wb As Workbook, ByRef aOut() As Variant, ByRef nA As Long,
             End If
             aOut(nA, 3) = CellTxt(t(i, COL_TYPE))
             aOut(nA, 4) = t(i, COL_PD)
+            aOut(nA, 5) = Empty
+            If hasPl Then
+                If i <= UBound(pl, 1) Then
+                    aOut(nA, 5) = pl(i, 1)
+                    If Filled(pl(i, 1)) Then nAlen = nAlen + 1
+                End If
+            End If
         End If
     Next i
 End Sub

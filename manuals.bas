@@ -8,8 +8,8 @@ Option Explicit
 ' ============================================================================
 
 Private Const SCRIPT_ID As String = "manuals"
-Private Const SCRIPT_VERSION As String = "2026-12-18a"
-Private Const SCRIPT_CHANGELOG As String = "2026-12-18a: MIDAS_DYN 2026-12-18a: deck mass per metre (kg/m) into M_DYN_KUTLE (Z231) for Annex F Table F1 / F2. 2026-12-17a: MIDAS_KOPRU 10c: earth pressure on the abutment walls, field Enine dinamik itki (EQ-Y), envelope ENV_DEP_Y. MIDAS_KAZIK 3a: Okunacak tesir = Eylemsizlik. 2026-12-11c: TEMEL_GRUP 2026-12-11a: the PY sheet and its import tool are out of the foundation workbook (curves on the EK-2 PY sheet); KA_PY retired. 2026-12-11b: New manual EK2_PY (EK-2 PY sheet: KKZE group table, band upkeep, geometry pull, curve import); TEMEL_GRUP: its PY sheet is no longer read. 2026-12-11a: MIDAS_KOPRU sections 10b / 10c and MIDAS_TEMEL: p-y bands from the PY sheet of the EK-2 workbook, end -> abutment type table G_KA_TIPI (INPUT N148:N150), EK-2 stamps and their stops. MIDAS_DYN 2026-12-08c: picked-width model views never narrower than the Civil NX view; stop instead of 0 mm on missing cases; post mode kept after a stop."
+Private Const SCRIPT_VERSION As String = "2026-12-18b"
+Private Const SCRIPT_CHANGELOG As String = "2026-12-18b: Pile length per pier: MIDAS_KOPRU 10b and MIDAS_TEMEL take the own pile length of a pier (foundation workbook INPUT column O, T_KAZIK_BOY_AYAK; empty = the group T_KAZIK_BOY). 2026-12-18a: MIDAS_DYN 2026-12-18a: deck mass per metre (kg/m) into M_DYN_KUTLE (Z231) for Annex F Table F1 / F2. 2026-12-17a: MIDAS_KOPRU 10c: earth pressure on the abutment walls, field Enine dinamik itki (EQ-Y), envelope ENV_DEP_Y. MIDAS_KAZIK 3a: Okunacak tesir = Eylemsizlik. 2026-12-11c: TEMEL_GRUP 2026-12-11a: the PY sheet and its import tool are out of the foundation workbook (curves on the EK-2 PY sheet); KA_PY retired. 2026-12-11b: New manual EK2_PY (EK-2 PY sheet: KKZE group table, band upkeep, geometry pull, curve import); TEMEL_GRUP: its PY sheet is no longer read."
 
 Public Sub KILAVUZ_AC()
     Dim d As String
@@ -2386,7 +2386,12 @@ Private Function P5_6() As String
     s = s & "</ol>" & vbLf
     s = s & "<p>Every later save of 8'8 or of EK-2 makes the stamp stale, and the build stops until you pull again.</p>" & vbLf
     s = s & "<p>The builder reads the pile length (<code>T_KAZIK_BOY</code>) and the element length (<code>T_KAZIK_ELEMAN</code>) of every foundation" & vbLf
-    s = s & "group from TEMEL_YAY, not from 8'8 directly. Pile depth 0 is the pile head, at the footing bottom; the piles hang" & vbLf
+    s = s & "group from TEMEL_YAY, not from 8'8 directly. A pier with its own pile length (8'8 <code>INPUT</code> column O," & vbLf
+    s = s & "<code>T_KAZIK_BOY_AYAK</code>, beside Grup No; TEMEL_YAY part 4 column E) gets piles of that length; an empty cell takes the" & vbLf
+    s = s & "group's <code>T_KAZIK_BOY</code>. The tip kv stays the group's. A text or a number not above 0 stops the build, naming the pier." & vbLf
+    s = s & "A TEMEL_YAY pulled before TEMEL_YAY_CEK 2026-12-18a has no column E: every pier then takes its group's length. The" & vbLf
+    s = s & "soil-layer warning compares the layers with the deepest pile tip of the group; the p-y and t-z warnings name the pier" & vbLf
+    s = s & "when it has its own length. Pile depth 0 is the pile head, at the footing bottom; the piles hang" & vbLf
     s = s & "down from there, and each pile node takes the nearest p-y curve by depth (exactly halfway: the upper curve). A" & vbLf
     s = s & "later save of 8'8 or EK-2 makes the pulled copy stale: pull again, or the builder stops.</p>" & vbLf
     s = s & "<p>Related pages: <a href=""midas-temel-manual.html"">midas-temel-manual.html</a> (the 8'8 foundation model macro)," & vbLf
@@ -2499,16 +2504,16 @@ Private Function P5_6() As String
     s = s & "<p><strong>What is built per KAZIKLI abutment</strong> (A1 = axis 0, A2 = the last axis):</p>" & vbLf
     s = s & "<div class=""tw""><table>" & vbLf
     s = s & "<thead>" & vbLf
-    s = s & "<tr>" & vbLf
-    s = s & "<th>Part</th>" & vbLf
-    s = s & "<th>How</th>" & vbLf
-    s = s & "</tr>" & vbLf
-    s = s & "</thead>" & vbLf
     P5_6 = s
 End Function
 
 Private Function P5_7() As String
     Dim s As String
+    s = s & "<tr>" & vbLf
+    s = s & "<th>Part</th>" & vbLf
+    s = s & "<th>How</th>" & vbLf
+    s = s & "</tr>" & vbLf
+    s = s & "</thead>" & vbLf
     s = s & "<tbody>" & vbLf
     s = s & "<tr>" & vbLf
     s = s & "<td>Geometry</td>" & vbLf
@@ -2779,8 +2784,20 @@ Private Function P6_1() As String
     s = s & "</tr>" & vbLf
     s = s & "</tbody>" & vbLf
     s = s & "</table></div>" & vbLf
+    s = s & "<p><strong>Pile length per pier.</strong> A pier can have its own pile length in 8'8 <code>INPUT</code> column O (<code>T_KAZIK_BOY_AYAK</code>, beside" & vbLf
+    s = s & "Grup No); an empty cell takes the group's <code>T_KAZIK_BOY</code>. Setup 3 builds the picked pier with its own length. When" & vbLf
+    s = s & "the piers of setup 1 or 2 have one length, the model takes it. When they differ, the window asks which of the" & vbLf
+    s = s & "lengths to use (each length is listed with its piers), and a warning names the piers that are built with another" & vbLf
+    s = s & "length than their own; to build every pier with its own length, use setup 3 per pier. The scripted entries take" & vbLf
+    s = s & "the length as their last argument <code>pileLen</code> (it must be one of the lengths) and stop without it. The tip kv stays" & vbLf
+    s = s & "the group's EK-2 value whatever the length.</p>" & vbLf
     s = s & "<h3 id=""model"">Model</h3>" & vbLf
     s = s & "<div class=""tw""><table>" & vbLf
+    P6_1 = s
+End Function
+
+Private Function P6_2() As String
+    Dim s As String
     s = s & "<thead>" & vbLf
     s = s & "<tr>" & vbLf
     s = s & "<th>Choice</th>" & vbLf
@@ -2788,11 +2805,6 @@ Private Function P6_1() As String
     s = s & "</tr>" & vbLf
     s = s & "</thead>" & vbLf
     s = s & "<tbody>" & vbLf
-    P6_1 = s
-End Function
-
-Private Function P6_2() As String
-    Dim s As String
     s = s & "<tr>" & vbLf
     s = s & "<td><code>Karma (statik + deprem)</code></td>" & vbLf
     s = s & "<td>All rows; seismic rows on the seismic (cracked) set, the others on the static set</td>" & vbLf
@@ -2865,6 +2877,10 @@ Private Function P6_2() As String
     s = s & "<td>Group, its name, its piers in table order. Every pier of the group must be <code>KAZIKLI</code></td>" & vbLf
     s = s & "</tr>" & vbLf
     s = s & "<tr>" & vbLf
+    s = s & "<td><code>T_KAZIK_BOY_AYAK</code> (8'8 <code>INPUT</code> O20:O80, rows of the pier table)</td>" & vbLf
+    s = s & "<td>The pier's own pile length; empty = the group's <code>T_KAZIK_BOY</code>; a workbook without the name = all empty</td>" & vbLf
+    s = s & "</tr>" & vbLf
+    s = s & "<tr>" & vbLf
     s = s & "<td><code>G_AYAK_TABLOSU</code> columns</td>" & vbLf
     s = s & "<td>Name, section type, En / Cap, Boy, Kalinlik, Temel Tip, footing h, footing En (along the cap), footing Boy (along the bridge), pile diameter; <code>G_AYAK_KOLON</code> = column count and spacing (empty = one column)</td>" & vbLf
     s = s & "</tr>" & vbLf
@@ -2917,6 +2933,9 @@ Private Function P6_2() As String
     s = s & "<li>a group is not piled (shallow foundations are out of scope), or the piers of a group differ (&#167;4);</li>" & vbLf
     s = s & "<li>the band's D / sX / sY differ from the 8'8 group pile diameter / <code>T_KAZIK_ARALIK_X</code> / <code>_Y</code>;</li>" & vbLf
     s = s & "<li>footing h, En, Boy, pile diameter, <code>T_KAZIK_BOY</code>, <code>T_KAZIK_ELEMAN</code> or <code>T_RIJITLIK_KAZIK</code> is not above 0;</li>" & vbLf
+    s = s & "<li>a pier's own pile length (<code>T_KAZIK_BOY_AYAK</code>) is an error, a text or not above 0;</li>" & vbLf
+    s = s & "<li>the piers of setup 1 or 2 differ in pile length and the scripted entry got no <code>pileLen</code>, or one that is not one" & vbLf
+    s = s & "  of the lengths (the window asks instead);</li>" & vbLf
     s = s & "<li>the piles do not fit the footing;</li>" & vbLf
     s = s & "<li>a <code>T_ZEMIN_TABAKA</code> pair has one number only or a value not above 0;</li>" & vbLf
     s = s & "<li>the EK-2 file is not chosen, or its <code>PY</code> sheet or the band of the group is missing, or the band holds no p-y curve;</li>" & vbLf
@@ -2959,6 +2978,11 @@ Private Function P6_2() As String
     s = s & "<td>FZ</td>" & vbLf
     s = s & "<td>-Pu</td>" & vbLf
     s = s & "</tr>" & vbLf
+    P6_2 = s
+End Function
+
+Private Function P6_3() As String
+    Dim s As String
     s = s & "<tr>" & vbLf
     s = s & "<td>MX</td>" & vbLf
     s = s & "<td>-Mz</td>" & vbLf
@@ -2973,11 +2997,6 @@ Private Function P6_2() As String
     s = s & "</tr>" & vbLf
     s = s & "</tbody>" & vbLf
     s = s & "</table></div>" & vbLf
-    P6_2 = s
-End Function
-
-Private Function P6_3() As String
-    Dim s As String
     s = s & "<p>Measured with the sign test on an empty model, with the column turned and not turned.</p>" & vbLf
     s = s & "<hr />" & vbLf
     s = s & "<h2 id=""8-not-run-yet"">8. Not run yet</h2>" & vbLf

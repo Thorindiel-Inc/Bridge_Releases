@@ -71,20 +71,27 @@ Option Explicit
 '      for a case on EQ); the envelopes take the combinations as members (ANAL CB), as MIDAS_KENARAYAK load setup 2.
 '    3 Kritik ayak: one pier of the group only (picked in the window from the group's piers; scripted argument critPier),
 '      its rows exactly as setup 1, envelopes for that pier only.
+'  Pile length per pier (owner 2026-12-18, decisions/foundations.md 'Pile length per pier'): T_KAZIK_BOY_AYAK (8'8 INPUT
+'    O20:O80, the rows of the pier table beside T_GRUP_NO) = the pier's own length, empty = the group's T_KAZIK_BOY; a
+'    workbook without the name = all empty; an error, a text or a number <= 0 stops naming the pier. The piers of the
+'    model with one length = that length (setup 3 = the picked pier's own). Setups 1 / 2 with differing lengths: the window
+'    asks which of the lengths to use (each with its piers); the scripted entries take it as the last argument pileLen
+'    (one of the lengths), else they stop; the piers built with another length than their own are warned.
 '  Model gate (D1, window field Model): 1 Karma (all rows), 2 Statik (rows not seismic, all on ST), 3 Deprem (seismic
 '  rows only, all on EQ); seismic = the reader's prefix test (name starts TKDY- or H-TKDY-).
 '  Live gate: SIGN_MEASURED (True since L0 measured BASE_MAP on 2026-11-30); while False OLUSTUR and BUILD stop and
 '  PAYLOAD marks PROVISIONAL.
 '  Entries: MIDAS_TEMEL_OLUSTUR (macro window), MIDAS_TEMEL_PAYLOAD outDir [, modelKind [, grp [, loadSetup [, critPier
-'  [, springGate [, pmMode]]]]]] (dry run, no HTTP: NNN_<table>.json + summary.txt), MIDAS_TEMEL_BUILD reportFile, apiKey [, saveModel
-'  [, modelKind [, grp [, loadSetup [, critPier [, springGate [, pmMode]]]]]]] (scripted, grp required; critPier required for loadSetup 3), MIDAS_TEMEL_ISARET_TEST reportFile, apiKey [, outDir] (scripted only: sign test L0 on an EMPTY model;
+'  [, springGate [, pmMode [, pileLen]]]]]]] (dry run, no HTTP: NNN_<table>.json + summary.txt), MIDAS_TEMEL_BUILD reportFile, apiKey [, saveModel
+'  [, modelKind [, grp [, loadSetup [, critPier [, springGate [, pmMode [, pileLen]]]]]]]] (scripted, grp required; critPier required for loadSetup 3;
+'  pileLen (m) only when the piers of setup 1 / 2 differ in pile length), MIDAS_TEMEL_ISARET_TEST reportFile, apiKey [, outDir] (scripted only: sign test L0 on an EMPTY model;
 '  doc/ANAL writes the open file; with outDir only its payloads are written, no HTTP).
 '  MAPI key: read by MIDAS_CORE (name G_MAPI_KEY, then INPUT!T3, then MIDAS_MAPI_KEY, then asked; memory only).
 ' ============================================================================
 
 Private Const SCRIPT_ID As String = "midas-foundation-build"
-Private Const SCRIPT_VERSION As String = "2026-12-14a"
-Private Const SCRIPT_CHANGELOG As String = "kh layers and pile tip kv from the EK-2 spring group of this foundation group (KIN_YAY_GRUBU map, sheet YAY_GRUP); T_ZEMIN_TABAKA / T_KAZIK_UC_KV no longer read; stop when EK-2, the Yay grubu or its block is missing. " & _
+Private Const SCRIPT_VERSION As String = "2026-12-18a"
+Private Const SCRIPT_CHANGELOG As String = "Pile length per pier (owner 2026-12-18): T_KAZIK_BOY_AYAK beside T_GRUP_NO, empty = the group's T_KAZIK_BOY; setup 3 builds the picked pier's own length, setups 1 / 2 ask which length when the piers differ (scripted: last argument pileLen, else a stop); payloads as 2026-12-14a when all are empty. 2026-12-14a: kh layers and pile tip kv from the EK-2 spring group of this foundation group (KIN_YAY_GRUBU map, sheet YAY_GRUP); T_ZEMIN_TABAKA / T_KAZIK_UC_KV no longer read; stop when EK-2, the Yay grubu or its block is missing. " & _
     "2026-12-11a: p-y bands from the EK-2 file next to this one (its Kaynak 8'8 row), stop when D / sX / sY differ; 8'8 PY not read. 2026-12-03b: Zemin yaylari 4 = p-y initial (p1 / y1 of the first point with y > 0 of each p-y, t-z and Q-z curve, one set for every model, as MIDAS_KOPRU Yay tipi 1; no y / z needed). 2026-12-03a: Window: Pm shows only where a p-y spring set uses it (PANEL 2026-12-03a). 2026-12-01a: Pm choice (owner 2026-12-01): window field Pm (Kazik), 1 Satir (gercek) = the row factors from the front as before, 2 Ortalama = one typed Pm X / Pm Y of the PY band (block A, Ort.) on every pile; p-y springs: window field Zemin yaylari (1 Dogrusal = 2026-11-30a, 2 p-y: static kh + EQ secant, 3 p-y: static and EQ secant) from the PY sheet: nearest curve, row factors from the front, t-z shaft, Q-z tip; Karma with two spring sets YAY_ST / YAY_EQ (measured live on scratch models)"
 Private Const SCRIPT_NEEDS As String = "midas-core"   ' UPDATE adds this module when the workbook lacks it
 ' macro-window row(s) of this module (PANEL reads them): order|group|title|macro|sheet|text|fields[|modules]
@@ -124,6 +131,7 @@ Private Const ENV_PIER_FMT As String = "<ENV>_<PIER>"   ' as MIDAS_KAZIK
 Private Const N_GTAB As String = "T_GRUP_TABLO"
 Private Const N_GROUP As String = "T_GRUP_NO"
 Private Const N_PIERS As String = "G_AYAK_TABLOSU"
+Private Const N_PLEN As String = "T_KAZIK_BOY_AYAK"     ' per-pier pile length, rows of the pier table (optional name)
 Private Const N_KOLON As String = "G_AYAK_KOLON"
 Private Const TPL_DATA As String = "SABLON_MIDAS"
 Private Const TPL_PFX As String = "SABLON_"
@@ -192,6 +200,7 @@ Private nLay As Long, layD() As Double, layK() As Double, kvTip As Double, meshM
 Private hFill As Double, gFill As Double, facT(1 To 2, 1 To 6) As Double
 Private eConc As Double, denConc As Double, clsConc As String
 Private projName As String, clientName As String, bridgeName As String
+Private pierLen() As Double, grpL As Double, lenNote As String, pileLenArg As Double   ' pile length per pier (2026-12-18a)
 Private warnText As String, askUser As Boolean, mdlKind As Long
 Private ldSetup As Long, critPier As String, grpAll As Object, nCritOut As Long   ' load setup 1-3; setup 3 pier
 ' pile springs: gate 1-3; spring sets of this model (kind 0 kh, 1 p-y ST, 2 p-y EQ) and their boundary groups
@@ -247,11 +256,13 @@ Public Sub MIDAS_TEMEL_OLUSTUR()
     ' Pm (owner 2026-12-01, G11): window field pm, 1 = Satir (gercek) (default), 2 = Ortalama
     pmMd = UiIdx("pm", 1)
     If pmMd < 1 Or pmMd > 2 Then pmMd = 1
+    pileLenArg = 0   ' differing pile lengths in setups 1 / 2 are asked
     RunBuild "", False, 0
 End Sub
 
 ' dry run, no HTTP: NNN_<table>.json and summary.txt into outDir (ERROR.txt when it stops); grp 0 = the active sheet's group
-Public Sub MIDAS_TEMEL_PAYLOAD(ByVal outDir As String, Optional ByVal modelKind As Long = 1, Optional ByVal grp As Long = 0, Optional ByVal loadSetup As Long = 1, Optional ByVal critPierName As String = "", Optional ByVal springGate As Long = 1, Optional ByVal pmMode As Long = 1)
+Public Sub MIDAS_TEMEL_PAYLOAD(ByVal outDir As String, Optional ByVal modelKind As Long = 1, Optional ByVal grp As Long = 0, Optional ByVal loadSetup As Long = 1, Optional ByVal critPierName As String = "", Optional ByVal springGate As Long = 1, Optional ByVal pmMode As Long = 1, Optional ByVal pileLen As Double = 0)
+    pileLenArg = pileLen
     mdlKind = IIf(modelKind = 2 Or modelKind = 3, modelKind, 1)
     ldSetup = IIf(loadSetup = 2 Or loadSetup = 3, loadSetup, 1): critPier = Trim$(critPierName)
     yayGate = IIf(springGate >= 2 And springGate <= 4, springGate, 1)
@@ -260,10 +271,10 @@ Public Sub MIDAS_TEMEL_PAYLOAD(ByVal outDir As String, Optional ByVal modelKind 
 End Sub
 
 ' scripted build, no dialogs (tests); grp required
-Public Sub MIDAS_TEMEL_BUILD(ByVal reportFile As String, ByVal apiKey As String, Optional ByVal saveModel As Boolean = True, Optional ByVal modelKind As Long = 1, Optional ByVal grp As Long = 0, Optional ByVal loadSetup As Long = 1, Optional ByVal critPierName As String = "", Optional ByVal springGate As Long = 1, Optional ByVal pmMode As Long = 1)
+Public Sub MIDAS_TEMEL_BUILD(ByVal reportFile As String, ByVal apiKey As String, Optional ByVal saveModel As Boolean = True, Optional ByVal modelKind As Long = 1, Optional ByVal grp As Long = 0, Optional ByVal loadSetup As Long = 1, Optional ByVal critPierName As String = "", Optional ByVal springGate As Long = 1, Optional ByVal pmMode As Long = 1, Optional ByVal pileLen As Double = 0)
     Dim rep As String
     On Error GoTo Fail
-    askUser = False
+    askUser = False: pileLenArg = pileLen
     mdlKind = IIf(modelKind = 2 Or modelKind = 3, modelKind, 1)
     ldSetup = IIf(loadSetup = 2 Or loadSetup = 3, loadSetup, 1): critPier = Trim$(critPierName)
     yayGate = IIf(springGate >= 2 And springGate <= 4, springGate, 1)
@@ -434,6 +445,7 @@ Private Sub ReadInputs(ByVal grp As Long)
     lPile = GrpVal(wb, "T_KAZIK_BOY"): dzPile = GrpVal(wb, "T_KAZIK_ELEMAN")
     meshM = GrpVal(wb, "T_AG_BOYU"): fPile = GrpVal(wb, "T_RIJITLIK_KAZIK"): hFill = GrpVal(wb, "T_DOLGU_YUKSEKLIK")
     If lPile <= 0 Or dzPile <= 0 Then Err.Raise vbObjectError + 36, , "T_KAZIK_BOY and T_KAZIK_ELEMAN of group " & grpNo & " must be > 0."
+    grpL = lPile: lPile = ModelLength(wb, rowOf)   ' pile length per pier (2026-12-18a)
     If meshM < 0.1 Then Err.Raise vbObjectError + 36, , "T_AG_BOYU of group " & grpNo & " = " & JN(meshM) & " m is too small (0.1 m at least)."
     If fPile <= 0 Then Err.Raise vbObjectError + 36, , "T_RIJITLIK_KAZIK of group " & grpNo & " must be > 0."
     If hFill < 0 Then Err.Raise vbObjectError + 36, , "T_DOLGU_YUKSEKLIK of group " & grpNo & " must be >= 0."
@@ -451,6 +463,74 @@ Private Sub ReadInputs(ByVal grp As Long)
     projName = NSOr("G_PROJE_ADI"): clientName = NSOr("G_IDARE_ADI"): bridgeName = NSOr("G_KOPRU_ADI")
     ReadCases
 End Sub
+
+' pile length of the model (owner 2026-12-18 'Pile length per pier'): pierLen(k) = the own T_KAZIK_BOY_AYAK of pier k
+' (row rowOf(k) of the pier table; empty or no such name = the group's grpL); one length among the piers = that one
+' (setup 3: the picked pier's); setups 1 / 2 with differing lengths: asked in the window, the argument pileLen in the
+' scripted entries (must be one of them), else a stop; lenNote = the text of the summary (empty when no pier has its own)
+Private Function ModelLength(wb As Workbook, rowOf() As Long) As Double
+    Dim pl As Variant, hasPl As Boolean, k As Long, i As Long, j As Long, v As Variant, own As Boolean, w As String
+    Dim dl() As Double, dp() As String, nD As Long, lst As String, items() As String, other As String
+    lenNote = ""
+    ReDim pierLen(1 To nPier): ReDim dl(1 To nPier): ReDim dp(1 To nPier)
+    hasPl = Not WbName(wb, N_PLEN) Is Nothing
+    If hasPl Then pl = NmRange(wb, N_PLEN).Value
+    For k = 1 To nPier
+        pierLen(k) = grpL
+        If hasPl Then
+            v = Empty
+            If IsArray(pl) Then
+                If rowOf(k) <= UBound(pl, 1) Then v = pl(rowOf(k), 1)
+            ElseIf rowOf(k) = 1 Then
+                v = pl
+            End If
+            w = "Pier " & pierNm(k) & ": its own pile length (" & N_PLEN & ")"
+            If IsError(v) Then Err.Raise vbObjectError + 36, , w & " is an error value."
+            If CellTxt(v) <> "" Then
+                If Not IsNumeric(v) Then Err.Raise vbObjectError + 36, , w & " '" & CellTxt(v) & "' is not a number: give a length > 0 or leave it empty (= the group's T_KAZIK_BOY)."
+                If CDbl(v) <= 0 Then Err.Raise vbObjectError + 36, , w & " " & JN(CDbl(v)) & " must be > 0, or empty (= the group's T_KAZIK_BOY)."
+                pierLen(k) = CDbl(v): own = True
+            End If
+        End If
+        j = 0
+        For i = 1 To nD
+            If Abs(dl(i) - pierLen(k)) <= EPS Then j = i: Exit For
+        Next i
+        If j = 0 Then nD = nD + 1: j = nD: dl(j) = pierLen(k)
+        dp(j) = dp(j) & IIf(dp(j) = "", "", ", ") & pierNm(k)
+    Next k
+    If Not own Then ModelLength = grpL: Exit Function
+    For i = 1 To nD
+        lst = lst & IIf(lst = "", "", "; ") & JN(dl(i)) & " m: " & dp(i)
+    Next i
+    If nD = 1 Then
+        ModelLength = dl(1)
+        lenNote = " (" & N_PLEN & " " & lst & "; group " & JN(grpL) & " m)"
+        Exit Function
+    End If
+    j = 0
+    If pileLenArg > 0 Then
+        For i = 1 To nD
+            If Abs(dl(i) - pileLenArg) <= EPS Then j = i
+        Next i
+        If j = 0 Then Err.Raise vbObjectError + 30, , "Pile length " & JN(pileLenArg) & " m (argument pileLen) is not one of the pile lengths of group " & grpNo & " (" & lst & ")."
+    ElseIf askUser Then
+        ReDim items(0 To nD - 1)
+        For i = 1 To nD
+            items(i - 1) = JN(dl(i)) & " m (" & dp(i) & ")"
+        Next i
+        j = UiChoice(U("Grup ") & grpNo & U(" ayaklar\u0131n\u0131n kaz\u0131k boylar\u0131 farkl\u0131. Modelde hangi kaz\u0131k boyu kullan\u0131ls\u0131n? (Her ayak kendi boyuyla: Y\u00FCk kurgusu Kritik ayak.)"), items, MSG_TITLE, 1)
+        If j < 1 Or j > nD Then Err.Raise vbObjectError + 60, , "Cancelled."
+    Else
+        Err.Raise vbObjectError + 30, , "The piers of group " & grpNo & " differ in pile length (" & lst & "): load setup " & ldSetup & " puts them on one model, so give the length as the argument pileLen, or build each pier with load setup 3."
+    End If
+    ModelLength = dl(j)
+    For i = 1 To nD
+        If i <> j Then other = other & IIf(other = "", "", "; ") & dp(i) & " (own " & JN(dl(i)) & " m)"
+    Next i
+    lenNote = " (picked of " & lst & ")"
+    Warn "Group " & grpNo & ": the model is built with piles of " & JN(dl(j)) & " m; these piers have another own length: " & other & "."
+End Function
 
 ' setup 3 (Kritik ayak): the one pier of the group to build; picked in the window, given by the scripted entries
 Private Function CritPiers(ps As Collection) As Collection
@@ -2694,7 +2774,7 @@ Private Function Summary(ByVal full As Boolean) As String
         IIf(nCol > 1, " at " & JN(sCol) & " m", "") & "; linked footing nodes " & nLinkN & " (" & IIf(hollow, "wall ring", "whole section") & "), pile heads linked to a load node " & nPileInLink & vbCrLf
     s = s & "Mesh " & JN(meshM) & " m: " & nXL & " x " & nYL & " lines, " & nCnt & " nodes, " & nPlate & " plates, " & eCnt - nPlate & " pile elements; fill plates " & nFillPl & " = " & JN(Round(fillA, 3)) & " m2 (Lx Ly - column area = " & _
         JN(Round(fLx * fLy - nCol * ColArea(), 3)) & ", difference " & JN(Round(fillA - (fLx * fLy - nCol * ColArea()), 3)) & ")" & vbCrLf
-    s = s & "Piles " & nPx & " x " & nPy & " D " & JN(pDia) & " m, spacing " & JN(sPx) & " / " & JN(sPy) & ", edge " & JN(Round(cPx, 3)) & " / " & JN(Round(cPy, 3)) & ", length " & JN(lPile) & " m in " & nSeg & " elements; " & _
+    s = s & "Piles " & nPx & " x " & nPy & " D " & JN(pDia) & " m, spacing " & JN(sPx) & " / " & JN(sPy) & ", edge " & JN(Round(cPx, 3)) & " / " & JN(Round(cPy, 3)) & ", length " & JN(lPile) & " m" & lenNote & " in " & nSeg & " elements; " & _
         SpringLine() & "; cracked Iyy / Izz x " & JN(fPile) & vbCrLf
     If yayGate > 1 Then s = s & SpringSummary(full)
     s = s & "Rigid links: " & nRigdRec & " records, " & nRigdSlv & " slaves (no node twice, no chained link)" & vbCrLf

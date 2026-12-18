@@ -73,8 +73,9 @@ Option Explicit
 ' ============================================================================
 
 Private Const SCRIPT_ID As String = "midas-bridge-build"
-Private Const SCRIPT_VERSION As String = "2026-12-18a"
-Private Const SCRIPT_CHANGELOG As String = "RTI on slab track (G_HAT_TIPI Slab-Track, owner 2026-12-18): no stop any more; deck springs UIC 774-3 1.2.2 0.5 mm 40 / 60 kN/m, embankment ballast 2 mm 12 / 60, deck-end node = sum of both halves; ballast payloads unchanged. 2026-12-17a: Kenar ayak Kazikli model: earth pressures on the abutment walls in the H-TKDY Y combinations (EHA x 1, EQ-X x 0.3, EQ-Y both ways in one envelope, window field Enine dinamik itki Var / Yok) and the envelope ENV_DEP_Y for the abutment piles; needs a pull by KA_YAY_CEK 2026-12-17a; without that gate payloads unchanged. 2026-12-14a: kh layers and tip kv come from EK-2 too (EK-2 spring groups, D15): the EK-2 stale-stamp stop (EK-2 saved after the pull) now applies to every Yay tipi, Lineer kh included; messages name EK-2; payloads unchanged. 2026-12-11c: Messages name the PY sheet of EK-2 (text only). 2026-12-11b: Abutments by type (KA_YAY_CEK"
+Private Const SCRIPT_VERSION As String = "2026-12-18b"
+Private Const SCRIPT_CHANGELOG As String = "Pile length per pier (owner 2026-12-18): a pier with its own length in TEMEL_YAY part 4 column E (8'8 T_KAZIK_BOY_AYAK, TEMEL_YAY_CEK 2026-12-18a) gets piles of that length, an empty cell the group's T_KAZIK_BOY (payloads as 2026-12-18a when all are empty); soil-layer warning at the deepest tip of the group, p-y / t-z warnings name the pier. " & _
+    "2026-12-18a: RTI on slab track (G_HAT_TIPI Slab-Track, owner 2026-12-18): no stop any more; deck springs UIC 774-3 1.2.2 0.5 mm 40 / 60 kN/m, embankment ballast 2 mm 12 / 60, deck-end node = sum of both halves; ballast payloads unchanged. 2026-12-17a: Kenar ayak Kazikli model: earth pressures on the abutment walls in the H-TKDY Y combinations (EHA x 1, EQ-X x 0.3, EQ-Y both ways in one envelope, window field Enine dinamik itki Var / Yok) and the envelope ENV_DEP_Y for the abutment piles; needs a pull by KA_YAY_CEK 2026-12-17a; without that gate payloads unchanged. 2026-12-14a: kh layers and tip kv come from EK-2 too (EK-2 spring groups, D15): the EK-2 stale-stamp stop (EK-2 saved after the pull) now applies to every Yay tipi, Lineer kh included; messages name EK-2; payloads unchanged. 2026-12-11c: Messages name the PY sheet of EK-2 (text only). 2026-12-11b: Abutments by type (KA_YAY_CEK"
 Private Const SCRIPT_NEEDS As String = "midas-core"   ' UPDATE adds this module when the workbook lacks it
 ' macro-window row(s) of this module (PANEL reads them): order|group|title|macro|sheet|text|fields[|modules]
 '@TOOL 60|MIDAS modelleri|K\u00F6pr\u00FC genel modeli|MIDAS_KOPRU_OLUSTUR||Civil NX'te a\u00E7\u0131k modele t\u00FCm k\u00F6pr\u00FC modelini kurar. A\u00E7\u0131k model silinir.|model~Model~c~Statik/Sismik/RTI;mesh~Eleman boyu (m)~n~1.5;link~Mesnet link boyu (m)~n~0.35;kfix~Sabit yatay rijitlik kh (kN/m)~n~100000;ll~Hareketli y\u00FCk (RTI)~c~Do\u011Frusal (MV)/Do\u011Frusal olmayan~model=3;dd~Deprem d\u00FCzeyi (Sismik)~c~DD2a/DD1/DD2/DD3~model=2;temel~Temel (Statik/Sismik)~c~Sabit/Kaz\u0131k grubu~model=1,2;tmesh~Temel a\u011F boyu (m)~n~1~temel=2;kenar~Kenar ayak (Sismik)~c~Sabit/Kaz\u0131kl\u0131 model~model=2;kmesh~Kenar ayak a\u011F boyu (m)~n~1~kenar=2;eqy~Enine dinamik itki (EQ-Y)~c~Var (dolgu k\u00FCtlesi + EQ-Y)/Yok (yaln\u0131z dolgu k\u00FCtlesi)~kenar=2;yay~Yay tipi (Kaz\u0131k)~c~p-y ba\u015Flang\u0131\u00E7/Sekant/Lineer kh~temel=2/kenar=2;pm~Pm (Kaz\u0131k)~c~Sat\u0131r (ger\u00E7ek)/Ortalama~yay=1,2
@@ -216,6 +217,7 @@ Private loadItems As Object, loadIds As Object, hasCF As Boolean, nCfSpans As Lo
 ' foundation gate (2026-12-01a): window / scripted choice, set on every entry path; fndOn is decided in ReadFoundation
 Private fdReq As Long, fdYay As Long, fdMesh As Double, fdPm As Long, fndOn As Boolean, nFnd As Long, tyStamp As String, cleanExtra As String
 Private fdPile() As Boolean, fdLab() As String, fdTyp() As String, fdH() As Double, fdEn() As Double, fdBoy() As Double, fdD() As Double, fdGrp() As Long
+Private fdL() As Double, curPier As Long   ' the pier's own pile length (TEMEL_YAY part 4 E; 0 = its group's T_KAZIK_BOY); pier being founded (0 = abutment)
 Private fdBase As Object, evFac(1 To 6) As Double
 ' TEMEL_YAY foundation groups used by the KAZIKLI piers
 Private nTg As Long, tgNo() As Long, tgRow() As Long, tgName() As String, tgPiers() As String, tgNpx() As Long, tgNpy() As Long, tgSpx() As Double, tgSpy() As Double
@@ -223,7 +225,7 @@ Private tgL() As Double, tgDz() As Double, tgKv() As Double, tgMesh() As Double,
 Private tgLayN() As Long, tgLayD() As Double, tgLayK() As Double, tgPyN() As Long, tgPyD() As Double, tgPyK() As Double
 Private tgTzN() As Long, tgTzBot() As Double, tgTzK() As Double, tgQzK() As Double, tgPmX() As Double, tgPmY() As Double
 Private tgPmAX() As Double, tgPmAY() As Double   ' Pm Ortalama X / Y of the group (PY band row 9 / 11, column +6; owner G11)
-Private tgPyW() As Boolean, tgTzW() As Boolean, tgSumKh() As Double, tgSumPy() As Double
+Private tgPyWL() As Double, tgTzWL() As Double, tgSumKh() As Double, tgSumPy() As Double   ' WL = longest pile already warned about
 Private bandV As Variant, pyCol As Long, pyWs As Worksheet
 ' the pier being founded (names of the copied MIDAS_TEMEL rules)
 Private secTyp As String, cEn As Double, cBoy As Double, cT As Double, hollow As Boolean, nCol As Long, sCol As Double, curG As Long
@@ -2788,6 +2790,7 @@ End Function
 '             pier concrete (material 3), mid-plane h/2 below the column base (= footing top: the pier height ends there,
 '             owner 2026-11-09); mesh lines and link rule = MIDAS_TEMEL BuildGeometry / LinesFrom / PierLinkNodes;
 '    piles    grid of the foundation group (TEMEL_YAY group table), D = column 11, weightless material 4, SR section,
+'             length = the pier's own (TEMEL_YAY part 4 column E, 8'8 T_KAZIK_BOY_AYAK; 2026-12-18b) or, empty, the group's;
 '             Sismik: SECF Iyy = Izz x T_RIJITLIK_KAZIK (G2); node / element numbers after the whole bridge;
 '    links    column base (master) -> footing nodes under the column (wall ring of a hollow section); footing node above a
 '             pile (master) -> pile head, or the head joins the column's list when that node is under a column (R2);
@@ -2927,7 +2930,7 @@ Private Sub ReadFoundation(wb As Workbook, tb As Range)
     End If
     If tb.Columns.Count < 11 Then Err.Raise vbObjectError + 80, , "Temel Kazik grubu: G_AYAK_TABLOSU must be 11 columns wide (7 Temel Tip, 8 footing h, 9 footing En, 10 footing Boy, 11 pile D)."
     ReDim fdPile(1 To nSp - 1): ReDim fdLab(1 To nSp - 1): ReDim fdTyp(1 To nSp - 1): ReDim fdH(1 To nSp - 1)
-    ReDim fdEn(1 To nSp - 1): ReDim fdBoy(1 To nSp - 1): ReDim fdD(1 To nSp - 1): ReDim fdGrp(1 To nSp - 1)
+    ReDim fdEn(1 To nSp - 1): ReDim fdBoy(1 To nSp - 1): ReDim fdD(1 To nSp - 1): ReDim fdGrp(1 To nSp - 1): ReDim fdL(1 To nSp - 1)
     For i = 1 To nSp - 1
         For rr = 1 To tb.Rows.Count
             If StrComp(Trim$(CStr(tb.Cells(rr, 1).Value)), "P" & i, vbTextCompare) = 0 Then Exit For
@@ -2968,7 +2971,7 @@ Private Sub TgAlloc(ByVal m As Long)
     ReDim tgPyN(1 To m): ReDim tgPyD(1 To m, 1 To PY_NC): ReDim tgPyK(1 To m, 1 To PY_NC)
     ReDim tgTzN(1 To m): ReDim tgTzBot(1 To m, 1 To PY_NL): ReDim tgTzK(1 To m, 1 To PY_NL): ReDim tgQzK(1 To m)
     ReDim tgPmX(1 To m, 1 To 4): ReDim tgPmY(1 To m, 1 To 4): ReDim tgPmAX(1 To m): ReDim tgPmAY(1 To m)
-    ReDim tgPyW(1 To m): ReDim tgTzW(1 To m): ReDim tgSumKh(1 To m): ReDim tgSumPy(1 To m)
+    ReDim tgPyWL(1 To m): ReDim tgTzWL(1 To m): ReDim tgSumKh(1 To m): ReDim tgSumPy(1 To m)
 End Sub
 
 ' TEMEL_YAY (contract 13.2): the stops of the read rules come before anything is sent
@@ -3017,7 +3020,8 @@ Private Sub ReadTemelYay(wb As Workbook)
                     nTg = nTg + 1: gix(CStr(g)) = nTg: tgNo(nTg) = g: tgRow(nTg) = grw(CStr(g))
                 End If
                 gi = gix(CStr(g)): fdGrp(i) = gi
-                tgPiers(gi) = tgPiers(gi) & IIf(tgPiers(gi) = "", "", ",") & fdLab(i)
+                fdL(i) = TyPierL(rA, ayk(fdLab(i)), fdLab(i))
+                tgPiers(gi) = tgPiers(gi) & IIf(tgPiers(gi) = "", "", ",") & fdLab(i) & IIf(fdL(i) > 0, " " & JN(fdL(i)) & " m", "")
             End If
         End If
     Next i
@@ -3108,7 +3112,9 @@ Private Function ReadLayersG(ByVal gi As Long, rG As Range, ByVal strict As Bool
         Exit Function
     End If
     If strict Then
-        If tgLayD(gi, n) < tgL(gi) - FD_EPS Then FWarn "Soil layers of group " & tgNo(gi) & " end at " & JN(tgLayD(gi, n)) & " m, the piles at " & JN(tgL(gi)) & " m: the last kh (" & JN(tgLayK(gi, n)) & ") is used below."
+        Dim dMax As Double, who As String
+        dMax = DeepestPile(gi, who)
+        If tgLayD(gi, n) < dMax - FD_EPS Then FWarn "Soil layers of group " & tgNo(gi) & " end at " & JN(tgLayD(gi, n)) & " m, the piles at " & JN(dMax) & " m" & who & ": the last kh (" & JN(tgLayK(gi, n)) & ") is used below."
     End If
     ReadLayersG = True
 End Function
@@ -3298,9 +3304,9 @@ Private Function PyK(ByVal d As Double) As Double
         dd = Abs(tgPyD(curG, i) - d)
         If dd < bd - FD_EPS Then best = i: bd = dd
     Next i
-    If d > tgPyD(curG, tgPyN(curG)) + segL + FD_EPS And Not tgPyW(curG) Then
-        FWarn TgLab(curG) & ": the piles reach " & JN(lPile) & " m, the last p-y curve is at " & JN(tgPyD(curG, tgPyN(curG))) & " m: its value is used below."
-        tgPyW(curG) = True
+    If d > tgPyD(curG, tgPyN(curG)) + segL + FD_EPS And lPile > tgPyWL(curG) + FD_EPS Then
+        FWarn TgLab(curG) & PierTag() & ": the piles reach " & JN(lPile) & " m, the last p-y curve is at " & JN(tgPyD(curG, tgPyN(curG))) & " m: its value is used below."
+        tgPyWL(curG) = lPile
     End If
     PyK = tgPyK(curG, best)
 End Function
@@ -3312,9 +3318,9 @@ Private Function TzK(ByVal d As Double) As Double
     For i = 1 To tgTzN(curG)
         If d < tgTzBot(curG, i) - FD_EPS Then TzK = tgTzK(curG, i): Exit Function
     Next i
-    If Not tgTzW(curG) Then
-        FWarn TgLab(curG) & ": the t-z layers end at " & JN(tgTzBot(curG, tgTzN(curG))) & " m, the pile shafts reach " & JN(lPile - segL) & " m: the last layer's kz is used below."
-        tgTzW(curG) = True
+    If lPile > tgTzWL(curG) + FD_EPS Then
+        FWarn TgLab(curG) & PierTag() & ": the t-z layers end at " & JN(tgTzBot(curG, tgTzN(curG))) & " m, the pile shafts reach " & JN(lPile - segL) & " m: the last layer's kz is used below."
+        tgTzWL(curG) = lPile
     End If
     TzK = tgTzK(curG, tgTzN(curG))
 End Function
@@ -3337,7 +3343,7 @@ Private Sub BuildFoundations()
     ReDim spBuf(1 To 1024): ReDim sprId(1 To 1024): ReDim sprX(1 To 1024): ReDim sprY(1 To 1024): ReDim sprZ(1 To 1024)
     ReDim plN(1 To 4, 1 To 1024): ReDim plThk(1 To 1024): ReDim plP(1 To 1024): ReDim plMt(1 To 1024): ReDim plPsf(1 To 1024)
     For gi = 1 To nTg
-        tgSumKh(gi) = 0: tgSumPy(gi) = 0: tgPyW(gi) = False: tgTzW(gi) = False
+        tgSumKh(gi) = 0: tgSumPy(gi) = 0: tgPyWL(gi) = 0: tgTzWL(gi) = 0
     Next gi
     If fndOn Then
         For i = 1 To nSp - 1
@@ -3381,10 +3387,10 @@ Private Sub LoadPier(ByVal i As Long)
         Case Else
             Err.Raise vbObjectError + 88, , "P" & i & " is OVAL: its pile footing is not built yet (as MIDAS_TEMEL: KUTU, DIKDORTGEN and solid DAIRESEL only)."
     End Select
-    curG = fdGrp(i)
+    curG = fdGrp(i): curPier = i
     fLx = fdBoy(i): fLy = fdEn(i): tFt = fdH(i): pDia = fdD(i)
     nPx = tgNpx(curG): nPy = tgNpy(curG): sPx = tgSpx(curG): sPy = tgSpy(curG)
-    lPile = tgL(curG): dzPile = tgDz(curG): kvTip = tgKv(curG): fPile = tgFp(curG): hFill = tgHf(curG): gFill = tgGf(curG)
+    lPile = PierL(i): dzPile = tgDz(curG): kvTip = tgKv(curG): fPile = tgFp(curG): hFill = tgHf(curG): gFill = tgGf(curG)
 End Sub
 
 ' node at (u along Boy, v along the cap) in the frame of pier i, at level z (G7; v alone = CapN)
@@ -4344,7 +4350,7 @@ Private Sub BuildAbutment(ByVal side As Long)
     ax = IIf(side = 1, 0, nSp): sp = IIf(side = 1, 1, nSp): curG = kaG(side): w = "Kenar ayak A" & side
     If kaNLo(side) = 0 Then Err.Raise vbObjectError + 95, , w & ": no bearing bottom recorded at axis " & ax & "."
     nN0 = nCnt: eB0 = eCnt: nP0 = nPl: nS0 = nSpring: ev0 = nPresPl: nCo0 = kaNCo
-    tgSumKh(curG) = 0: tgSumPy(curG) = 0: tgPyW(curG) = False: tgTzW(curG) = False
+    tgSumKh(curG) = 0: tgSumPy(curG) = 0: tgPyWL(curG) = 0: tgTzWL(curG) = 0: curPier = 0
     KgFromKa side
     KgBuild
     If kgWarn <> "" Then warnText = warnText & kgWarn
@@ -4669,6 +4675,52 @@ Private Sub TyStampRead(rS As Range)
     End If
     tyStamp = TY_SHEET & " pulled " & pull & " from " & Mid$(pth, InStrRev(pth, "\") + 1) & " (8'8 save " & Format(t0, "yyyy-mm-dd hh:nn") & "; " & FdTxt(rS.Cells(1, 5).Value) & ")"
 End Sub
+
+' the pier's own pile length from TEMEL_YAY part 4 column E (8'8 T_KAZIK_BOY_AYAK, owner 2026-12-18 'Pile length per
+' pier'): empty = 0 = the group's T_KAZIK_BOY; a TEMEL_YAY pulled before 2026-12-18a has no column E (all the group's)
+Private Function TyPierL(rA As Range, ByVal k As Long, ByVal lab As String) As Double
+    Dim v As Variant
+    If rA.Columns.Count < 5 Then Exit Function
+    v = rA.Cells(k, 5).Value
+    If IsError(v) Then Err.Raise vbObjectError + 82, , lab & ": its own pile length (8'8 T_KAZIK_BOY_AYAK, " & TY_SHEET & " part 4 column E) is an error value: fix it in 8'8 and pull again."
+    If FdTxt(v) = "" Then Exit Function
+    If Not IsNumeric(v) Then Err.Raise vbObjectError + 82, , lab & ": its own pile length (8'8 T_KAZIK_BOY_AYAK) '" & FdTxt(v) & "' is not a number: give a length > 0 or leave it empty (= the group's T_KAZIK_BOY)."
+    If CDbl(v) <= 0 Then Err.Raise vbObjectError + 82, , lab & ": its own pile length (8'8 T_KAZIK_BOY_AYAK) " & JN(CDbl(v)) & " must be > 0, or empty (= the group's T_KAZIK_BOY)."
+    TyPierL = CDbl(v)
+End Function
+
+' pile length of pier i: its own, else its group's
+Private Function PierL(ByVal i As Long) As Double
+    If fdL(i) > 0 Then PierL = fdL(i) Else PierL = tgL(fdGrp(i))
+End Function
+
+' deepest pile tip below the head among the piers of group gi (the group's length for an abutment group); who = " (Pn)"
+' when it is a pier's own length
+Private Function DeepestPile(ByVal gi As Long, ByRef who As String) As Double
+    Dim i As Long, found As Boolean, best As Double
+    who = ""
+    If gi <= nTg Then
+        For i = 1 To nSp - 1
+            If fdPile(i) Then
+                If fdGrp(i) = gi Then
+                    If Not found Or PierL(i) > best + FD_EPS Then
+                        best = PierL(i): found = True
+                        who = IIf(fdL(i) > 0, " (deepest, " & fdLab(i) & ")", "")
+                    End If
+                End If
+            End If
+        Next i
+    End If
+    If Not found Then best = tgL(gi): who = ""
+    DeepestPile = best
+End Function
+
+' " Pn" in a warning when the pier being founded has its own pile length
+Private Function PierTag() As String
+    If curPier > 0 Then
+        If fdL(curPier) > 0 Then PierTag = " " & fdLab(curPier)
+    End If
+End Function
 
 Private Function TgLab(ByVal gi As Long) As String
     If kaOn And gi > nTg Then TgLab = KY_SHEET & " A" & tgNo(gi) Else TgLab = "PY group " & tgNo(gi)
