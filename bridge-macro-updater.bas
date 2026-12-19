@@ -2,15 +2,16 @@ Attribute VB_Name = "UPDATE"
 Option Explicit
 
 ' ============================================================================
-'  Bridge macro updater - check this workbook's modules against a published
-'  manifest, and replace the stale ones on confirmation.
+'  Bridge macro updater - check this workbook's modules against the released
+'  ones in the macro folder of this PC, and replace the stale ones on
+'  confirmation.
 ' ----------------------------------------------------------------------------
 '  Why this exists: these modules are pasted into Excel by hand, so the code
 '  in a workbook and the code in the repo drift apart silently. That has
 '  already cost a debugging round trip - a fix was reported as ineffective
 '  twice because the module had never been re-imported. SCRIPT_VERSION was
 '  added so a run at least SAYS which version produced it; this closes the
-'  loop by fetching the current one.
+'  loop by putting in the current one.
 '
 '  HOW MODULES ARE IDENTIFIED
 '  A .bas may carry "Attribute VB_Name" (so File > Import names the module);
@@ -21,13 +22,15 @@ Option Explicit
 '  SCRIPT_VERSION and SCRIPT_CHANGELOG, and this updater reads those out of
 '  the code itself.
 '
-'  WHAT THE SERVER MUST PUBLISH
-'    <UPDATE_BASE_URL>/manifest.txt      one "id|version|changelog" per
-'                                         line, # = comment. changelog is
-'                                         optional - a 2-field "id|version"
-'                                         line still works, just with
-'                                         nothing to show.
-'    <UPDATE_BASE_URL>/<id>.bas          the full module text for that id
+'  WHERE THE NEW MACROS COME FROM (owner 2026-12-19)
+'  This module reads a folder of this PC and nothing else:
+'    %LOCALAPPDATA%\BridgeMacros\feed\manifest.txt   one
+'                                         "id|version|changelog" per line,
+'                                         # = comment
+'    %LOCALAPPDATA%\BridgeMacros\feed\<id>.bas       the module text
+'  The Bridge Inputs app (tools/project_input) fills the folder and checks
+'  every file. It can also update the closed workbooks of a project by
+'  itself; this button is for the workbook that is open.
 '  An optional 4th field lists the ids a module needs, separated by commas:
 '    midas-bridge-build|2026-11-12a|...|midas-core
 '  (written by make_manifest.py from the module's SCRIPT_NEEDS constant).
@@ -50,12 +53,9 @@ Option Explicit
 '
 '  SAFETY
 '   * nothing is replaced without an explicit Yes
-'   * a download with no SCRIPT_ID is refused, so a 404 body or a proxy
-'     login page can never be written into the VBA project
-'   * a download whose SCRIPT_VERSION differs from the manifest's is
-'     refused - raw.githubusercontent.com serves stale files for a few
-'     minutes after a publish
-'   * a module NEWER than the server's copy is listed as AHEAD and never
+'   * a file with no SCRIPT_ID is refused
+'   * a file whose SCRIPT_VERSION differs from the manifest's is refused
+'   * a module NEWER than the released one is listed as AHEAD and never
 '     replaced, so the updater cannot downgrade anything
 '
 '  MODULES THAT ARE ADDED
@@ -83,12 +83,12 @@ Option Explicit
 '  can crash Excel or corrupt the VBA project, so this module is never
 '  touched by InstallUpdates. Instead, when it is itself stale:
 '    1. every other stale module is replaced first, as normal
-'    2. its new code is downloaded to a temp file and the workbook is SAVED
-'       - so if anything below goes wrong, nothing else is lost
+'    2. the workbook is SAVED - so if anything below goes wrong, nothing
+'       else is lost
 '    3. a throwaway module (BOOTSTRAP_MODULE) is added and scheduled with
 '       Application.OnTime, and this macro returns
 '    4. the bootstrap runs from Excel's idle loop, with no code from this
-'       module running, and rewrites this module from the temp file
+'       module running, and rewrites this module from the macro folder
 '    5. it then schedules FinishBridgeSelfUpdate - which is the NEW code -
 '       to delete the bootstrap and report
 '  A bootstrap left behind by a crash is removed on the next check.
@@ -115,33 +115,20 @@ Option Explicit
 '  CONFIG
 ' ---------------------------------------------------------------------------
 
-Private Const SCRIPT_VERSION As String = "2026-11-19a"
+Private Const SCRIPT_VERSION As String = "2026-12-19a"
 
 ' One-line summary of what changed in THIS version, shown when the updater
 ' finds itself stale. One physical line, no "|".
-Private Const SCRIPT_CHANGELOG As String = "Takes over an old module that has the name of a managed module and no version (shown in the question, its old code is saved in the TEMP folder first); Report window: at most half the screen wide, long lines wrap, each module shows only its newest change; Adds a module that an installed module needs (e.g. the shared MIDAS_CORE) before the modules that call it are replaced"
+Private Const SCRIPT_CHANGELOG As String = "Reads the released macros from the macro folder of this PC, which the Bridge Inputs app fills and checks; the report is a plain message box; Takes over an old module that has the name of a managed module and no version (shown in the question, its old code is saved in the TEMP folder first); Adds a module that an installed module needs (e.g. the shared MIDAS_CORE) before the modules that call it are replaced"
 
 ' Identifies this module to the updater regardless of what it was
 ' named when pasted into Excel - these files carry no VB_Name, so the
 ' module name in the VBA project is whatever the user typed.
 Private Const SCRIPT_ID As String = "bridge-macro-updater"
 
-' Report window font (ShowReport): 9 pt Segoe UI is the MsgBox font; the
-' window's A- / A+ buttons change it on the spot.
-Private Const REPORT_FONT_NAME As String = "Segoe UI"
-Private Const REPORT_FONT_PT As Long = 9
-
-' Base URL serving manifest.txt and <id>.bas. No trailing slash.
-' Points at a SEPARATE PUBLIC releases repo, mirroring how
-' the Culvert repo publishes its macros: the source repo stays
-' private while the feed needs no token. Publish into it with
-'   python scripts/make_manifest.py --publish <clone of that repo>
-' Any plain HTTP(S) host would work just as well.
-Private Const UPDATE_BASE_URL As String = _
-    "https://raw.githubusercontent.com/Thorindiel-Inc/Bridge_Releases/main"
-
-' Seconds to wait on each HTTP request.
-Private Const REQUEST_TIMEOUT_SECONDS As Long = 20
+' The macro folder of this PC, under %LOCALAPPDATA%. The Bridge Inputs app
+' fills it (tools/project_input/macros.py, FOLDER).
+Private Const FEED_FOLDER As String = "\BridgeMacros\feed"
 
 ' The throwaway module that performs a self-update - see HOW THIS MODULE
 ' UPDATES ITSELF above. Removed again by FinishBridgeSelfUpdate, or by the
@@ -153,10 +140,10 @@ Private Const BOOTSTRAP_MODULE As String = "BridgeUpdaterBootstrap"
 Private Const STD_MODULE As Long = 1
 
 ' Scripted run (BridgeMacroUpdateSilent): no dialogs, the reports go to
-' mSilentLog. mBaseUrl replaces UPDATE_BASE_URL for that run only.
+' mSilentLog. mTestFolder replaces the macro folder for that run only.
 Private mSilent As Boolean
 Private mSilentLog As String
-Private mBaseUrl As String
+Private mTestFolder As String
 
 
 
@@ -183,14 +170,10 @@ Public Sub CheckBridgeMacroUpdates()
     Dim report As String
     Dim prompt As String
 
-    If Not FetchText(BaseUrl() & "/manifest.txt", manifest) Then
-        If mSilent Then
-            mSilentLog = mSilentLog & "FAIL: could not reach the update server: " & manifest & vbCrLf
-        Else
-            MsgBox "Could not reach the update server." & vbCrLf & vbCrLf & _
-                   manifest & vbCrLf & vbCrLf & _
-                   "URL: " & BaseUrl() & "/manifest.txt", vbCritical
-        End If
+    If Not ReadFeed("manifest.txt", manifest) Then
+        Call Tell("CANNOT CHECK: the macro folder of this PC is empty." & vbCrLf & vbCrLf & _
+                  "Open the Bridge Inputs app once: it puts the newest macros into the folder. " & _
+                  "Then run this again." & vbCrLf & vbCrLf & "Folder: " & FeedFolder(), False)
         Exit Sub
     End If
 
@@ -222,7 +205,7 @@ Public Sub CheckBridgeMacroUpdates()
                     ' not published, or current
                 ElseIf VersionIsNewer(SCRIPT_VERSION, latest) Then
                     aheadLog = aheadLog & "  - " & comp.Name & "  " & SCRIPT_VERSION & _
-                               "  (server has " & latest & ")" & vbCrLf
+                               "  (released: " & latest & ")" & vbCrLf
                 Else
                     selfStale = True
                     selfCompName = comp.Name
@@ -239,16 +222,16 @@ Public Sub CheckBridgeMacroUpdates()
                 latest = ManifestVersion(manifest, thisId)
                 If Len(latest) = 0 Then
                     skipLog = skipLog & "  - " & comp.Name & " (" & thisId & _
-                              "): not on the server" & vbCrLf
+                              "): not in the macro folder" & vbCrLf
                 ElseIf StrComp(thisVer, latest, vbTextCompare) = 0 Then
                     okCount = okCount + 1
                     okLog = okLog & "  - " & comp.Name & "  " & thisVer & vbCrLf
                 ElseIf VersionIsNewer(thisVer, latest) Then
-                    ' Newer than the feed - e.g. pasted from the repo before
-                    ' publishing. Never offered for replacement: that would
+                    ' Newer than the released one - e.g. pasted from the repo
+                    ' before the release. Never offered for replacement: that would
                     ' be a downgrade.
                     aheadLog = aheadLog & "  - " & comp.Name & "  " & thisVer & _
-                               "  (server has " & latest & ")" & vbCrLf
+                               "  (released: " & latest & ")" & vbCrLf
                 Else
                     staleCount = staleCount + 1
                     latestChangelog = ManifestChangelog(manifest, thisId)
@@ -258,7 +241,7 @@ Public Sub CheckBridgeMacroUpdates()
                         staleLog = staleLog & "      " & NewestEntry(latestChangelog) & vbCrLf
                     End If
                     ' The expected version travels with the row, so
-                    ' InstallUpdates can refuse a stale CDN copy.
+                    ' InstallUpdates can refuse another version.
                     staleNames = staleNames & comp.Name & "|" & thisId & "|" & latest & ";"
                 End If
             End If
@@ -278,11 +261,12 @@ Public Sub CheckBridgeMacroUpdates()
     If takeCount > 0 Then report = report & "OLD MODULE WITHOUT A VERSION, WILL BE REPLACED (" & takeCount & "):" & vbCrLf & takeLog & vbCrLf
     If staleCount > 0 Then report = report & "OUT OF DATE (" & staleCount & "):" & vbCrLf & staleLog & vbCrLf
     If selfStale Then report = report & "UPDATER ITSELF (replaced last):" & vbCrLf & selfLog & vbCrLf
-    If Len(aheadLog) > 0 Then report = report & "AHEAD OF SERVER (left alone):" & vbCrLf & aheadLog & vbCrLf
+    If Len(aheadLog) > 0 Then report = report & "NEWER THAN THE RELEASED ONE (left alone):" & vbCrLf & aheadLog & vbCrLf
     If Len(skipLog) > 0 Then report = report & "NOT MANAGED:" & vbCrLf & skipLog & vbCrLf
     If okCount > 0 Then report = report & "UP TO DATE (" & okCount & "):" & vbCrLf & okLog
 
     report = "Bridge macro update check  [" & SCRIPT_VERSION & "]" & vbCrLf & _
+             "Macro folder of " & FeedDate() & vbCrLf & _
              String(46, "-") & vbCrLf & report
 
     If Len(trustMsg) > 0 Then
@@ -381,30 +365,25 @@ Private Sub InstallUpdates(ByVal staleList As String)
             taking = False
             If UBound(f) >= 3 Then taking = (f(3) = "old")
 
-            If Not FetchText(BaseUrl() & "/" & f(1) & ".bas", newCode) Then
+            If Not ReadFeed(f(1) & ".bas", newCode) Then
                 failCount = failCount + 1
-                failLog = failLog & "  - " & f(0) & ": download failed - " & newCode & vbCrLf
+                failLog = failLog & "  - " & f(0) & ": not in the macro folder - open the Bridge Inputs app" & vbCrLf
             ElseIf Len(ConstValue(newCode, "SCRIPT_ID")) = 0 Then
-                ' Refuse to install something that is not one of these modules -
-                ' a proxy login page or a 404 body would otherwise be written
-                ' straight into the VBA project.
+                ' Refuse to install something that is not one of these modules.
                 failCount = failCount + 1
-                failLog = failLog & "  - " & f(0) & ": downloaded text has no " & _
+                failLog = failLog & "  - " & f(0) & ": the file has no " & _
                           "SCRIPT_ID, refusing to install it" & vbCrLf
             ElseIf StrComp(ConstValue(newCode, "SCRIPT_VERSION"), f(2), vbTextCompare) <> 0 Then
-                ' raw.githubusercontent.com caches for ~5 minutes after a
-                ' publish, so the manifest and a .bas can briefly disagree.
-                ' Installing the older copy would report an update that
-                ' did not happen.
+                ' The app replaces the files one by one, the manifest last.
                 failCount = failCount + 1
-                failLog = failLog & "  - " & f(0) & ": the server sent " & _
+                failLog = failLog & "  - " & f(0) & ": the file is version " & _
                           ConstValue(newCode, "SCRIPT_VERSION") & ", not " & f(2) & _
-                          " - the release is still propagating. Try again in a few minutes." & vbCrLf
+                          " - the macro folder is being filled. Try again." & vbCrLf
             ElseIf taking And StrComp(ConstValue(newCode, "SCRIPT_ID"), f(1), vbTextCompare) <> 0 Then
                 ' A take-over writes over code that carries no id of its own, so
-                ' the download must be exactly the module the manifest named.
+                ' the file must be exactly the module the manifest named.
                 failCount = failCount + 1
-                failLog = failLog & "  - " & f(0) & ": the server sent the module " & _
+                failLog = failLog & "  - " & f(0) & ": the file holds the module " & _
                           ConstValue(newCode, "SCRIPT_ID") & ", not " & f(1) & " - left as it is" & vbCrLf
             Else
                 Set comp = Nothing
@@ -434,7 +413,7 @@ Private Sub InstallUpdates(ByVal staleList As String)
                     doneLog = doneLog & "  - " & f(0) & IIf(adding, "  added  ", IIf(taking, "  (no version)  ->  ", "  ->  ")) & _
                               ConstValue(newCode, "SCRIPT_VERSION") & vbCrLf
                     If taking Then doneLog = doneLog & "      old code saved: " & oldPath & vbCrLf
-                    ' Read from the DOWNLOADED code, not the manifest - this
+                    ' Read from the new code, not the manifest - this
                     ' is what actually got installed, guaranteed consistent
                     ' with it even if the manifest and the module disagree.
                     installedChangelog = ConstValue(newCode, "SCRIPT_CHANGELOG")
@@ -508,7 +487,7 @@ End Function
 ' Rows ("|scriptId|version;", module name empty) for the modules that the
 ' installed ones need and the workbook lacks. installedIds is "|id|id|" in
 ' lower case. A needed module can need another one: the list is walked until
-' nothing new turns up. An id that is not on the server is left out.
+' nothing new turns up. An id that is not in the macro folder is left out.
 Private Function MissingNeeds(ByVal manifest As String, ByVal installedIds As String, _
                               ByRef addLog As String, ByRef addCount As Long) As String
 
@@ -632,55 +611,70 @@ Failed:
 End Function
 
 
-' The address of the feed: UPDATE_BASE_URL, or the test address of a scripted run.
-Private Function BaseUrl() As String
-    If Len(mBaseUrl) > 0 Then BaseUrl = mBaseUrl Else BaseUrl = UPDATE_BASE_URL
+' The macro folder of this PC, or the test folder of a scripted run.
+Private Function FeedFolder() As String
+    If Len(mTestFolder) > 0 Then FeedFolder = mTestFolder Else FeedFolder = Environ$("LOCALAPPDATA") & FEED_FOLDER
 End Function
 
 
-' A report: the window, or the log of a scripted run.
+' When the app last looked at the released macros (it sets the time of the manifest).
+Private Function FeedDate() As String
+    On Error Resume Next
+    FeedDate = Format$(FileDateTime(FeedFolder() & "\manifest.txt"), "yyyy-mm-dd hh:nn")
+End Function
+
+
+' Reads one file of the macro folder (plain ASCII text). False when it is not there.
+Private Function ReadFeed(ByVal fileName As String, ByRef outText As String) As Boolean
+
+    Dim path As String
+    Dim fileNo As Integer
+
+    path = FeedFolder() & "\" & fileName
+    outText = ""
+    On Error GoTo Failed
+    If Len(Dir$(path)) = 0 Then Exit Function
+    fileNo = FreeFile
+    Open path For Binary Access Read As #fileNo
+    outText = Space$(LOF(fileNo))
+    Get #fileNo, , outText
+    Close #fileNo
+    ReadFeed = (Len(outText) > 0)
+    Exit Function
+Failed:
+    On Error Resume Next
+    If fileNo <> 0 Then Close #fileNo
+    ReadFeed = False
+
+End Function
+
+
+' A report: a message box, or the log of a scripted run.
 Private Sub Tell(ByVal report As String, ByVal ok As Boolean)
     If mSilent Then
         mSilentLog = mSilentLog & report & vbCrLf
     Else
-        Call ShowReport(report, ok)
+        MsgBox FitReport(report, SCRIPT_ID), IIf(ok, vbInformation, vbExclamation), "Bridge macro updater"
     End If
 End Sub
 
 
-' Test entry: writes the report window script (.ps1) and the report text (.txt) into folder,
-' shows nothing; returns the two paths. For checking the window size on a copy.
-Public Function BridgeReportScriptTest(ByVal folder As String, ByVal report As String) As String
-    Dim f As Integer, stm As Object
-    f = FreeFile
-    Open folder & "\report.ps1" For Output As #f
-    Print #f, ReportWindowScript(True)
-    Close #f
-    Set stm = CreateObject("ADODB.Stream")
-    stm.Type = 2: stm.Charset = "utf-8": stm.Open
-    stm.WriteText report
-    stm.SaveToFile folder & "\report.txt", 2
-    stm.Close
-    BridgeReportScriptTest = folder & "\report.ps1 | " & folder & "\report.txt"
-End Function
-
-
 ' Scripted entry (tests, install builds): the same check without dialogs.
 ' Replaces every out-of-date module and adds the missing ones without asking;
-' never rewrites the updater itself. Returns the report. testUrl is used only
-' when it is on this computer (http://127.0.0.1:port or http://localhost:port).
-Public Function BridgeMacroUpdateSilent(Optional ByVal testUrl As String = "") As String
+' never rewrites the updater itself. Returns the report. testFolder replaces the
+' macro folder; it is used only when it is in the TEMP folder of this PC.
+Public Function BridgeMacroUpdateSilent(Optional ByVal testFolder As String = "") As String
 
     mSilent = True
     mSilentLog = ""
-    mBaseUrl = ""
-    If LCase$(testUrl) Like "http://127.0.0.1:#*" Or LCase$(testUrl) Like "http://localhost:#*" Then mBaseUrl = testUrl
+    mTestFolder = ""
+    If InStr(1, testFolder, Environ$("TEMP") & "\", vbTextCompare) = 1 And InStr(testFolder, "..") = 0 Then mTestFolder = testFolder
     On Error GoTo Failed
     Call CheckBridgeMacroUpdates
     BridgeMacroUpdateSilent = mSilentLog
 Done:
     mSilent = False
-    mBaseUrl = ""
+    mTestFolder = ""
     Exit Function
 Failed:
     BridgeMacroUpdateSilent = "FAIL: " & Err.Description & vbCrLf & mSilentLog
@@ -726,15 +720,13 @@ End Function
 '  SELF-UPDATE - see HOW THIS MODULE UPDATES ITSELF in the header
 ' ===========================================================================
 
-' Steps 2-3: download, save, plant the bootstrap, schedule it, return.
+' Steps 2-3: check the new code, save, plant the bootstrap, schedule it, return.
 ' Nothing in this module is rewritten here - that happens only once this
 ' procedure and CheckBridgeMacroUpdates have both finished.
 Private Sub BeginSelfUpdate(ByVal compName As String, ByVal expectedVersion As String)
 
     Dim newCode As String
-    Dim tempPath As String
     Dim finishCall As String
-    Dim fileNo As Integer
     Dim boot As Object
     Dim stage As String
 
@@ -745,35 +737,21 @@ Private Sub BeginSelfUpdate(ByVal compName As String, ByVal expectedVersion As S
         Exit Sub
     End If
 
-    If Not FetchText(BaseUrl() & "/" & SCRIPT_ID & ".bas", newCode) Then
-        MsgBox "The updater could not download its own new version:" & vbCrLf & _
-               newCode, vbExclamation
+    If Not ReadFeed(SCRIPT_ID & ".bas", newCode) Then
+        MsgBox "The updater did not update itself: its new version is not in the macro folder." & vbCrLf & _
+               "Open the Bridge Inputs app and try again.", vbExclamation
         Exit Sub
     End If
 
     ' Stricter than InstallUpdates: it must be THIS module, not merely some
     ' managed one, or another module's code would overwrite the updater.
-    If StrComp(ConstValue(newCode, "SCRIPT_ID"), SCRIPT_ID, vbTextCompare) <> 0 Then
-        MsgBox "The downloaded updater is not the updater (SCRIPT_ID is """ & _
-               ConstValue(newCode, "SCRIPT_ID") & """) - refusing to install it.", _
-               vbExclamation
+    If StrComp(ConstValue(newCode, "SCRIPT_ID"), SCRIPT_ID, vbTextCompare) <> 0 Or _
+       StrComp(ConstValue(newCode, "SCRIPT_VERSION"), expectedVersion, vbTextCompare) <> 0 Then
+        MsgBox "The updater did not update itself: the file in the macro folder is " & _
+               ConstValue(newCode, "SCRIPT_ID") & " " & ConstValue(newCode, "SCRIPT_VERSION") & _
+               ", not " & SCRIPT_ID & " " & expectedVersion & ".", vbExclamation
         Exit Sub
     End If
-
-    ' A stale CDN copy would otherwise be "installed" over identical code,
-    ' the workbook saved, and an update announced that never happened.
-    If StrComp(ConstValue(newCode, "SCRIPT_VERSION"), expectedVersion, vbTextCompare) <> 0 Then
-        MsgBox "The updater did not update itself: the server sent version " & _
-               ConstValue(newCode, "SCRIPT_VERSION") & ", not " & expectedVersion & "." & _
-               vbCrLf & "The release is still propagating - try again in a few minutes.", _
-               vbExclamation
-        Exit Sub
-    End If
-
-    ' The feed serves LF line endings; AddFromFile wants CRLF lines.
-    newCode = Replace(newCode, vbCrLf, vbLf)
-    newCode = Replace(newCode, vbCr, vbLf)
-    newCode = Replace(newCode, vbLf, vbCrLf)
 
     ' Chain to FinishBridgeSelfUpdate only if the new code still has it -
     ' Application.OnTime on a missing macro is a runtime error.
@@ -781,16 +759,7 @@ Private Sub BeginSelfUpdate(ByVal compName As String, ByVal expectedVersion As S
         finishCall = QualifiedMacro("FinishBridgeSelfUpdate")
     End If
 
-    tempPath = Environ$("TEMP") & Application.PathSeparator & _
-               "bridge-macro-updater-" & Format$(Now, "yyyymmdd_hhnnss") & ".bas"
-
     On Error GoTo Failed
-
-    stage = "write the new code to " & tempPath
-    fileNo = FreeFile
-    Open tempPath For Output As #fileNo
-    Print #fileNo, newCode;
-    Close #fileNo
 
     ' BEFORE anything risky. Every module InstallUpdates just replaced is on
     ' disk after this, so a crash further down costs only this step.
@@ -804,7 +773,7 @@ Private Sub BeginSelfUpdate(ByVal compName As String, ByVal expectedVersion As S
     With boot.CodeModule
         ' The VBE may already have inserted "Option Explicit".
         If .CountOfLines > 0 Then .DeleteLines 1, .CountOfLines
-        .AddFromString BootstrapCode(compName, tempPath, finishCall)
+        .AddFromString BootstrapCode(compName, FeedFolder() & "\" & SCRIPT_ID & ".bas", finishCall)
     End With
 
     stage = "schedule the bootstrap"
@@ -817,16 +786,15 @@ Failed:
            "The other updates are unaffected. Nothing in the updater was changed.", _
            vbExclamation
     On Error Resume Next
-    Close #fileNo
     Call RemoveBootstrapModule
 
 End Sub
 
 ' The bootstrap module's source. It is the ONLY code running when the
-' updater is rewritten: it replaces the updater from tempPath, deletes the
-' file, then hands over to finishCall (the NEW updater's
+' updater is rewritten: it replaces the updater from newFile, then hands
+' over to finishCall (the NEW updater's
 ' FinishBridgeSelfUpdate) - or, if the new code has none, just says so.
-Private Function BootstrapCode(ByVal compName As String, ByVal tempPath As String, _
+Private Function BootstrapCode(ByVal compName As String, ByVal newFile As String, _
                                ByVal finishCall As String) As String
 
     Dim b As String
@@ -840,10 +808,9 @@ Private Function BootstrapCode(ByVal compName As String, ByVal tempPath As Strin
     b = b & "    Set comp = ThisWorkbook.VBProject.VBComponents(" & VbaLiteral(compName) & ")" & vbCrLf
     b = b & "    With comp.CodeModule" & vbCrLf
     b = b & "        If .CountOfLines > 0 Then .DeleteLines 1, .CountOfLines" & vbCrLf
-    b = b & "        .AddFromFile " & VbaLiteral(tempPath) & vbCrLf
+    b = b & "        .AddFromFile " & VbaLiteral(newFile) & vbCrLf
     b = b & "    End With" & vbCrLf
     b = b & "    On Error Resume Next" & vbCrLf
-    b = b & "    Kill " & VbaLiteral(tempPath) & vbCrLf
     If Len(finishCall) > 0 Then
         b = b & "    Application.OnTime Now, " & VbaLiteral(finishCall) & vbCrLf
     Else
@@ -885,7 +852,7 @@ End Sub
 
 ' True when an installed module needs a module this workbook lacks, or an old
 ' module without a version waits to be taken over (see TakeOvers). False
-' when the server or the VBA project cannot be read: the next check says why.
+' when the macro folder or the VBA project cannot be read: the next check says why.
 Private Function AnyMissingNeeds() As Boolean
 
     Dim manifest As String, ids As String, addLog As String
@@ -895,7 +862,7 @@ Private Function AnyMissingNeeds() As Boolean
     Dim thisId As String
 
     If Len(VbaTrustProblem()) > 0 Then Exit Function
-    If Not FetchText(BaseUrl() & "/manifest.txt", manifest) Then Exit Function
+    If Not ReadFeed("manifest.txt", manifest) Then Exit Function
     For Each comp In ThisWorkbook.VBProject.VBComponents
         thisId = ConstValue(ComponentCode(comp), "SCRIPT_ID")
         If Len(thisId) > 0 Then
@@ -1103,63 +1070,6 @@ Private Function ManifestField(ByVal manifest As String, ByVal wantId As String,
 End Function
 
 
-' True on success with the body in outText; False with the reason in outText.
-Private Function FetchText(ByVal url As String, ByRef outText As String) As Boolean
-
-    Dim http As Object
-    Dim statusCode As Long
-
-    Set http = CreateObject("WinHttp.WinHttpRequest.5.1")
-
-    On Error Resume Next
-
-    http.SetTimeouts REQUEST_TIMEOUT_SECONDS * 1000, REQUEST_TIMEOUT_SECONDS * 1000, _
-                     REQUEST_TIMEOUT_SECONDS * 1000, REQUEST_TIMEOUT_SECONDS * 1000
-    http.Open "GET", url, False
-    http.Send
-    If Err.Number <> 0 Then
-        outText = "WinHTTP error: " & Err.Description
-        Err.Clear
-        On Error GoTo 0
-        Set http = Nothing
-        Exit Function
-    End If
-
-    On Error GoTo 0
-
-    statusCode = http.Status
-    outText = http.ResponseText
-    Set http = Nothing
-
-    If statusCode < 200 Or statusCode > 299 Then
-        outText = "HTTP " & statusCode & HttpStatusHint(statusCode)
-        Exit Function
-    End If
-
-    FetchText = True
-
-End Function
-
-
-' Turns an HTTP status from the RELEASE FEED into something a user can act
-' on: a 404 means the file is not published at UPDATE_BASE_URL.
-Private Function HttpStatusHint(ByVal statusCode As Long) As String
-
-    Select Case statusCode
-        Case 403
-            HttpStatusHint = " (Forbidden - the release feed refused the request.)"
-        Case 404
-            HttpStatusHint = " (Not Found - that file is not published at UPDATE_BASE_URL. " & _
-                             "Check the address, or that the module has been released.)"
-        Case 0
-            HttpStatusHint = " (No response - check the internet connection or proxy.)"
-        Case Else
-            HttpStatusHint = ""
-    End Select
-
-End Function
-
-
 ' True when version a sorts after b. Versions are "yyyy-mm-dd" plus a
 ' letter ("2026-09-23e"), which order correctly as plain text.
 Private Function VersionIsNewer(ByVal a As String, ByVal b As String) As Boolean
@@ -1199,191 +1109,5 @@ Private Function FitReport(ByVal report As String, ByVal logName As String) As S
     On Error GoTo 0
 
     FitReport = Left$(report, MAX_LEN) & vbCrLf & "..." & vbCrLf & "Full report: " & path
-
-End Function
-
-' ===========================================================================
-'  REPORT WINDOW (taken from the Culvert updater)
-' ===========================================================================
-
-' Shows a final report whole, every line, in a small window instead of
-' MsgBox, which cuts text past ~1024 characters and whose font cannot be
-' set (owner's request, 2026-09-29). The text goes to a UTF-8 file in
-' %TEMP% and a hidden PowerShell draws the window; the script deletes both
-' files. The macro does not wait for it. If anything fails on the way, the
-' old MsgBox + FitReport log file is shown instead.
-Private Sub ShowReport(ByVal report As String, ByVal ok As Boolean)
-
-    Dim basePath As String
-    Dim txtPath As String
-    Dim ps1Path As String
-    Dim fileNo As Integer
-    Dim stm As Object
-
-    On Error GoTo UseMsgBox
-
-    basePath = Environ$("TEMP") & "\" & SCRIPT_ID & "_report_" & Format$(Now, "yyyymmdd_hhnnss")
-    txtPath = basePath & ".txt"
-    ps1Path = basePath & ".ps1"
-
-    ' UTF-8: a report can carry non-ASCII names and paths.
-    Set stm = CreateObject("ADODB.Stream")
-    stm.Type = 2
-    stm.Charset = "utf-8"
-    stm.Open
-    stm.WriteText report
-    stm.SaveToFile txtPath, 2
-    stm.Close
-
-    ' The script itself is plain ASCII.
-    fileNo = FreeFile
-    Open ps1Path For Output As #fileNo
-    Print #fileNo, ReportWindowScript(ok)
-    Close #fileNo
-
-    Shell "powershell.exe -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File """ & _
-          ps1Path & """ """ & txtPath & """", vbHide
-    Exit Sub
-
-UseMsgBox:
-    MsgBox FitReport(report, SCRIPT_ID), IIf(ok, vbInformation, vbExclamation)
-
-End Sub
-
-' The PowerShell that draws the report window (generated from a tested
-' script - keep it plain ASCII; symbols are [char] codes). DPI-aware, so
-' 9 pt is the size MsgBox shows. The window title is the report's title
-' line minus its [version]. Line styling by prefix: OK / WARN / FAIL / NOTE
-' step lines get a green tick / orange warning / red cross / blue info; a
-' FAILED: / WARNINGS: / SKIPPED / OUT OF DATE / OLD MODULE / OK: / UP TO DATE / UPDATED
-' heading colours itself and gives its '  - ' items its symbol; gate
-' ON/OFF lines a filled/empty circle; title and verdict bold, dashed rules
-' grey, indented continuation lines grey. A- / A+ zoom; the window fits
-' the text up to 80 % of the screen, scrollbar beyond.
-Private Function ReportWindowScript(ByVal ok As Boolean) As String
-
-    Dim s As String
-
-    s = "param([string]$TextPath)" & vbCrLf
-    s = s & "$ErrorActionPreference = 'Stop'" & vbCrLf
-    s = s & "$text = [IO.File]::ReadAllText($TextPath, [Text.Encoding]::UTF8)" & vbCrLf
-    ' [IO.File]::Delete, not Remove-Item: PowerShell 5.1's Remove-Item rejects the
-    ' 8.3 %TEMP% path (GKAY~1) with a terminating error, which killed the
-    ' script before the window opened.
-    s = s & "try { [IO.File]::Delete($TextPath); [IO.File]::Delete($PSCommandPath) } catch { }" & vbCrLf
-    s = s & "Add-Type -AssemblyName System.Windows.Forms, System.Drawing" & vbCrLf
-    s = s & "Add-Type -Namespace BridgeReport -Name Dpi -MemberDefinition '[DllImport(""user32.dll"")] public static extern bool SetProcessDPIAware();'" & vbCrLf
-    s = s & "[void][BridgeReport.Dpi]::SetProcessDPIAware()" & vbCrLf
-    s = s & "[Windows.Forms.Application]::EnableVisualStyles()" & vbCrLf
-    s = s & "$fontName = '" & REPORT_FONT_NAME & "'" & vbCrLf
-    s = s & "$pt = " & REPORT_FONT_PT & vbCrLf
-    s = s & "$plain = New-Object Drawing.Font($fontName, $pt)" & vbCrLf
-    s = s & "$bold = New-Object Drawing.Font($fontName, $pt, [Drawing.FontStyle]::Bold)" & vbCrLf
-    s = s & "$title = New-Object Drawing.Font($fontName, ($pt + 2), [Drawing.FontStyle]::Bold)" & vbCrLf
-    s = s & "$symFont = New-Object Drawing.Font('Segoe UI Symbol', $pt)" & vbCrLf
-    s = s & "$green = [Drawing.Color]::FromArgb(16, 124, 16)" & vbCrLf
-    s = s & "$orange = [Drawing.Color]::FromArgb(200, 122, 0)" & vbCrLf
-    s = s & "$red = [Drawing.Color]::FromArgb(196, 43, 28)" & vbCrLf
-    s = s & "$blue = [Drawing.Color]::FromArgb(0, 90, 158)" & vbCrLf
-    s = s & "$grey = [Drawing.Color]::FromArgb(150, 150, 150)" & vbCrLf
-    s = s & "$ink = [Drawing.SystemColors]::WindowText" & vbCrLf
-    s = s & "$lines = $text -split '\r?\n'" & vbCrLf
-    s = s & "$caption = 'Bridge macros'" & vbCrLf
-    s = s & "foreach ($l in $lines) { if ($l -match '^(.+?)\s+\[\d{4}-\d{2}-\d{2}\w*\]') { $caption = $matches[1]; break } }" & vbCrLf
-    s = s & "$form = New-Object Windows.Forms.Form" & vbCrLf
-    s = s & "$form.Text = $caption" & vbCrLf
-    s = s & "$form.Icon = [Drawing.SystemIcons]::" & IIf(ok, "Information", "Warning") & vbCrLf
-    s = s & "$form.StartPosition = 'CenterScreen'" & vbCrLf
-    s = s & "$form.TopMost = $true" & vbCrLf
-    s = s & "$form.MinimizeBox = $false" & vbCrLf
-    s = s & "$form.BackColor = [Drawing.SystemColors]::Window" & vbCrLf
-    s = s & "$form.Font = New-Object Drawing.Font($fontName, 9)" & vbCrLf
-    s = s & "$box = New-Object Windows.Forms.RichTextBox" & vbCrLf
-    s = s & "$box.ReadOnly = $true" & vbCrLf
-    s = s & "$box.DetectUrls = $false" & vbCrLf
-    s = s & "$box.WordWrap = $true" & vbCrLf
-    s = s & "$box.ScrollBars = 'Vertical'" & vbCrLf
-    s = s & "$box.BorderStyle = 'None'" & vbCrLf
-    s = s & "$box.BackColor = [Drawing.SystemColors]::Window" & vbCrLf
-    s = s & "$box.Dock = 'Fill'" & vbCrLf
-    s = s & "$box.Font = $plain" & vbCrLf
-    s = s & "$box.TabStop = $false" & vbCrLf
-    s = s & "$nl = [string][char]10" & vbCrLf
-    s = s & "$sb = New-Object Text.StringBuilder" & vbCrLf
-    s = s & "$runs = New-Object Collections.ArrayList" & vbCrLf
-    s = s & "function Add-Run([string]$s, $font, $color) {" & vbCrLf
-    s = s & "  [void]$runs.Add(@($sb.Length, $s.Length, $font, $color))" & vbCrLf
-    s = s & "  [void]$sb.Append($s)" & vbCrLf
-    s = s & "}" & vbCrLf
-    s = s & "function Add-Line($sym, $symColor, [string]$rest, $font, $color) {" & vbCrLf
-    s = s & "  if ($null -eq $color) { $color = $ink }" & vbCrLf
-    s = s & "  if ($sym) { Add-Run ([string]$sym + '  ') $symFont $symColor }" & vbCrLf
-    s = s & "  Add-Run ($rest + $nl) $font $color" & vbCrLf
-    s = s & "}" & vbCrLf
-    s = s & "$tick = [char]0x2714; $cross = [char]0x2716; $warn = [char]0x26A0; $info = [char]0x2139" & vbCrLf
-    s = s & "$ring = [char]0x25CB; $dot = [char]0x25C9; $cycle = [char]0x21BB" & vbCrLf
-    s = s & "$secSym = $null; $secColor = $ink" & vbCrLf
-    s = s & "foreach ($l in $lines) {" & vbCrLf
-    s = s & "  if ($l -match '^.+\s+\[\d{4}-\d{2}-\d{2}\w*\]') { Add-Line $null $ink $l $title }" & vbCrLf
-    s = s & "  elseif ($l -match '^OK   - (.*)$') { Add-Line $tick $green $matches[1] $plain }" & vbCrLf
-    s = s & "  elseif ($l -match '^WARN - (.*)$') { Add-Line $warn $orange $matches[1] $plain }" & vbCrLf
-    s = s & "  elseif ($l -match '^FAIL - (.*)$') { Add-Line $cross $red $matches[1] $plain }" & vbCrLf
-    s = s & "  elseif ($l -match '^NOTE - (.*)$') { Add-Line $info $blue $matches[1] $plain }" & vbCrLf
-    s = s & "  elseif ($l -match '^[-=]{10,}$') { Add-Run (([string][char]0x2500 * 40) + $nl) $plain $grey }" & vbCrLf
-    s = s & "  elseif ($l -match '^(All steps completed|OK - )') { Add-Line $tick $green $l $bold }" & vbCrLf
-    s = s & "  elseif ($l -match '^(STOPPED|CANNOT CHECK)') { Add-Line $cross $red $l $bold }" & vbCrLf
-    s = s & "  elseif ($l -match '^(FAILED|FAIL)\b.*:\s*$') { $secSym = $cross; $secColor = $red; Add-Line $null $ink $l $bold $red }" & vbCrLf
-    s = s & "  elseif ($l -match '^WARNINGS?\b.*:\s*$') { $secSym = $warn; $secColor = $orange; Add-Line $null $ink $l $bold $orange }" & vbCrLf
-    s = s & "  elseif ($l -match '^(SKIPPED|NOT MANAGED|AHEAD OF SERVER)\b.*:\s*$') { $secSym = $ring; $secColor = $grey; Add-Line $null $ink $l $bold $grey }" & vbCrLf
-    s = s & "  elseif ($l -match '^(OUT OF DATE|OLD MODULE WITHOUT A VERSION|UPDATER ITSELF)\b.*:\s*$') { $secSym = $cycle; $secColor = $blue; Add-Line $null $ink $l $bold $blue }" & vbCrLf
-    s = s & "  elseif ($l -match '^(OK|UP TO DATE|UPDATED)\b.*:\s*$') { $secSym = $tick; $secColor = $green; Add-Line $null $ink $l $bold $green }" & vbCrLf
-    s = s & "  elseif ($l -match '^\s+- (.*)$' -and $secSym) { Add-Run '    ' $plain $ink; Add-Line $secSym $secColor $matches[1] $plain }" & vbCrLf
-    s = s & "  elseif ($l -match '^\s{4,}\S') { Add-Line $null $ink $l $plain $grey }" & vbCrLf
-    s = s & "  elseif ($l -match '^WARN(ING)?\b') { Add-Line $warn $orange $l $plain }" & vbCrLf
-    s = s & "  elseif ($l -match '^(Seismic|Live load|Min-vertical) ON\b') { Add-Line $dot $blue $l $plain }" & vbCrLf
-    s = s & "  elseif ($l -match '^(Seismic|Live load|Min-vertical) OFF\b') { Add-Line $ring $grey $l $plain }" & vbCrLf
-    s = s & "  elseif ($l -match '^Clean pass.*: OK$') { Add-Line $tick $green $l $plain }" & vbCrLf
-    s = s & "  elseif ($l -match '^\d+ captures?: ') { Add-Line $null $ink $l $bold }" & vbCrLf
-    s = s & "  else { Add-Line $null $ink $l $plain }" & vbCrLf
-    s = s & "}" & vbCrLf
-    s = s & "$box.Text = $sb.ToString()" & vbCrLf
-    s = s & "foreach ($r in $runs) { $box.Select($r[0], $r[1]); $box.SelectionFont = $r[2]; $box.SelectionColor = $r[3] }" & vbCrLf
-    s = s & "$box.Select(0, 0)" & vbCrLf
-    s = s & "$pad = New-Object Windows.Forms.Panel" & vbCrLf
-    s = s & "$pad.Dock = 'Fill'" & vbCrLf
-    s = s & "$pad.Padding = New-Object Windows.Forms.Padding(16, 14, 6, 6)" & vbCrLf
-    s = s & "$pad.Controls.Add($box)" & vbCrLf
-    s = s & "$bar = New-Object Windows.Forms.FlowLayoutPanel" & vbCrLf
-    s = s & "$bar.Dock = 'Bottom'" & vbCrLf
-    s = s & "$bar.FlowDirection = 'RightToLeft'" & vbCrLf
-    s = s & "$bar.AutoSize = $true" & vbCrLf
-    s = s & "$bar.Padding = New-Object Windows.Forms.Padding(8)" & vbCrLf
-    s = s & "$bar.BackColor = [Drawing.SystemColors]::Control" & vbCrLf
-    s = s & "function New-Btn([string]$label, [int]$width) {" & vbCrLf
-    s = s & "  $b = New-Object Windows.Forms.Button; $b.Text = $label; $b.Width = $width; $b.Height = 28; $b" & vbCrLf
-    s = s & "}" & vbCrLf
-    s = s & "$okBtn = New-Btn 'OK' 88" & vbCrLf
-    s = s & "$okBtn.DialogResult = 'OK'" & vbCrLf
-    s = s & "$bigger = New-Btn 'A+' 40" & vbCrLf
-    s = s & "$smaller = New-Btn 'A-' 40" & vbCrLf
-    s = s & "$bigger.Add_Click({ $box.ZoomFactor = [Math]::Min(3.0, $box.ZoomFactor + 0.1) })" & vbCrLf
-    s = s & "$smaller.Add_Click({ $box.ZoomFactor = [Math]::Max(0.6, $box.ZoomFactor - 0.1) })" & vbCrLf
-    s = s & "$bar.Controls.AddRange(@($okBtn, $bigger, $smaller))" & vbCrLf
-    s = s & "$form.Controls.Add($pad)" & vbCrLf
-    s = s & "$form.Controls.Add($bar)" & vbCrLf
-    s = s & "$form.AcceptButton = $okBtn" & vbCrLf
-    s = s & "$form.CancelButton = $okBtn" & vbCrLf
-    s = s & "$area = [Windows.Forms.Screen]::PrimaryScreen.WorkingArea" & vbCrLf
-    ' width: the text's own width, but at most half the screen; long lines wrap and
-    ' the height is measured on the wrapped text (owner 2026-11-12: the window was too wide)
-    s = s & "$need = [Windows.Forms.TextRenderer]::MeasureText($text, $bold)" & vbCrLf
-    s = s & "$w = [Math]::Max(420, [Math]::Min($need.Width + 110, [int]($area.Width * 0.5)))" & vbCrLf
-    s = s & "$wrapped = [Windows.Forms.TextRenderer]::MeasureText($text, $bold, (New-Object Drawing.Size(($w - 110), 0)), [Windows.Forms.TextFormatFlags]::WordBreak)" & vbCrLf
-    s = s & "$h = [Math]::Min($wrapped.Height + $bar.PreferredSize.Height + 70, [int]($area.Height * 0.8))" & vbCrLf
-    s = s & "$form.ClientSize = New-Object Drawing.Size($w, $h)" & vbCrLf
-    s = s & "$form.Add_Shown({ $form.Activate(); $form.ActiveControl = $okBtn; $box.Refresh() })" & vbCrLf
-    s = s & "[void]$form.ShowDialog()" & vbCrLf
-
-    ReportWindowScript = s
 
 End Function

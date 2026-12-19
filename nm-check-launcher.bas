@@ -10,10 +10,9 @@ Option Explicit
 '  Tool folder, first found of: the environment variable NM_CHECK_HOME, the folder saved
 '  on this PC (GetSetting BridgeMacros / NmCheck / Home), tools\nm_check next to the
 '  workbook's folder (the repository layout); else the folder is asked once and saved.
-'  The folder must hold nm_window.pyw and the Python environment .venv. When the tool is
-'  missing, Yes runs the setup from the feed (nm_check/nm_check_setup.ps1: Python 3.12 by
-'  winget for this user if none, the tool files with sha256 checks, packages, and the folder
-'  saved for this button); No lets the user pick a folder (saved by SaveSetting).
+'  The folder must hold nm_window.pyw and the Python environment .venv. The tool has its own
+'  setup file (nm_check_setup.cmd, once per PC, owner 2026-12-19): this module only names it
+'  when the tool is missing and lets the user pick a folder (saved by SaveSetting).
 '  Unsaved changes: save and open / open without saving / cancel.
 '  Start: pythonw.exe nm_window.pyw --args-file <UTF-8 file in %TEMP% with the workbook
 '  path>; Excel does not wait for the window.
@@ -21,8 +20,8 @@ Option Explicit
 ' ============================================================================
 
 Private Const SCRIPT_ID As String = "nm-check-launcher"
-Private Const SCRIPT_VERSION As String = "2026-12-01c"
-Private Const SCRIPT_CHANGELOG As String = "Fixed: selecting the row in the macro window stopped with run-time error 9 (the tool row lacked its empty field list); New managed module: macro-window row N-M kontrolu opens the N-M check window (Python tool, fib structuralcodes) for this workbook; on a PC without the tool it offers the one-click setup from the feed (Python by winget per user if missing, packages, tool folder saved for the button) or a folder to pick; warns about unsaved changes; writes nothing into the workbook"
+Private Const SCRIPT_VERSION As String = "2026-12-19a"
+Private Const SCRIPT_CHANGELOG As String = "On a PC without the tool the window names the setup file (nm_check_setup.cmd, run once per PC) or takes a folder to pick, this module sets up nothing itself; Opens the N-M check window (Python tool, fib structuralcodes) for this workbook from the macro window; warns about unsaved changes; writes nothing into the workbook"
 '@TOOL 88|MIDAS sonu\u00E7lar\u0131|N-M kontrol\u00FC (structuralcodes)|NM_KONTROL.NM_KONTROL_AC||Bu \u00E7al\u0131\u015Fma kitab\u0131n\u0131n GSD sonu\u00E7lar\u0131n\u0131 ba\u011F\u0131ms\u0131z bir N-M hesab\u0131yla (fib structuralcodes) kar\u015F\u0131la\u015Ft\u0131ran pencereyi a\u00E7ar: kesit kontrol\u00FC, P-M e\u011Frisi ve tasar\u0131m y\u00FCklerinin oranlar\u0131. Dosyan\u0131n son kayd\u0131n\u0131 okur, \u00E7al\u0131\u015Fma kitab\u0131na bir \u015Fey yazmaz. Python arac\u0131 (tools\nm_check) bu bilgisayarda kurulu olmal\u0131; ilk seferde klas\u00F6r\u00FC sorar.|
 
 Private Const MSG_TITLE As String = "N-M KONTROLU"
@@ -31,19 +30,17 @@ Private Const REG_SEC As String = "NmCheck"
 Private Const REG_KEY As String = "Home"
 Private Const PY_REL As String = "\.venv\Scripts\pythonw.exe"
 Private Const PYW_NAME As String = "\nm_window.pyw"
-Private Const SETUP_URL As String = "https://raw.githubusercontent.com/Thorindiel-Inc/Bridge_Releases/main/nm_check/nm_check_setup.ps1"
+Private Const SETUP_TEXT As String = "Kurulum: Bridge_Releases / nm_check / nm_check_setup.zip dosyasini bir klasore cikarin, nm_check_setup.cmd dosyasini calistirin (bilgisayar basina bir kez)."
 
 Public Sub NM_KONTROL_AC()
     Dim home As String, msg As String, ans As Long
     On Error GoTo Fail
     home = ToolHome()
     If Len(home) = 0 Then
-        msg = "N-M kontrol araci bu bilgisayarda kurulu degil." & vbCrLf & vbCrLf & _
-              "Evet: simdi kur (internetten indirir; Python yoksa bu kullanici icin kurar; birkac dakika)" & vbCrLf & _
-              "Hayir: aracin klasorunu kendim secerim" & vbCrLf & "Iptal: vazgec"
-        ans = UiMsg(msg, vbYesNoCancel + vbQuestion, MSG_TITLE)
-        If ans = vbCancel Then Exit Sub
-        If ans = vbYes Then RunSetup: Exit Sub
+        msg = "N-M kontrol araci bu bilgisayarda kurulu degil." & vbCrLf & vbCrLf & SETUP_TEXT & vbCrLf & _
+              "Kurduktan sonra bu dugmeye tekrar basin." & vbCrLf & vbCrLf & _
+              "Arac baska bir klasorde kuruluysa klasoru simdi secmek ister misiniz?"
+        If UiMsg(msg, vbYesNo + vbQuestion + vbDefaultButton2, MSG_TITLE) <> vbYes Then Exit Sub
         home = PickFolder()
         If Len(home) = 0 Then Exit Sub
         If Not FileThere(home & PYW_NAME) Then
@@ -53,9 +50,7 @@ Public Sub NM_KONTROL_AC()
         SaveSetting REG_APP, REG_SEC, REG_KEY, home
     End If
     If Not FileThere(home & PY_REL) Then
-        msg = "N-M aracinin Python ortami kurulu degil:" & vbCrLf & home & PY_REL & vbCrLf & vbCrLf & _
-              "Kurulum simdi yapilsin mi? (internetten indirir, birkac dakika)"
-        If UiMsg(msg, vbYesNo + vbQuestion, MSG_TITLE) = vbYes Then RunSetup
+        UiMsg "N-M aracinin Python ortami kurulu degil:" & vbCrLf & home & PY_REL & vbCrLf & vbCrLf & SETUP_TEXT, vbExclamation, MSG_TITLE
         Exit Sub
     End If
     If Not ThisWorkbook.Saved Then
@@ -70,28 +65,6 @@ Public Sub NM_KONTROL_AC()
     Exit Sub
 Fail:
     UiMsg "Hata: " & Err.Description, vbExclamation, MSG_TITLE
-End Sub
-
-' downloads the setup script from the feed to %TEMP% and runs it in a visible PowerShell window (no wait);
-' the script installs the tool for this user and saves its folder where ToolHome looks (owner 2026-12-01)
-Private Sub RunSetup()
-    Dim http As Object, st As Object, f As String
-    Set http = CreateObject("WinHttp.WinHttpRequest.5.1")
-    http.Open "GET", SETUP_URL & "?t=" & Format$(Now, "yyyymmddhhnnss"), False
-    http.Send
-    If http.Status <> 200 Then
-        UiMsg "Kurulum dosyasi indirilemedi (HTTP " & http.Status & "):" & vbCrLf & SETUP_URL, vbExclamation, MSG_TITLE
-        Exit Sub
-    End If
-    f = Environ$("TEMP") & "\nm_check_setup.ps1"
-    Set st = CreateObject("ADODB.Stream")
-    st.Type = 1: st.Open
-    st.Write http.responseBody
-    st.SaveToFile f, 2
-    st.Close
-    CreateObject("WScript.Shell").Run "powershell.exe -NoProfile -ExecutionPolicy Bypass -File """ & f & """", 1, False
-    UiMsg "Kurulum penceresi acildi. Bittiginde (Kurulum tamam) bu dugmeye tekrar basin.", vbInformation, MSG_TITLE
-    UiLog "N-M kurulumu baslatildi: " & SETUP_URL
 End Sub
 
 ' first tool folder that holds nm_window.pyw; "" when none

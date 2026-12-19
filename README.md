@@ -2,7 +2,7 @@
 
 Public feed of the Excel VBA macros used by the Bridge design workbooks: model builders and
 result readers for MIDAS Civil NX, and sheet, report-list, section and window tools. The
-workbooks' built-in updater downloads them from here.
+Bridge Inputs app downloads them from here; the workbooks' built-in updater installs them from the PC.
 
 The `.bas` files and `manifest.txt` in this repository are generated from a private source
 repository by `scripts/make_manifest.py --publish`. Do not edit module files here: the next
@@ -14,6 +14,8 @@ publish overwrites them.
 |---|---|
 | `manifest.txt` | One line per module: `id\|version\|changelog\|needs\|module`. `#` lines are comments. |
 | `<id>.bas` | The full module text for that id, with `Attribute VB_Name` so it can also be imported by hand. |
+| `sha256.txt` | SHA-256 sum of the manifest and every module. The app refuses a download that does not match. |
+| `nm_check/` | `nm_check_setup.zip`, the setup of the N-M check tool: unpack it and run `nm_check_setup.cmd`, once per PC. |
 | `.gitattributes` | `*.bas -text`: the modules keep their CRLF line ends, which VBA import needs. |
 
 Manifest fields:
@@ -83,7 +85,10 @@ Current versions and changelogs are always authoritative in `manifest.txt`.
    machine. Without it the updater can only report what is out of date.
 2. In the workbook: the **MAKROLAR** button > Yardım > **Makro güncellemesi**, or `Alt+F8` >
    `CheckBridgeMacroUpdates`.
-3. The updater reads `manifest.txt`, compares it with the `SCRIPT_VERSION` of each module in
+3. Since `UPDATE` 2026-12-19a the updater uses no network. The Bridge Inputs app downloads the released
+   macros to `%LOCALAPPDATA%\BridgeMacros\feed` when it opens; on a PC without them the updater says so.
+   An older updater still reads this repository directly and replaces itself with the new one.
+4. The updater reads `manifest.txt` there, compares it with the `SCRIPT_VERSION` of each module in
    the workbook, lists what is older, and replaces those modules only after a Yes.
 
 What it does and does not do:
@@ -93,12 +98,12 @@ What it does and does not do:
   imported once by hand (VBA editor: File > Import File).
 - A module newer than the feed copy is shown as ahead and never replaced.
 - A download without a `SCRIPT_ID`, or with a version other than the manifest's, is refused.
-  GitHub's raw files can lag a few minutes after a publish, so a refused download right after a
-  release only means: try again later.
+  GitHub's raw files can lag a few minutes after a publish, so a refused download (in the app or
+  an older updater) right after a release only means: try again later.
 - It replaces module code only. UserForm layouts are not shipped; the macro window builds its
   forms at run time.
 
 ## Not here
 
-This feed holds macro code and the manifest only. Workbooks, models and API keys are never
+This feed holds macro code, its lists and the N-M check setup only. Workbooks, models and API keys are never
 published here.

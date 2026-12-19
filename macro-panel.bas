@@ -13,6 +13,7 @@ Private Declare PtrSafe Function SetWindowLongPtrW Lib "user32" (ByVal h As Long
 Private Declare PtrSafe Function GetWindowLongPtrW Lib "user32" Alias "GetWindowLongW" (ByVal h As LongPtr, ByVal i As Long) As LongPtr
 Private Declare PtrSafe Function SetWindowLongPtrW Lib "user32" Alias "SetWindowLongW" (ByVal h As LongPtr, ByVal i As Long, ByVal v As LongPtr) As LongPtr
 #End If
+Private Declare PtrSafe Sub ApiSleep Lib "kernel32" Alias "Sleep" (ByVal ms As Long)
 Private Declare PtrSafe Function FindWindowW Lib "user32" (ByVal c As LongPtr, ByVal t As LongPtr) As LongPtr
 Private Declare PtrSafe Function SetWindowPos Lib "user32" (ByVal h As LongPtr, ByVal a As LongPtr, ByVal x As Long, ByVal y As Long, ByVal cx As Long, ByVal cy As Long, ByVal f As Long) As Long
 Private Declare PtrSafe Function MonitorFromWindow Lib "user32" (ByVal h As LongPtr, ByVal f As Long) As LongPtr
@@ -48,8 +49,8 @@ Private Declare PtrSafe Function ApiSetFocus Lib "user32" Alias "SetFocus" (ByVa
 ' ============================================================================
 
 Private Const SCRIPT_ID As String = "macro-panel"
-Private Const SCRIPT_VERSION As String = "2026-12-15a"
-Private Const SCRIPT_CHANGELOG As String = "Field types w (list read from the workbook) and t (text), read with UiTxt. 2026-12-03a: A field can show only for some choices of a list field of its tool (5th part of its @TOOL field: ctl=1,2, & for and, / for or); the fields are laid out again when that list changes. 2026-11-30b: window laid out like the Theme A picture (version pill, scrolling tool list, PARAMETRELER and SONUCLAR boxes); the first window after an UPDATE builds; question box with tick boxes (UiTicks); tool rows come from the @TOOL lines of the modules; tools start in workbooks whose file name has an apostrophe; the picked tool shows its modules and versions"
+Private Const SCRIPT_VERSION As String = "2026-12-19a"
+Private Const SCRIPT_CHANGELOG As String = "An outside app can run a tool row through files (PANEL_APP_RUN); the window works as before. 2026-12-15a: Field types w (list read from the workbook) and t (text), read with UiTxt. 2026-12-03a: A field can show only for some choices of a list field of its tool (5th part of its @TOOL field: ctl=1,2, & for and, / for or); the fields are laid out again when that list changes. 2026-11-30b: window laid out like the Theme A picture (version pill, scrolling tool list, PARAMETRELER and SONUCLAR boxes); the first window after an UPDATE builds; question box with tick boxes (UiTicks); tool rows come from the @TOOL lines of the modules; tools start in workbooks whose file name has an apostrophe; the picked tool shows its modules and versions"
 Private Const FORM_VERSION As String = "2026-12-03a"
 Private Const ASK_VERSION As String = "2026-11-06d"
 Private Const F_PANEL As String = "frmPanel"
@@ -113,6 +114,11 @@ Private stopReq As Boolean, stopRaised As Boolean, runBack As Long   ' Durdur: a
 Private pHwnd As LongPtr   ' window handle of the macro window (FitWindow)
 Private logBounce As Boolean   ' a question box was shown: the log needs its focus again
 Private reActs As Long   ' times the macro window took the activation back (for the tests)
+' app mode (PANEL_APP_RUN): on, its folder and file object, line and question counters, time of the last look for
+' stop, last progress line, first failed log line, field text of the start line, picks of the list fields, events.txt
+' could not be written, PickSheet found no sheet
+Private appOn As Boolean, appDir As String, appFso As Object, appSeq As Long, appAsks As Long, appPollT As Double
+Private appLast As String, appBad As String, appFields As String, appPick As Object, appLost As Boolean, appNoSheet As Boolean
 
 ' every tool row (owner 2026-11-12): the '@TOOL lines of the modules in this workbook, each module
 ' brings its own row; the built-in rows below only for a macro no module declares (a module older
@@ -289,6 +295,7 @@ Public Sub PANEL_AC()
         pForm.Show vbModeless
         Exit Sub
     End If
+    If appOn And FormVersion(F_PANEL) <> FORM_VERSION Then Exit Sub    ' no building while a macro runs
     EnsureForms
     Set pForm = VBA.UserForms.Add(F_PANEL)
     pForm.Caption = U("Makrolar")
@@ -308,6 +315,7 @@ Public Sub PANEL_AC()
     Layout
     pForm.Show vbModeless
     FitWindow
+    If appOn Then SetBusy True
     Exit Sub
 Fail:
     MsgBox "The macro window could not open: " & Err.Description & vbCrLf & vbCrLf & _
@@ -886,34 +894,42 @@ Private Function CondHolds(ByVal c As String, ByVal i As Long, ByVal depth As Lo
     If fTyp(j) <> "c" Then Exit Function
     CondHolds = False
     If Not FieldShown(j, depth + 1) Then Exit Function
-    pick = pForm.Controls("p_" & fKey(j)).ListIndex + 1
+    If appPick Is Nothing Then pick = pForm.Controls("p_" & fKey(j)).ListIndex + 1 Else pick = appPick(fKey(j))
     For Each o In Split(mid$(c, p + 1), ",")
         If Val(o) = pick Then CondHolds = True: Exit Function
     Next o
 End Function
 
 Private Sub FillSpans(c As Object)
-    Dim r As Range, i As Long
+    Dim o As Variant
+    For Each o In Split(SpanItems(), vbLf): c.AddItem CStr(o): Next o
+End Sub
+
+' entries of an s field, the filled spans, one per line
+Private Function SpanItems() As String
+    Dim r As Range, i As Long, s As String
     On Error Resume Next
     Set r = ThisWorkbook.nameS("G_HESAP_ACIKLIK").RefersToRange
     On Error GoTo 0
-    If r Is Nothing Then Exit Sub
+    If r Is Nothing Then Exit Function
     For i = 1 To r.Cells.Count
         If IsNumeric(r.Cells(i).Value) And Not IsEmpty(r.Cells(i).Value) Then
-            If r.Cells(i).Value > 0 Then c.AddItem U("A\u00E7\u0131kl\u0131k ") & i & ": " & r.Cells(i).Value & " m"
+            If r.Cells(i).Value > 0 Then s = s & IIf(s = "", "", vbLf) & U("A\u00E7\u0131kl\u0131k ") & i & ": " & r.Cells(i).Value & " m"
         End If
     Next i
+    SpanItems = s
+End Function
+
+Private Sub FillWorkbook(c As Object, ByVal fn As String)
+    Dim o As Variant
+    For Each o In Split(WorkbookItems(fn), "/"): c.AddItem CStr(o): Next o
 End Sub
 
-' entries of a w field: text a/b/c from a function of this workbook; an empty list when it is missing or fails
-Private Sub FillWorkbook(c As Object, ByVal fn As String)
-    Dim s As String, o As Variant
+' entries of a w field: text a/b/c from a function of this workbook; empty when it is missing or fails
+Private Function WorkbookItems(ByVal fn As String) As String
     On Error Resume Next
-    s = CStr(Application.Run("'" & Replace(ThisWorkbook.Name, "'", "''") & "'!" & fn))
-    On Error GoTo 0
-    If s = "" Then Exit Sub
-    For Each o In Split(s, "/"): c.AddItem CStr(o): Next o
-End Sub
+    WorkbookItems = CStr(Application.Run("'" & Replace(ThisWorkbook.Name, "'", "''") & "'!" & fn))
+End Function
 
 Private Function ListPos(c As Object, ByVal txt As String) As Long
     Dim i As Long
@@ -948,8 +964,8 @@ Private Function ReadFields() As Boolean
     For i = 0 To fCnt - 1
         Set c = pForm.Controls("p_" & fKey(i))
         If fTyp(i) = "n" Then
-            t = Replace(Trim$(c.Text), ",", ".")
-            If Len(t) = 0 Or Val(t) <= 0 Or Not IsNumeric(Replace(t, ".", "0")) Then
+            t = NumText(c.Text)
+            If Not NumOk(t) Then
                 If Not FieldShown(i, 0) Then GoTo NextField
                 UiMsg U("Say\u0131 girin: ") & pForm.Controls("q_" & fKey(i)).Caption, vbExclamation, U("Makrolar")
                 Exit Function
@@ -967,6 +983,16 @@ Private Function ReadFields() As Boolean
 NextField:
     Next i
     ReadFields = True
+End Function
+
+Private Function NumText(ByVal t As String) As String
+    NumText = Replace(Trim$(t), ",", ".")
+End Function
+
+' a number field holds a number above 0
+Private Function NumOk(ByVal t As String) As Boolean
+    t = NumText(t)
+    NumOk = Not (Len(t) = 0 Or Val(t) <= 0 Or Not IsNumeric(Replace(t, ".", "0")))
 End Function
 
 Private Function SpanNo(ByVal t As String) As Long
@@ -1051,6 +1077,7 @@ Private Function PickSheet(ByVal pat As String) As String
     For Each ws In ThisWorkbook.Worksheets
         If ws.Name Like pat Then c.Add ws.Name
     Next ws
+    appNoSheet = (c.Count = 0)
     If c.Count = 0 Then
         UiMsg U("Sayfa bulunamad\u0131: ") & pat, vbExclamation, U("Makrolar")
     ElseIf c.Count = 1 Then
@@ -1083,16 +1110,19 @@ End Sub
 Private Sub RequestStop()
     If stopReq Then Exit Sub
     stopReq = True
-    With pForm.Controls("cmdRun")
-        .Caption = "Duruyor...": .Enabled = False
-    End With
+    If PanelOpen() Then
+        With pForm.Controls("cmdRun")
+            .Caption = "Duruyor...": .Enabled = False
+        End With
+    End If
     LogLine ChrW(215), U("Durdurma istendi: makro bir sonraki ad\u0131mda duracak (g\u00F6nderilmi\u015F bir Civil NX iste\u011Fi \u00F6nce biter)."), -1
-    pForm.Repaint
+    If PanelOpen() Then pForm.Repaint
 End Sub
 
 ' for macros that want to check between their own steps
 Public Function UiStopped() As Boolean
     DoEvents
+    If appOn Then AppPoll
     UiStopped = (running And stopReq)
 End Function
 
@@ -1135,32 +1165,43 @@ Private Function PanelOpen() As Boolean
     PanelOpen = Not pForm Is Nothing And Not closed
 End Function
 
+' log, progress and questions have a place to go: the window, or the files of an app run
+Private Function PanelLive() As Boolean
+    PanelLive = appOn Or PanelOpen()
+End Function
+
 ' every log line: time, a mark from the start of the line (x stop / fail, triangle warning,
 ' tick done, bullet otherwise), the text. Lines 2.. of one call are indented under it.
 Public Sub UiLog(ByVal txt As String)
     Dim ln As Variant, first As Boolean, mk As String
-    If Not PanelOpen() Then Exit Sub
+    If Not PanelLive() Then Exit Sub
     If Len(Trim$(Replace(Replace(txt, vbCr, ""), vbLf, ""))) = 0 Then AddText "": Exit Sub
     first = True
     For Each ln In Split(Replace(txt, vbCrLf, vbLf), vbLf)
         mk = MarkOf(CStr(ln))
-        If mk = ChrW(215) And running Then runBad = True
+        If mk = ChrW(215) And running Then
+            If Not runBad Then appBad = Trim$(ln)
+            runBad = True
+        End If
         If first Then
             FlushStep IIf(mk = ChrW(215), mk, "")
             LogLine IIf(mk = "", ChrW(8226), mk), CStr(ln), -1
             first = False
+        ElseIf Len(Trim$(ln)) > 0 And appOn Then
+            AppEvent "log", mk, ln
         ElseIf Len(Trim$(ln)) > 0 Then
             AddText Space$(9) & IIf(mk = "", " ", mk) & " " & ln
         End If
     Next ln
-    pForm.Repaint
+    If Not appOn Then pForm.Repaint
     DoEvents
 End Sub
 
 ' progress bar; during a run from the window a new step text also closes the last step in the log.
 ' After Durdur it raises one error, so the macro stops through its own error handling (cleanup runs).
 Public Sub UiProgress(ByVal pct As Double, ByVal txt As String)
-    If Not PanelOpen() Then Exit Sub
+    If Not PanelLive() Then Exit Sub
+    If appOn Then AppPoll
     If running And stopReq And Not stopRaised Then
         stopRaised = True
         FlushStep ChrW(215)
@@ -1211,6 +1252,10 @@ End Function
 
 Private Sub LogLine(ByVal mark As String, ByVal txt As String, ByVal secs As Double)
     Dim s As String
+    If appOn Then
+        AppEvent "log", mark, txt & IIf(secs >= 0, "  " & Format$(secs, "0.0") & " s", "")
+        Exit Sub
+    End If
     s = Format$(Now, "hh:nn:ss") & " " & mark & " " & txt
     If secs >= 0 Then
         If Len(s) < 58 Then s = s & Space$(58 - Len(s))
@@ -1220,6 +1265,7 @@ Private Sub LogLine(ByVal mark As String, ByVal txt As String, ByVal secs As Dou
 End Sub
 
 Private Sub AddText(ByVal s As String)
+    If appOn Then AppEvent "log", "", s: Exit Sub
     If Not PanelOpen() Then Exit Sub
     With pForm.Controls("txtLog")
         .Text = .Text & s & vbLf
@@ -1274,9 +1320,15 @@ Private Function FieldText() As String
 End Function
 
 Private Sub SetBar(ByVal pct As Double, ByVal txt As String)
-    If Not PanelOpen() Then Exit Sub
+    If Not PanelLive() Then Exit Sub
     If pct < 0 Then pct = 0
     If pct > 100 Then pct = 100
+    If appOn Then
+        If appLast <> Format$(pct, "0") & " " & txt Then AppEvent "progress", Format$(pct, "0"), txt
+        appLast = Format$(pct, "0") & " " & txt
+        DoEvents
+        Exit Sub
+    End If
     barPct = pct
     pForm.Controls("lblBar").Width = pForm.Controls("lblBarBack").Width * pct / 100 + 0.1
     pForm.Controls("lblStep").Caption = txt
@@ -1290,13 +1342,13 @@ Public Function UiMsg(ByVal prompt As String, Optional ByVal buttons As Long = v
     Dim kind As Long, style As Long
     kind = buttons And 7
     style = buttons And 112
-    If kind = vbOKOnly And running And stopReq And PanelOpen() Then UiLog prompt: UiMsg = vbOK: Exit Function
-    If kind = vbOKOnly And style <> vbCritical And style <> vbExclamation And PanelOpen() Then
+    If kind = vbOKOnly And running And stopReq And PanelLive() Then UiLog prompt: UiMsg = vbOK: Exit Function
+    If kind = vbOKOnly And style <> vbCritical And style <> vbExclamation And PanelLive() Then
         UiLog prompt
         UiMsg = vbOK
         Exit Function
     End If
-    If PanelOpen() And kind = vbOKOnly Then UiLog prompt
+    If PanelLive() And kind = vbOKOnly Then UiLog prompt
     AskDialog prompt, IIf(title = "", "Makro", title), kind, style, False, "", Empty, ((buttons And 768) \ 256) + 1
     Select Case kind
         Case vbYesNo: UiMsg = IIf(uiBtn = 1, vbYes, vbNo)
@@ -1304,7 +1356,7 @@ Public Function UiMsg(ByVal prompt As String, Optional ByVal buttons As Long = v
         Case vbOKCancel: UiMsg = IIf(uiBtn = 1, vbOK, vbCancel)
         Case Else: UiMsg = vbOK
     End Select
-    If kind <> vbOKOnly And PanelOpen() Then LogLine "?", FirstLine(prompt) & "  -> " & AnswerText(UiMsg), -1
+    If kind <> vbOKOnly And PanelLive() Then LogLine "?", FirstLine(prompt) & "  -> " & AnswerText(UiMsg), -1
 End Function
 
 Private Function FirstLine(ByVal s As String) As String
@@ -1366,6 +1418,7 @@ Private Sub AskDialog(ByVal prompt As String, ByVal title As String, ByVal kind 
     Dim f As Object, fr As Object, lb As Object, ln As Variant, ver As String, ask As String, t As String
     Dim i As Long, last As Long, tone As Long, tp As Double, z As Double, hMax As Double, bodyH As Double, withList As Boolean
     Dim ck As Object, nT As Long, t0 As Long
+    If appOn Then AppAsk prompt, title, kind, style, withInput, def, items, defBtn: Exit Sub
     EnsureForms
     Set f = VBA.UserForms.Add(F_ASK)
     withList = IsArray(items)
@@ -1753,6 +1806,449 @@ Private Function AskZoom() As Double
     AskZoom = 1
     If PanelOpen() And zoomNow > 1 Then AskZoom = zoomNow
 End Function
+
+' ============================================================================
+'  App mode (2026-12-19a): an outside app (tools/project_input) runs a tool row without the macro window.
+'     PANEL_APP_RUN(macro, runDir) through Application.Run; returns OK / STOPPED / ERROR: text. Never raises.
+'     macro = the Macro part of a '@TOOL row this workbook shows; anything else, and the updater (it rewrites
+'     this module), is refused. The workbook is never saved here, and the values remembered for the window
+'     (Remember) are neither read nor changed. The window may be open: its button is Durdur during the run.
+'  Files in runDir (an existing folder, a new one per run): ASCII, CRLF lines, every other character as \uXXXX
+'  (UTF-16 units: a character above FFFF is two of them), and \\ \n \r \t. Only complete lines count.
+'     fields.txt    (app)   one line per field, key=value: types c, s, w the 0-based position in the list,
+'                           or = and the exact text of the entry (span==A\u00E7\u0131kl\u0131k 1: 33 m), looked up in the list
+'                           as the workbook builds it now, comma and point taken as the same; n, t the text. A key not given = the default of the row, with a warning in the log;
+'                           a position outside the list or a wrong number = ERROR, the macro does not start.
+'                           A hidden field (condition) hands its value over too, as from the window.
+'     events.txt    (macro) seq TAB type TAB parts, opened and closed for every line; a gap in seq = a line lost
+'        start      title
+'        log        mark, text          an empty mark = a further line of the entry above it
+'        progress   percent 0-100, text
+'        ask        id, kind (msg / input / choice / ticks), style (the VBA buttons number: buttons + icon +
+'                   default button), title, prompt, default, items joined by the character \u001f
+'                   default: msg the result number of the default button; input the text; choice the position
+'                   from 1; ticks 1 / 0 per item
+'        answered   id, answer as taken (msg the result number, the others CANCEL when cancelled)
+'        end        OK / STOPPED / ERROR, text    always the last line
+'     answer_<id>.txt (app, renamed into place) first line: msg the result number (vbYes 6, vbNo 7, vbOK 1,
+'                   vbCancel 2); input the text; choice the position from 1 (0 = cancel); ticks 1 / 0 per item;
+'                   CANCEL = cancelled (the typed text CANCEL: \u0043ANCEL). A value that does not fit the
+'                   question counts as cancelled; a number question gets asked again (new id) as in the window.
+'     stop          (app) as Durdur; a waiting question is cancelled
+'     abort         (app) the waiting question and all later ones are cancelled; so does a removed runDir
+'     cancelled = No / Cancel, never Yes; a message with only OK returns OK.
+'  As with the window, a plain OK message (no icon, information, question) goes to the log and is not asked.
+'  Refused without a line in events.txt (only the returned text): a macro already runs, no runDir, runDir used before.
+'  ERROR also when the macro ended by itself but logged a failed line (the window says: Bitti, hata var).
+'  An error in a macro without a handler of its own does not come back through Application.Run, here or in EvRun:
+'  Excel shows its run-time error box and the call waits. End clears all VBA state (app mode too) and there is no
+'  end line: the app takes a call that came back without an end line as an error.
+' ============================================================================
+Public Function PANEL_APP_RUN(ByVal macro As String, ByVal runDir As String) As String
+    PANEL_APP_RUN = AppRunRow(macro, runDir, "")
+End Function
+
+' spec = a row as Tools() returns it; empty = the row of the macro
+Private Function AppRunRow(ByVal macro As String, ByVal runDir As String, ByVal spec As String) As String
+    Dim p As Variant, sh As String, t As Single, code As String, txt As String, fso As Object
+    If running Then AppRunRow = "ERROR: a macro is already running in this workbook": Exit Function
+    On Error GoTo Refuse
+    Set fso = CreateObject("Scripting.FileSystemObject")
+    If Right$(runDir, 1) = "\" Then runDir = Left$(runDir, Len(runDir) - 1)
+    If Not fso.FolderExists(runDir) Then AppRunRow = "ERROR: no run folder " & runDir: Exit Function
+    If fso.FileExists(runDir & "\events.txt") Then
+        If fso.GetFile(runDir & "\events.txt").Size > 0 Then AppRunRow = "ERROR: the run folder was used before: " & runDir: Exit Function
+    End If
+    On Error GoTo Fail
+    Set appFso = fso
+    appDir = runDir: appSeq = 0: appAsks = 0: appPollT = -1: appLast = "": appBad = "": appFields = "": appLost = False
+    appOn = True
+    running = True: stepTxt = "": runBad = False: stopReq = False: stopRaised = False
+    code = "ERROR"
+    If PanelOpen() Then SetBusy True
+    If spec = "" Then spec = AppRow(macro)
+    If spec = "" Then
+        AppEvent "start", macro
+        txt = "no tool row for this macro in this workbook: " & macro
+        GoTo Done
+    End If
+    p = Split(spec, "|")
+    AppEvent "start", U(CStr(p(1)))
+    If StrComp(CStr(p(2)), "CheckBridgeMacroUpdates", vbTextCompare) = 0 Then
+        txt = "the macro update runs only from the macro window in Excel"
+        GoTo Done
+    End If
+    txt = AppReadFields(CStr(p(5)))
+    If txt <> "" Then GoTo Done
+    ThisWorkbook.Activate                       ' from the window this workbook is the active one
+    If p(3) <> "" Then
+        sh = PickSheet(CStr(p(3)))
+        If sh = "" Then
+            If Not appNoSheet Then code = "STOPPED"
+            txt = IIf(appNoSheet, U("Sayfa bulunamad\u0131: ") & p(3), U("Sayfa se\u00E7ilmedi"))
+            GoTo Done
+        End If
+        ThisWorkbook.Worksheets(sh).Activate
+    End If
+    appPollT = -1
+    AppPoll
+    If stopReq Then code = "STOPPED": txt = U("Durduruldu: makro ba\u015Flamad\u0131"): GoTo Done
+    LogLine ChrW(9658), U(CStr(p(1))) & appFields & VerText(spec), -1
+    SetBar 0, U("\u00C7al\u0131\u015F\u0131yor...")
+    t = Timer
+    Application.run "'" & Replace(ThisWorkbook.Name, "'", "''") & "'!" & p(2)
+    FlushStep IIf(runBad, ChrW(215), "")
+    code = IIf(stopReq, "STOPPED", IIf(runBad, "ERROR", "OK"))
+    txt = IIf(stopReq, "Durduruldu: ", IIf(runBad, "Bitti, hata var: ", "Bitti: ")) & Format(Timer - t, "0") & " s"
+    SetBar 100, txt
+    LogLine IIf(code = "OK", ChrW(9632), ChrW(215)), txt, -1
+    If code = "ERROR" Then txt = txt & " - " & appBad
+Done:
+    On Error Resume Next
+    AppEvent "end", code, txt
+    AppRunRow = IIf(code = "ERROR", "ERROR: " & txt, code)
+    running = False
+    stepTxt = ""
+    Set vals = Nothing
+    appOn = False
+    Set appFso = Nothing
+    If PanelOpen() Then SetBusy False
+    Exit Function
+Fail:
+    txt = Err.Description
+    If txt = "" Then txt = "error " & Err.Number
+    code = IIf(stopReq, "STOPPED", "ERROR")
+    FlushStep ChrW(215)
+    LogLine ChrW(215), "DURDU: " & txt, -1
+    Resume Done
+Refuse:
+    AppRunRow = "ERROR: " & Err.Description
+End Function
+
+Private Function AppRow(ByVal macro As String) As String
+    Dim v As Variant, i As Long
+    v = Present(Tools())
+    For i = LBound(v) To UBound(v)
+        If StrComp(CStr(Split(v(i), "|")(2)), macro, vbTextCompare) = 0 Then AppRow = v(i): Exit Function
+    Next i
+End Function
+
+' fields.txt -> vals, by the rules of ReadFields; returns the error text, "" = good. The field arrays of an
+' open window (its own tool) are put back at the end.
+Private Function AppReadFields(ByVal spec As String) As String
+    Dim sK() As String, sT() As String, sC() As String, sN As Long
+    sN = fCnt
+    If sN > 0 Then sK = fKey: sT = fTyp: sC = fCond
+    On Error GoTo Fail
+    Set vals = CreateObject("Scripting.Dictionary")
+    AppReadFields = AppFieldVals(spec)
+Done:
+    If sN > 0 Then fKey = sK: fTyp = sT: fCond = sC
+    fCnt = sN
+    Set appPick = Nothing
+    Exit Function
+Fail:
+    AppReadFields = "fields.txt: " & Err.Description
+    Resume Done
+End Function
+
+Private Function AppFieldVals(ByVal spec As String) As String
+    Dim got As Object, a As Variant, q As Variant, lst As Variant, ln As Variant, i As Long, n As Long, s As String, t As String
+    Dim lab() As String, txt() As String, x As Variant, shown As Boolean
+    Set got = CreateObject("Scripting.Dictionary")
+    Set appPick = CreateObject("Scripting.Dictionary")
+    fCnt = 0
+    If appFso.FileExists(appDir & "\fields.txt") Then
+        If Not AppReadText(appDir & "\fields.txt", s) Then AppFieldVals = "fields.txt could not be read": Exit Function
+        For Each ln In Split(Replace(s, vbCr, ""), vbLf)
+            i = InStr(ln, "=")
+            If i > 1 Then got(Trim$(Left$(ln, i - 1))) = AppUnesc(mid$(ln, i + 1))
+        Next ln
+    ElseIf spec <> "" Then
+        AppFieldVals = "no fields.txt in the run folder": Exit Function
+    End If
+    If spec <> "" Then
+        a = Split(spec, ";")
+        ReDim fKey(0 To UBound(a)): ReDim fTyp(0 To UBound(a)): ReDim fCond(0 To UBound(a))
+        ReDim lab(0 To UBound(a)): ReDim txt(0 To UBound(a))
+        fCnt = UBound(a) + 1
+        For i = 0 To UBound(a)
+            q = Split(a(i), "~")
+            fKey(i) = q(0): fTyp(i) = q(2): lab(i) = U(CStr(q(1)))
+            If UBound(q) >= 4 Then fCond(i) = Trim$(CStr(q(4)))
+            If got.Exists(fKey(i)) Then
+                t = got(fKey(i)): got.Remove fKey(i)
+            Else
+                t = IIf(fTyp(i) = "n" Or fTyp(i) = "t", CStr(q(3)), "0")
+                LogLine ChrW(9650), "field " & fKey(i) & " (" & lab(i) & ") not given: default " & t, -1
+            End If
+            If fTyp(i) = "n" Or fTyp(i) = "t" Then
+                txt(i) = t
+            Else
+                If fTyp(i) = "s" Then
+                    lst = Split(SpanItems(), vbLf)
+                ElseIf fTyp(i) = "w" Then
+                    lst = Split(WorkbookItems(CStr(q(3))), "/")
+                Else
+                    lst = Split(q(3), "/")
+                End If
+                If fTyp(i) = "c" Then
+                    For n = 0 To UBound(lst): lst(n) = U(CStr(lst(n))): Next n
+                End If
+                If Left$(t, 1) = "=" Then
+                    For n = 0 To UBound(lst)
+                        If Replace(lst(n), ",", ".") = Replace(mid$(t, 2), ",", ".") Then Exit For
+                    Next n
+                    If n > UBound(lst) Then AppFieldVals = "entry not in the list: " & mid$(t, 2): Exit Function
+                    t = CStr(n)
+                End If
+                t = Trim$(t)
+                n = -1                                   ' an empty list: no entry, as in the window
+                If UBound(lst) >= 0 Then
+                    If Len(t) = 0 Or Len(t) > 4 Or t Like "*[!0-9]*" Then n = -2 Else n = CLng(t)
+                    If n < 0 Or n > UBound(lst) Then AppFieldVals = "field " & fKey(i) & " (" & lab(i) & "): no entry " & t & " in its list (0 to " & UBound(lst) & ")": Exit Function
+                    txt(i) = CStr(lst(n))
+                End If
+                appPick(fKey(i)) = n + 1
+            End If
+        Next i
+    End If
+    For Each x In got.Keys
+        LogLine ChrW(9650), "field " & x & " is not a field of this tool: left out", -1
+    Next x
+    For i = 0 To fCnt - 1
+        shown = FieldShown(i, 0)
+        Select Case fTyp(i)
+            Case "n"
+                If NumOk(txt(i)) Then
+                    vals(fKey(i)) = Val(NumText(txt(i)))
+                ElseIf shown Then
+                    AppFieldVals = U("Say\u0131 girin: ") & lab(i): Exit Function
+                End If
+            Case "t", "w": vals(fKey(i)) = txt(i)
+            Case "s": vals(fKey(i)) = SpanNo(txt(i))
+            Case Else: vals(fKey(i)) = CLng(appPick(fKey(i)))
+        End Select
+        If shown Then appFields = appFields & IIf(appFields = "", "", ", ") & lab(i) & " " & txt(i)
+    Next i
+    If appFields <> "" Then appFields = "  (" & appFields & ")"
+End Function
+
+' one line of events.txt; the app may hold the file for a moment, so a failed open is tried again for 2 s
+Private Sub AppEvent(ByVal typ As String, ParamArray parts() As Variant)
+    Dim s As String, x As Variant, ts As Object, i As Long
+    On Error Resume Next
+    appSeq = appSeq + 1
+    s = appSeq & vbTab & typ
+    For Each x In parts: s = s & vbTab & AppEsc(CStr(x)): Next x
+    For i = 1 To IIf(appLost, 1, 40)
+        Set ts = appFso.OpenTextFile(appDir & "\events.txt", 8, True, 0)
+        If Not ts Is Nothing Then Exit For
+        ApiSleep 50
+    Next i
+    appLost = (ts Is Nothing)
+    If appLost Then Exit Sub
+    Err.Clear
+    ts.Write s & vbCrLf
+    ts.Close
+    appLost = (Err.Number <> 0)
+End Sub
+
+Private Function AppEsc(ByVal s As String) As String
+    Dim i As Long, c As Long, r As String
+    For i = 1 To Len(s)
+        c = AscW(mid$(s, i, 1)) And &HFFFF&
+        Select Case c
+            Case 92: r = r & "\\"
+            Case 10: r = r & "\n"
+            Case 13: r = r & "\r"
+            Case 9: r = r & "\t"
+            Case 32 To 126: r = r & ChrW$(c)
+            Case Else: r = r & "\u" & Right$("000" & Hex$(c), 4)
+        End Select
+    Next i
+    AppEsc = r
+End Function
+
+Private Function AppUnesc(ByVal s As String) As String
+    Dim p As Long, k As Long, x As String
+    p = InStr(s, "\")
+    Do While p > 0 And p < Len(s)
+        k = 2
+        Select Case mid$(s, p + 1, 1)
+            Case "n": x = vbLf
+            Case "r": x = vbCr
+            Case "t": x = vbTab
+            Case "\": x = "\"
+            Case Else
+                x = mid$(s, p, 2)
+                If mid$(s, p + 1, 5) Like "u[0-9A-Fa-f][0-9A-Fa-f][0-9A-Fa-f][0-9A-Fa-f]" Then x = ChrW$(CLng("&H" & mid$(s, p + 2, 4))): k = 6
+        End Select
+        s = Left$(s, p - 1) & x & mid$(s, p + k)
+        p = InStr(p + Len(x), s, "\")
+    Loop
+    AppUnesc = s
+End Function
+
+Private Function AppReadText(ByVal f As String, txt As String) As Boolean
+    Dim ts As Object
+    On Error Resume Next
+    Set ts = appFso.OpenTextFile(f, 1, False, 0)
+    If ts Is Nothing Then Exit Function
+    Err.Clear
+    txt = ""
+    If Not ts.AtEndOfStream Then txt = ts.ReadAll
+    ts.Close
+    AppReadText = (Err.Number = 0)
+End Function
+
+' the file stop in the run folder = Durdur; looked for at most every 0.1 s
+Private Sub AppPoll()
+    If stopReq Then Exit Sub
+    If appPollT >= 0 And Abs(Timer - appPollT) < 0.1 Then Exit Sub
+    appPollT = Timer
+    If appFso.FileExists(appDir & "\stop") Then RequestStop
+End Sub
+
+' a question of AskDialog through the files: sets uiBtn (the button by its place, 1 = first), uiText, uiPick, tickRes
+Private Sub AppAsk(ByVal prompt As String, ByVal title As String, ByVal kind As Long, ByVal style As Long, ByVal withInput As Boolean, ByVal def As String, items As Variant, ByVal defBtn As Long)
+    Dim k As String, lst As Variant, n As Long, i As Long, s As String, a As String, ok As Boolean, b As Long
+    appAsks = appAsks + 1
+    If withInput Then
+        k = "input"
+    ElseIf IsArray(items) Then
+        k = "choice": lst = items
+        def = CStr(IIf(pickDef >= 1 And pickDef <= UBound(items) - LBound(items) + 1, pickDef, 1))
+    ElseIf IsArray(tickItems) Then
+        k = "ticks": lst = tickItems: def = tickDef
+    Else
+        k = "msg": def = CStr(AppBtn(kind, defBtn))
+    End If
+    If IsArray(lst) Then
+        For i = LBound(lst) To UBound(lst)
+            s = s & IIf(n = 0, "", ChrW$(31)) & CStr(lst(i))
+            n = n + 1
+        Next i
+    End If
+    uiBtn = 0: uiText = "": uiPick = 0
+    AppEvent "ask", appAsks, k, kind Or style Or ((defBtn - 1) * 256), title, prompt, def, s
+    If Not appLost Then ok = AppWait(a)
+    Select Case k
+        Case "msg"
+            uiBtn = IIf(kind = vbYesNoCancel, 3, IIf(kind = vbYesNo Or kind = vbOKCancel, 2, 1))   ' No / Cancel
+            For b = 1 To uiBtn
+                If ok And Trim$(a) = CStr(AppBtn(kind, b)) Then uiBtn = b: Exit For
+            Next b
+            a = CStr(AppBtn(kind, uiBtn)): ok = True
+        Case "input"
+            If ok Then uiBtn = 1: uiText = a
+        Case "choice"
+            a = Trim$(a)
+            ok = ok And Len(a) > 0 And Len(a) < 6 And Not a Like "*[!0-9]*"
+            If ok Then ok = (CLng(a) >= 1 And CLng(a) <= n)
+            If ok Then uiBtn = 1: uiPick = CLng(a)
+        Case "ticks"
+            a = Trim$(a)
+            ok = ok And Len(a) = n And Not a Like "*[!01]*"
+            If ok Then uiBtn = 1: tickRes = a
+    End Select
+    AppEvent "answered", appAsks, IIf(ok, a, "CANCEL")
+End Sub
+
+' result number of a button by its place, as MsgBox gives it
+Private Function AppBtn(ByVal kind As Long, ByVal b As Long) As Long
+    Select Case kind
+        Case vbYesNo: AppBtn = IIf(b = 2, vbNo, vbYes)
+        Case vbYesNoCancel: AppBtn = IIf(b = 3, vbCancel, IIf(b = 2, vbNo, vbYes))
+        Case vbOKCancel: AppBtn = IIf(b = 2, vbCancel, vbOK)
+        Case Else: AppBtn = vbOK
+    End Select
+End Function
+
+' waits for the answer file of the last question; False = cancelled (CANCEL, stop, abort, run folder gone)
+Private Function AppWait(a As String) As Boolean
+    Dim f As String, s As String
+    f = appDir & "\answer_" & appAsks & ".txt"
+    Do
+        appPollT = -1
+        AppPoll
+        If stopReq Then Exit Function
+        If appFso.FileExists(appDir & "\abort") Or Not appFso.FolderExists(appDir) Then Exit Function
+        If appFso.FileExists(f) Then
+            If AppReadText(f, s) Then
+                s = Replace(s, vbCr, vbLf)
+                If InStr(s, vbLf) > 0 Then s = Left$(s, InStr(s, vbLf) - 1)
+                If Trim$(s) = "CANCEL" Then Exit Function
+                a = AppUnesc(s)
+                AppWait = True
+                Exit Function
+            End If
+        End If
+        DoEvents
+        ApiSleep 100
+    Loop
+End Function
+
+' test of the app mode without a real tool: PANEL_APPFAKE as a made-up row with fields of every type, see
+' PANEL_APP_RUN for the files. The list field what picks the case: 0 every question, 1 steps until stopped,
+' 2 UiStopped until stopped, 3 an error nobody handles, 4 a failed line, 5 one yes / no question, 6 time of 500 steps
+Public Function PANEL_APPTEST(ByVal runDir As String) As String
+    PANEL_APPTEST = AppRunRow("", runDir, "Test|App mode test \u00E7\u011F|PANEL.PANEL_APPFAKE|||" & _
+        "what~What~c~ask/steps/poll/error/bad line/one question/speed;num~N\u00FCmber~n~1.5;hid~Hidden~n~2~what=2;" & _
+        "bad~Hidden bad~n~x~what=2;span~Span~s~;wl~List~w~PANEL.PANEL_APPLIST;tx~Text~t~") & _
+        " | app mode " & appOn & ", running " & running & ", stopped " & UiStopped()
+End Function
+
+Public Function PANEL_APPLIST() As String
+    PANEL_APPLIST = "one/two/" & ChrW(350) & "/h " & CStr(2.5) & " m"     ' the locale's decimal sign, as the spans
+End Function
+
+Public Sub PANEL_APPFAKE()
+    Dim i As Long, v As Variant, t As Double, msg As String
+    If UiIdx("what", 0) = 2 Then On Error GoTo Fail     ' its own handler, as the macros that report steps have
+    UiLog "fields: num=" & Str$(UiNum("num", -1)) & " hid=" & Str$(UiNum("hid", -1)) & " bad=" & UiHas("bad") & _
+        " span=" & UiIdx("span", -1) & " wl=" & UiTxt("wl", "-") & " tx=[" & UiTxt("tx", "-") & "]" & vbLf & "  second line" & vbLf & "  ! a warning"
+    Select Case UiIdx("what", 0)
+        Case 1
+            UiMsg "info only", vbInformation, "Test"
+            UiLog "ok box " & UiMsg("a warning box", vbExclamation, "Test")
+            UiLog "yesno " & UiMsg("line 1" & vbCrLf & "Tab" & vbTab & "back\slash " & ChrW(304) & ChrW(8364) & "?", vbYesNo + vbQuestion + vbDefaultButton2, "Title " & ChrW(287))
+            UiLog "yesnocancel " & UiMsg("Three?", vbYesNoCancel, "Test")
+            UiLog "okcancel " & UiMsg("Two?", vbOKCancel, "Test")
+            v = UiInput("A number", "Test", 1.5, True)
+            UiLog "number " & TypeName(v) & Str$(v)
+            v = UiInput("A text", "Test", "def")
+            UiLog "text " & TypeName(v) & " [" & v & "]"
+            UiLog "text2 [" & UiInputS("Another", "Test") & "]"
+            UiLog "choice " & UiChoice("Which?", Array("Bir", ChrW(304) & "ki"), "Test", 2)
+            UiLog "ticks [" & UiTicks("Tick", Array("a", "b", "c"), "Test", "010") & "]"
+        Case 2
+            For i = 1 To 600: UiProgress i / 6, "step " & i & "/600  read": ApiSleep 50: Next i
+            UiLog "the stop did not act"
+        Case 3
+            For i = 1 To 600
+                If UiStopped() Then UiLog "stopped at a check": Exit Sub
+                ApiSleep 50
+            Next i
+            UiLog "the stop did not act"
+        Case 4
+            UiProgress 30, "table 1/3"
+            Err.Raise 5, , "test error"
+        Case 5
+            UiLog "FAIL: a check"
+        Case 6
+            UiLog "yesno " & UiMsg("Go on?", vbYesNo + vbQuestion, "Test")
+        Case 7
+            t = Timer
+            For i = 1 To 500: UiProgress i / 5, "table " & i & "/500": Next i
+            UiLog "500 steps " & Format$((Timer - t) * 1000#, "0") & " ms"
+    End Select
+    Exit Sub
+Fail:
+    msg = Err.Description
+    UiProgress 100, "cleanup"
+    UiMsg "STOPPED: " & msg, vbCritical, "Test"
+End Sub
 
 ' ---- building the forms ----
 Private Sub EnsureForms()

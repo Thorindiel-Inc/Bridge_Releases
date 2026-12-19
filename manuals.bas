@@ -8,8 +8,8 @@ Option Explicit
 ' ============================================================================
 
 Private Const SCRIPT_ID As String = "manuals"
-Private Const SCRIPT_VERSION As String = "2026-12-18d"
-Private Const SCRIPT_CHANGELOG As String = "2026-12-18c: MIDAS_KOPRU 2026-12-18c: stop when two decks overlap at a pier joint, warning under 25 mm. 2026-12-18b: Pile length per pier: MIDAS_KOPRU 10b and MIDAS_TEMEL take the own pile length of a pier (foundation workbook INPUT column O, T_KAZIK_BOY_AYAK; empty = the group T_KAZIK_BOY). 2026-12-18a: MIDAS_DYN 2026-12-18a: deck mass per metre (kg/m) into M_DYN_KUTLE (Z231) for Annex F Table F1 / F2. 2026-12-17a: MIDAS_KOPRU 10c: earth pressure on the abutment walls, field Enine dinamik itki (EQ-Y), envelope ENV_DEP_Y. MIDAS_KAZIK 3a: Okunacak tesir = Eylemsizlik. 2026-12-11c: TEMEL_GRUP 2026-12-11a: the PY sheet and its import tool are out of the foundation workbook (curves on the EK-2 PY sheet); KA_PY retired. 2026-12-11b: New manual EK2_PY (EK-2 PY sheet: KKZE group table, band upkeep, geometry pull, curve import); TEMEL_GRUP: its PY sheet is no longer read."
+Private Const SCRIPT_VERSION As String = "2026-12-19a"
+Private Const SCRIPT_CHANGELOG As String = "2026-12-19a: UPDATE takes the new macros from this PC, the Bridge Inputs app fetches them; 2026-12-18c: MIDAS_KOPRU 2026-12-18c: stop when two decks overlap at a pier joint, warning under 25 mm. 2026-12-18b: Pile length per pier: MIDAS_KOPRU 10b and MIDAS_TEMEL take the own pile length of a pier (foundation workbook INPUT column O, T_KAZIK_BOY_AYAK; empty = the group T_KAZIK_BOY). 2026-12-18a: MIDAS_DYN 2026-12-18a: deck mass per metre (kg/m) into M_DYN_KUTLE (Z231) for Annex F Table F1 / F2. 2026-12-17a: MIDAS_KOPRU 10c: earth pressure on the abutment walls, field Enine dinamik itki (EQ-Y), envelope ENV_DEP_Y. MIDAS_KAZIK 3a: Okunacak tesir = Eylemsizlik. 2026-12-11c: TEMEL_GRUP 2026-12-11a: the PY sheet and its import tool are out of the foundation workbook (curves on the EK-2 PY sheet); KA_PY retired. 2026-12-11b: New manual EK2_PY (EK-2 PY sheet: KKZE group table, band upkeep, geometry pull, curve import); TEMEL_GRUP: its PY sheet is no longer read."
 
 Public Sub KILAVUZ_AC()
     Dim d As String
@@ -556,8 +556,10 @@ Private Function P2_1() As String
     s = s & "The last group holds two rows:</p>" & vbLf
     s = s & "<ul>" & vbLf
     s = s & "<li><strong>K&#305;lavuzlar</strong> opens the macro manuals in the browser.</li>" & vbLf
-    s = s & "<li><strong>Makro g&#252;ncellemesi</strong> (UPDATE) compares the modules with the feed and installs the new versions." & vbLf
-    s = s & "  It lists modules only; the window itself is covered in section 5.</li>" & vbLf
+    s = s & "<li><strong>Makro g&#252;ncellemesi</strong> (UPDATE) compares the modules with the new versions on this PC and installs them." & vbLf
+    s = s & "  The new versions are fetched by the Bridge Inputs app, not by Excel: open the app once and press" & vbLf
+    s = s & "  <strong>Macros &gt; Macro versions &gt; Update now</strong>, then press UPDATE here. UPDATE says so when it finds no macros on the PC." & vbLf
+    s = s & "  The app can also update closed workbooks by itself. UPDATE lists modules only; the window itself is covered in section 5.</li>" & vbLf
     s = s & "</ul>" & vbLf
     s = s & "<h3 id=""run-and-stop"">Run and stop</h3>" & vbLf
     s = s & "<p>Press <strong>&#199;al&#305;&#351;t&#305;r</strong>. While a macro runs the same button reads <strong>Durdur</strong> and is red. Durdur asks the macro" & vbLf
@@ -621,13 +623,13 @@ Private Function P2_1() As String
     s = s & "<td>Model = Sismik</td>" & vbLf
     s = s & "</tr>" & vbLf
     s = s & "<tr>" & vbLf
-    s = s & "<td>K&#246;pr&#252; genel modeli</td>" & vbLf
-    s = s & "<td>Temel (Statik/Sismik)</td>" & vbLf
     P2_1 = s
 End Function
 
 Private Function P2_2() As String
     Dim s As String
+    s = s & "<td>K&#246;pr&#252; genel modeli</td>" & vbLf
+    s = s & "<td>Temel (Statik/Sismik)</td>" & vbLf
     s = s & "<td>Model = Statik or Sismik</td>" & vbLf
     s = s & "</tr>" & vbLf
     s = s & "<tr>" & vbLf

@@ -15,12 +15,12 @@ Nothing is written to the workbooks: each one is copied to a temporary folder an
 
 ## Set up (once per PC)
 
-On a PC without the tool, the Excel button (MAKROLAR > MIDAS sonuçları > N-M kontrolü) offers the setup: it downloads
-`nm_check/nm_check_setup.ps1` from the macro feed and runs it in a visible window. The setup needs no admin rights: it
-finds Python 3.12+ (or installs Python 3.12 for the user with winget after asking), downloads the files listed in
-`nm_check/files.txt` with sha256 checks to `%LOCALAPPDATA%\nm_check\tool`, creates `.venv` and installs
-`requirements.lock` from PyPI, and saves the folder for the button. Running it again updates the tool. Manual start:
-`nm_check_setup.cmd`.
+Take `nm_check/nm_check_setup.zip` from the macro feed (github.com/Thorindiel-Inc/Bridge_Releases), unpack it into a folder
+and run `nm_check_setup.cmd` there. No admin rights are needed. The setup finds Python 3.12 or newer (or installs Python 3.12
+for the user with winget after asking), checks the files against `files.txt` (sha256), copies them to
+`%LOCALAPPDATA%\nm_check\tool`, creates `.venv` there, installs `requirements.lock` from PyPI with pip and saves the folder for
+the Excel button (MAKROLAR > MIDAS sonuçları > N-M kontrolü). Running a newer package again updates the tool.
+The Excel button itself sets up nothing: on a PC without the tool it names the setup file or takes a folder.
 
 Developer copy (this repository):
 
