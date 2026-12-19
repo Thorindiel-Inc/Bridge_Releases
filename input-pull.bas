@@ -38,8 +38,8 @@ Option Explicit
 ' ============================================================================
 
 Private Const SCRIPT_ID As String = "input-pull"
-Private Const SCRIPT_VERSION As String = "2026-11-12a"
-Private Const SCRIPT_CHANGELOG As String = "Its macro-window row is declared in this module ('@TOOL line), so a changed or new tool needs no PANEL release; Third optional file for G_ names that are not in the 1-2 workbook (e.g. G_PHI3 from 3A)"
+Private Const SCRIPT_VERSION As String = "2026-12-19a"
+Private Const SCRIPT_CHANGELOG As String = "Run from the project input app, the app gives the file (the Excel file window stays for every other start). Its boxes go to the app too then. 2026-11-12a: Its macro-window row is declared in this module ('@TOOL line), so a changed or new tool needs no PANEL release; Third optional file for G_ names that are not in the 1-2 workbook (e.g. G_PHI3 from 3A)"
 ' macro-window row(s) of this module (PANEL reads them): order|group|title|macro|sheet|text|fields[|modules]
 '@TOOL 20|Girdiler|De\u011Ferleri \u00E7a\u011F\u0131r|DEGER_CAGIRMA.DEGER_CAGIRMA||Ana \u00E7al\u0131\u015Fma kitab\u0131ndan G_ adl\u0131 girdileri (MAPI anahtar\u0131 dahil) ve \u00F6nceki b\u00F6l\u00FCm\u00FCn son tablo, \u015Fekil ve sayfa numaralar\u0131n\u0131 bu dosyaya \u00E7eker.|
 
@@ -67,7 +67,7 @@ Public Sub DEGER_CAGIRMA()
     On Error GoTo Fail
     nWritten = 0: nSame = 0: nFormula = 0: nError = 0: formulaList = ""
 
-    pathIn = PickFile(GetProp(PROP_INPUT), "1/2  Choose the INPUT source (1-2 INT-LDS workbook)")
+    pathIn = PickFile(GetProp(PROP_INPUT), "1/2  Choose the INPUT source (1-2 INT-LDS workbook)", "1-*.xlsm")
     If pathIn = "" Then Exit Sub
     Set wbIn = OpenSource(pathIn, openedIn)
     If wbIn Is Nothing Then GoTo Done
@@ -169,7 +169,7 @@ NextName:
         If openedOther Then openedOther = False: wbOther.Close SaveChanges:=False
         Set wbOther = Nothing
         If nFound = 0 Then
-            MsgBox "That workbook has none of the missing names.", vbExclamation, MSG_TITLE
+            Say "That workbook has none of the missing names.", vbExclamation
         Else
             SetProp PROP_OTHER, pathOther
         End If
@@ -195,7 +195,7 @@ Done:
     If openedOther Then openedOther = False: wbOther.Close SaveChanges:=False
     If openedNum Then openedNum = False: wbNum.Close SaveChanges:=False
     If openedIn Then openedIn = False: wbIn.Close SaveChanges:=False
-    If busy Then MsgBox msg, IIf(nBad + nMissing + nFormula + nError > 0, vbExclamation, vbInformation), MSG_TITLE
+    If busy Then Say msg, IIf(nBad + nMissing + nFormula + nError > 0, vbExclamation, vbInformation)
     Exit Sub
 Fail:
     msg = Err.Description
@@ -209,7 +209,7 @@ Fail:
     If openedNum Then wbNum.Close SaveChanges:=False
     If openedIn Then wbIn.Close SaveChanges:=False
     On Error GoTo 0
-    MsgBox "DEGER_CAGIRMA stopped: " & msg, vbCritical, MSG_TITLE
+    Say "DEGER_CAGIRMA stopped: " & msg, vbCritical
 End Sub
 
 ' Copies sR -> tR cell by cell in reading order (same cell count checked by the caller).
@@ -303,8 +303,11 @@ Private Function JoinValues(r As Range) As String
 End Function
 
 ' File dialog starting in the folder of lastPath.
-Private Function PickFile(lastPath As String, dlgTitle As String) As String
+Private Function PickFile(lastPath As String, dlgTitle As String, Optional want As String = "") As String
     Dim f As Variant, p As Long
+    PickFile = AppFile(dlgTitle, "*.xlsm;*.xlsx", lastPath, want)
+    If PickFile <> "?" Then Exit Function
+    PickFile = ""
     On Error Resume Next
     p = InStrRev(lastPath, "\")
     If p > 3 Then
@@ -321,14 +324,14 @@ End Function
 Private Function OpenSource(path As String, opened As Boolean) As Workbook
     Dim wb As Workbook, nm As String
     If StrComp(path, ThisWorkbook.FullName, vbTextCompare) = 0 Then
-        MsgBox "That is this workbook itself.", vbExclamation, MSG_TITLE
+        Say "That is this workbook itself.", vbExclamation
         Exit Function
     End If
     nm = Mid$(path, InStrRev(path, "\") + 1)
     For Each wb In Application.Workbooks
         If StrComp(wb.FullName, path, vbTextCompare) = 0 Then Set OpenSource = wb: Exit Function
         If StrComp(wb.Name, nm, vbTextCompare) = 0 Then
-            MsgBox "Another file named " & nm & " is open (" & wb.FullName & "). Close it first.", vbExclamation, MSG_TITLE
+            Say "Another file named " & nm & " is open (" & wb.FullName & "). Close it first.", vbExclamation
             Exit Function
         End If
     Next wb
@@ -366,4 +369,30 @@ Private Sub WriteValue(t As Range, v As Variant)
         End If
     End If
     t.Value = v
+End Sub
+
+' a file or folder chosen on the page of the project input app when the macro runs from there (PANEL.UiFile, called by
+' name: an older PANEL has none); "?" = not from the app, the Excel window asks as always; "" = cancelled
+Private Function AppFile(ByVal prompt As String, ByVal filt As String, Optional ByVal start As String = "", Optional ByVal want As String = "", Optional ByVal folder As Boolean = False) As String
+    Dim v As Variant
+    AppFile = "?"
+    On Error Resume Next
+    v = Application.Run("'" & Replace(ThisWorkbook.Name, "'", "''") & "'!PANEL.UiFile", prompt, filt, start, want, folder)
+    If Err.Number = 0 Then
+        If VarType(v) = vbString Then AppFile = v
+    End If
+End Function
+
+' a box of this macro: to the app when the macro runs from there (PANEL.UiMsg), else the Excel box as always
+Private Sub Say(ByVal txt As String, ByVal style As Long)
+    Dim v As Variant
+    On Error Resume Next
+    v = Application.Run("'" & Replace(ThisWorkbook.Name, "'", "''") & "'!PANEL.UiAppMsg", txt, style, MSG_TITLE)
+    If Err.Number = 0 Then
+        If VarType(v) = vbBoolean Then
+            If v Then Exit Sub
+        End If
+    End If
+    On Error GoTo 0
+    MsgBox txt, style, MSG_TITLE
 End Sub

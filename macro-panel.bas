@@ -49,8 +49,8 @@ Private Declare PtrSafe Function ApiSetFocus Lib "user32" Alias "SetFocus" (ByVa
 ' ============================================================================
 
 Private Const SCRIPT_ID As String = "macro-panel"
-Private Const SCRIPT_VERSION As String = "2026-12-19a"
-Private Const SCRIPT_CHANGELOG As String = "An outside app can run a tool row through files (PANEL_APP_RUN); the window works as before. 2026-12-15a: Field types w (list read from the workbook) and t (text), read with UiTxt. 2026-12-03a: A field can show only for some choices of a list field of its tool (5th part of its @TOOL field: ctl=1,2, & for and, / for or); the fields are laid out again when that list changes. 2026-11-30b: window laid out like the Theme A picture (version pill, scrolling tool list, PARAMETRELER and SONUCLAR boxes); the first window after an UPDATE builds; question box with tick boxes (UiTicks); tool rows come from the @TOOL lines of the modules; tools start in workbooks whose file name has an apostrophe; the picked tool shows its modules and versions"
+Private Const SCRIPT_VERSION As String = "2026-12-19b"
+Private Const SCRIPT_CHANGELOG As String = "App mode: UiFile asks the outside app for a file or folder. 2026-12-19a: An outside app can run a tool row through files (PANEL_APP_RUN); the window works as before. 2026-12-15a: Field types w (list read from the workbook) and t (text), read with UiTxt. 2026-12-03a: A field can show only for some choices of a list field of its tool (5th part of its @TOOL field: ctl=1,2, & for and, / for or); the fields are laid out again when that list changes. 2026-11-30b: window laid out like the Theme A picture (version pill, scrolling tool list, PARAMETRELER and SONUCLAR boxes); the first window after an UPDATE builds; question box with tick boxes (UiTicks); tool rows come from the @TOOL lines of the modules; tools start in workbooks whose file name has an apostrophe; the picked tool shows its modules and versions"
 Private Const FORM_VERSION As String = "2026-12-03a"
 Private Const ASK_VERSION As String = "2026-11-06d"
 Private Const F_PANEL As String = "frmPanel"
@@ -1400,6 +1400,31 @@ Public Function UiChoice(ByVal prompt As String, items As Variant, Optional ByVa
     If uiBtn = 1 Then UiChoice = uiPick
 End Function
 
+' a file or folder asked from the outside app (app mode); called by name, so a workbook with an older PANEL can fall back.
+' filt = patterns of the names (*.xlsm;*.xlsx), start = the file or folder to propose, want = the name pattern of a
+' workbook of the project (8'7*.xlsm): the app answers by itself when it has exactly one; with
+' a ? before the name it always asks, for a question where cancel has a meaning of its own. Returns "?" when no app runs
+' the macro (the caller shows its own window), "" when cancelled or when the path is not there.
+Public Function UiFile(ByVal prompt As String, Optional ByVal filt As String = "", Optional ByVal start As String = "", Optional ByVal want As String = "", Optional ByVal folder As Boolean = False) As String
+    Dim a As String, ok As Boolean
+    UiFile = "?"
+    If Not appOn Then Exit Function
+    UiFile = ""
+    appAsks = appAsks + 1
+    AppEvent "ask", appAsks, IIf(folder, "folder", "file"), 0, "Dosya", prompt, start, filt & ChrW$(31) & want
+    If Not appLost Then ok = AppWait(a)
+    If ok Then If folder Then ok = appFso.FolderExists(a) Else ok = appFso.FileExists(a)
+    If ok Then UiFile = a
+    AppEvent "answered", appAsks, IIf(ok, a, "CANCEL")
+End Function
+
+' a plain box of a macro that still uses MsgBox: True = taken by the app (log or question), False = no app runs the macro
+Public Function UiAppMsg(ByVal prompt As String, ByVal style As Long, ByVal title As String) As Boolean
+    If Not appOn Then Exit Function
+    UiMsg prompt, style, title
+    UiAppMsg = True
+End Function
+
 ' tick boxes, one per item: returns a text of 1 / 0 per item ("101"), empty on Cancel. def = the ticks
 ' shown at the start in the same form (empty = none). Called by name (Application.Run), so a workbook
 ' with an older PANEL can fall back.
@@ -1828,6 +1853,8 @@ End Function
 '                   default button), title, prompt, default, items joined by the character \u001f
 '                   default: msg the result number of the default button; input the text; choice the position
 '                   from 1; ticks 1 / 0 per item
+'                   kind file / folder (UiFile): default = the path to propose, items = name patterns \u001f the name
+'                   pattern of a project workbook or empty; the answer is the full path
 '        answered   id, answer as taken (msg the result number, the others CANCEL when cancelled)
 '        end        OK / STOPPED / ERROR, text    always the last line
 '     answer_<id>.txt (app, renamed into place) first line: msg the result number (vbYes 6, vbNo 7, vbOK 1,

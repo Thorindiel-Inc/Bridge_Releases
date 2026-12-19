@@ -21,8 +21,8 @@ Option Explicit
 '  nothing and drops the results.
 ' ============================================================================
 Private Const SCRIPT_ID As String = "midas-yay-gonder"
-Private Const SCRIPT_VERSION As String = "2026-12-15d"
-Private Const SCRIPT_CHANGELOG As String = "keq file: depth average of all piles on every pile (window default), or per pile as before. 2026-12-15c: New: sends / changes the linear pile springs of one ayak in the open Civil NX model (kh table, p-y, keq file, typed value or factor, backup)"
+Private Const SCRIPT_VERSION As String = "2026-12-19a"
+Private Const SCRIPT_CHANGELOG As String = "Run from the project input app, the app gives the file (the Excel file window stays for every other start). 2026-12-15d: keq file: depth average of all piles on every pile (window default), or per pile as before. 2026-12-15c: New: sends / changes the linear pile springs of one ayak in the open Civil NX model (kh table, p-y, keq file, typed value or factor, backup)"
 Private Const SCRIPT_NEEDS As String = "midas-core"
 Private Const MSG_TITLE As String = "MIDAS_YAY_GONDER"
 '@TOOL 76|MIDAS modelleri|Kaz\u0131k yaylar\u0131n\u0131 g\u00F6nder|MIDAS_YAY_GONDER.YAYG_AC||Civil NX'te a\u00E7\u0131k modelde se\u00E7ilen aya\u011F\u0131n kaz\u0131k yaylar\u0131n\u0131 yazar veya de\u011Fi\u015Ftirir. Yazmadan \u00F6nce eski ve yeni de\u011Ferleri g\u00F6sterir.|ayak~Ayak~w~MIDAS_YAY_GONDER.YAYG_AYAKLAR;model~Model~c~Otomatik/Global/Tek ayak;val~Yay de\u011Feri~c~kh tablosu/p-y/KKZE keq dosyas\u0131/Elle/Yedekten geri y\u00FCkle;py~p-y tipi~c~Ba\u015Flang\u0131\u00E7/Sekant statik/Sekant deprem~val=2;pm~Pm~c~Sat\u0131r (ger\u00E7ek)/Ortalama~val=2;kdag~k_eq da\u011F\u0131l\u0131m\u0131~c~Derinlik ortalamas\u0131 (y\u00F6n belirsiz)/Kaz\u0131k baz\u0131nda (+X, +Y itme)~val=3;elle~Elle giri\u015F~c~Katsay\u0131/kx, ky, kz~val=4;fak~Katsay\u0131~t~1~elle=1;kx~kx (kN/m)~t~~elle=2;ky~ky (kN/m)~t~~elle=2;kz~kz (kN/m)~t~~elle=2;d1~Derinlik \u00FCst (m)~t~0~val=4;d2~Derinlik alt (m)~t~~val=4
@@ -507,7 +507,9 @@ Private Function MainBook(ByRef opened As Boolean) As Workbook
         Loop
         If n <> 1 Then
             If Not askUser Then Stop_ n & " main workbooks (1-7_*.xlsm) next to EK-2."
-            v = Application.GetOpenFilename("Excel (*.xlsm),*.xlsm", , U("Ana dosyay\u0131 se\u00E7in (1-7_..., aks konumlar\u0131)"))
+            v = AppFile(U("Ana dosyay\u0131 se\u00E7in (1-7_..., aks konumlar\u0131)"), "*.xlsm", ThisWorkbook.Path, "1-7*.xlsm")
+            If v = "?" Then v = Application.GetOpenFilename("Excel (*.xlsm),*.xlsm", , U("Ana dosyay\u0131 se\u00E7in (1-7_..., aks konumlar\u0131)"))
+            If VarType(v) = vbString Then If v = "" Then v = False
             If VarType(v) <> vbString Then Stop_ "No main workbook chosen."
             hit = CStr(v)
         End If
@@ -858,7 +860,9 @@ Private Sub ValKeq()
     Dim f As Variant, ln As Variant, h As Object, q As Variant, i As Long, d As Object, r As Variant, miss As Long, off As Long
     NeedGeo False
     If askUser Then
-        f = Application.GetOpenFilename("keq (*.csv),*.csv", , U("keq dosyas\u0131n\u0131 se\u00E7in"))
+        f = AppFile(U("keq dosyas\u0131n\u0131 se\u00E7in"), "*.csv", ThisWorkbook.Path, "")
+        If f = "?" Then f = Application.GetOpenFilename("keq (*.csv),*.csv", , U("keq dosyas\u0131n\u0131 se\u00E7in"))
+        If VarType(f) = vbString Then If f = "" Then f = False
         If VarType(f) <> vbString Then Stop_ "No keq file chosen."
     Else
         f = opt("file")
@@ -1156,7 +1160,9 @@ End Function
 Private Function Restore() As String
     Dim f As Variant, r As Object, k As Variant, pay As Object
     If askUser Then
-        f = Application.GetOpenFilename("Yedek (*.json),*.json", , U("Yedek dosyas\u0131n\u0131 se\u00E7in (YAY_YEDEK)"))
+        f = AppFile(U("Yedek dosyas\u0131n\u0131 se\u00E7in (YAY_YEDEK)"), "*.json", ThisWorkbook.Path, "")
+        If f = "?" Then f = Application.GetOpenFilename("Yedek (*.json),*.json", , U("Yedek dosyas\u0131n\u0131 se\u00E7in (YAY_YEDEK)"))
+        If VarType(f) = vbString Then If f = "" Then f = False
         If VarType(f) <> vbString Then Restore = "STOPPED: no file chosen.": Exit Function
     Else
         f = opt("file")
@@ -1280,4 +1286,16 @@ Private Function U(ByVal s As String) As String
         p = InStr(p + 1, s, "\u", vbBinaryCompare)
     Loop
     U = s
+End Function
+
+' a file or folder chosen on the page of the project input app when the macro runs from there (PANEL.UiFile, called by
+' name: an older PANEL has none); "?" = not from the app, the Excel window asks as always; "" = cancelled
+Private Function AppFile(ByVal prompt As String, ByVal filt As String, Optional ByVal start As String = "", Optional ByVal want As String = "", Optional ByVal folder As Boolean = False) As String
+    Dim v As Variant
+    AppFile = "?"
+    On Error Resume Next
+    v = Application.Run("'" & Replace(ThisWorkbook.Name, "'", "''") & "'!PANEL.UiFile", prompt, filt, start, want, folder)
+    If Err.Number = 0 Then
+        If VarType(v) = vbString Then AppFile = v
+    End If
 End Function

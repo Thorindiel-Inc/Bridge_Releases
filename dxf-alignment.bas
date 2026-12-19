@@ -19,8 +19,8 @@ Option Explicit
 ' ============================================================================
 
 Private Const SCRIPT_ID As String = "dxf-alignment"
-Private Const SCRIPT_VERSION As String = "2026-12-17b"
-Private Const SCRIPT_CHANGELOG As String = "A1 found by checking each span on its own, not the running total (long bridges); layer list starts with lines as long as the bridge; G_AKS_XY default position A224:B284 (61 axes, 60 spans), not created over filled cells; Large DXF files read in pieces, only the ENTITIES section; Its macro-window row is declared in this module ('@TOOL line), so a changed or new tool needs no PANEL release; Inputs and messages through the macro window; Span radius in the column next to G_AKS_XY (centrifugal load of MIDAS_KOPRU); axes at the drawn crossing points instead of the span list, axis names A1 / A2 / P1.. checked"
+Private Const SCRIPT_VERSION As String = "2026-12-19a"
+Private Const SCRIPT_CHANGELOG As String = "Run from the project input app, the app gives the file (the Excel file window stays for every other start). 2026-12-17b: A1 found by checking each span on its own, not the running total (long bridges); layer list starts with lines as long as the bridge; G_AKS_XY default position A224:B284 (61 axes, 60 spans), not created over filled cells; Large DXF files read in pieces, only the ENTITIES section; Its macro-window row is declared in this module ('@TOOL line), so a changed or new tool needs no PANEL release; Inputs and messages through the macro window; Span radius in the column next to G_AKS_XY (centrifugal load of MIDAS_KOPRU); axes at the drawn crossing points instead of the span list, axis names A1 / A2 / P1.. checked"
 ' macro-window row(s) of this module (PANEL reads them): order|group|title|macro|sheet|text|fields[|modules]
 '@TOOL 10|Girdiler|DXF'ten g\u00FCzergah oku|DXF_OKU_OLUSTUR||Plan DXF dosyas\u0131ndaki eksen ve aks \u00E7izgilerini okur, aks koordinatlar\u0131n\u0131 ve a\u00E7\u0131kl\u0131k yar\u0131\u00E7aplar\u0131n\u0131 INPUT sayfas\u0131na yazar.|
 Private Const R_STRAIGHT As Double = 50000#     ' a span flatter than this counts as straight (m)
@@ -55,7 +55,9 @@ Private nNm As Long, nameS() As Double, nameT() As String
 Public Sub DXF_OKU_OLUSTUR()
     Dim v As Variant, msg As String, lay As String
     On Error GoTo Fail
-    v = Application.GetOpenFilename("DXF (*.dxf),*.dxf", , "Plan DXF of the bridge")
+    v = AppFile("Plan DXF of the bridge", "*.dxf", ThisWorkbook.Path, "")
+    If v = "?" Then v = Application.GetOpenFilename("DXF (*.dxf),*.dxf", , "Plan DXF of the bridge")
+    If VarType(v) = vbString Then If v = "" Then v = False
     If VarType(v) = vbBoolean Then Exit Sub
     Application.StatusBar = "DXF_OKU: reading the drawing..."
     ReadDxf CStr(v)
@@ -920,5 +922,17 @@ Private Function Atn2(ByVal yy As Double, ByVal xx As Double) As Double
         Atn2 = Atn(yy / xx)
     Else
         Atn2 = Atn(yy / xx) + IIf(yy >= 0, PI, -PI)
+    End If
+End Function
+
+' a file or folder chosen on the page of the project input app when the macro runs from there (PANEL.UiFile, called by
+' name: an older PANEL has none); "?" = not from the app, the Excel window asks as always; "" = cancelled
+Private Function AppFile(ByVal prompt As String, ByVal filt As String, Optional ByVal start As String = "", Optional ByVal want As String = "", Optional ByVal folder As Boolean = False) As String
+    Dim v As Variant
+    AppFile = "?"
+    On Error Resume Next
+    v = Application.Run("'" & Replace(ThisWorkbook.Name, "'", "''") & "'!PANEL.UiFile", prompt, filt, start, want, folder)
+    If Err.Number = 0 Then
+        If VarType(v) = vbString Then AppFile = v
     End If
 End Function

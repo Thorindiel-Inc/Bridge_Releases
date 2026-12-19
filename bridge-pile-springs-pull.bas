@@ -50,8 +50,8 @@ Option Explicit
 ' ============================================================================
 
 Private Const SCRIPT_ID As String = "bridge-pile-springs-pull"
-Private Const SCRIPT_VERSION As String = "2026-12-18a"
-Private Const SCRIPT_CHANGELOG As String = "Part 4 column E: the pier's own pile length (8'8 T_KAZIK_BOY_AYAK, empty = the group's T_KAZIK_BOY; an 8'8 file without the name gives all empty); M_TY_AYAK A:E. 2026-12-14a: Pile tip kv and the kh layers (part 3 I, N:Y) from the EK-2 spring group of each 8'8 group (KIN_YAY_GRUBU -> YAY_GRUP), no longer from 8'8 T_KAZIK_UC_KV / T_ZEMIN_TABAKA; missing map or block, more than 6 kh layers, or no EK-2 row for a group a pier uses, stops the pull. 2026-12-11a: PY bands from the EK-2 workbook next to this file (KIN_GRUP_TABLO Kaynak 8'8 rows, placed at the 8'8 group order), stop when a band's D / sX / sY differ from 8'8; EK-2 stamp in row 1321. 2026-12-01a: New: pulls the PY bands, the group-row T_ inputs and the pier table of the closed 8'8 foundation workbook into the hidden sheet TEMEL_YAY (names M_TY_PY, M_TY_DAMGA, M_TY_GRUP, M_TY_AYAK) for the pile-group gate of MIDAS_KOPRU"
+Private Const SCRIPT_VERSION As String = "2026-12-19a"
+Private Const SCRIPT_CHANGELOG As String = "Run from the project input app, the app gives the file (the Excel file window stays for every other start). 2026-12-18a: Part 4 column E: the pier's own pile length (8'8 T_KAZIK_BOY_AYAK, empty = the group's T_KAZIK_BOY; an 8'8 file without the name gives all empty); M_TY_AYAK A:E. 2026-12-14a: Pile tip kv and the kh layers (part 3 I, N:Y) from the EK-2 spring group of each 8'8 group (KIN_YAY_GRUBU -> YAY_GRUP), no longer from 8'8 T_KAZIK_UC_KV / T_ZEMIN_TABAKA; missing map or block, more than 6 kh layers, or no EK-2 row for a group a pier uses, stops the pull. 2026-12-11a: PY bands from the EK-2 workbook next to this file (KIN_GRUP_TABLO Kaynak 8'8 rows, placed at the 8'8 group order), stop when a band's D / sX / sY differ from 8'8; EK-2 stamp in row 1321."
 ' macro-window row(s) of this module (PANEL reads them): order|group|title|macro|sheet|text|fields[|modules]
 '@TOOL 59|MIDAS modelleri|Temel yaylar\u0131 (EK-2 ve 8'8'den \u00E7ek)|TEMEL_YAY_CEK_AC||Yaylar EK-2'den: her temel grubunun yay grubundan (EK-2 INPUT 'Yay grubu', YAY_GRUP sayfas\u0131) kh tabakalar\u0131 ve kaz\u0131k ucu kv, PY sayfas\u0131ndan PY bantlar\u0131. 8'8 temel dosyas\u0131ndan grup geometrisi ve y\u00FCk katsay\u0131lar\u0131 (T_ adlar\u0131) ve ayak tablosu. Hepsi gizli TEMEL_YAY sayfas\u0131na \u00E7ekilir (dosyalar salt okunur a\u00E7\u0131l\u0131r, kaydedilmeden kapat\u0131l\u0131r); K\u00F6pr\u00FC genel modelinin kaz\u0131k grubu se\u00E7ene\u011Fi bunlar\u0131 okur. Dosyalar sorulur, varsay\u0131lan bu dosyan\u0131n yan\u0131ndaki 8'8 ve EK-2.|
 
@@ -683,6 +683,9 @@ Private Function PickSource() As String
     If Err.Number <> 0 Then def = ""
     Err.Clear
     On Error GoTo 0
+    PickSource = AppFile(U("8'8 temel dosyas\u0131n\u0131 se\u00E7in"), "*.xlsm;*.xlsx", def, SRC_PATTERN)
+    If PickSource <> "?" Then Exit Function
+    PickSource = ""
     Set fd = Application.FileDialog(FD_PICKER)
     With fd
         .Title = U("8'8 temel dosyas\u0131n\u0131 se\u00E7in (salt okunur a\u00E7\u0131l\u0131r, kaydedilmeden kapat\u0131l\u0131r)")
@@ -715,6 +718,9 @@ Private Function PickEk2() As String
     Dim fd As Object, def As String
     def = Ek2NextTo()
     If def = "" And ThisWorkbook.Path <> "" Then def = ThisWorkbook.Path & "\"
+    PickEk2 = AppFile(U("EK-2 dosyas\u0131n\u0131 se\u00E7in"), "*.xlsm;*.xlsx", def, EK2_PATTERN)
+    If PickEk2 <> "?" Then Exit Function
+    PickEk2 = ""
     Set fd = Application.FileDialog(FD_PICKER)
     With fd
         .Title = U("EK-2 dosyas\u0131n\u0131 se\u00E7in (yay gruplar\u0131 ve p-y bantlar\u0131; salt okunur a\u00E7\u0131l\u0131r, kaydedilmeden kapat\u0131l\u0131r)")
@@ -889,4 +895,16 @@ Private Function U(ByVal s As String) As String
         p = InStr(p + 1, s, "\u", vbBinaryCompare)
     Loop
     U = s
+End Function
+
+' a file or folder chosen on the page of the project input app when the macro runs from there (PANEL.UiFile, called by
+' name: an older PANEL has none); "?" = not from the app, the Excel window asks as always; "" = cancelled
+Private Function AppFile(ByVal prompt As String, ByVal filt As String, Optional ByVal start As String = "", Optional ByVal want As String = "", Optional ByVal folder As Boolean = False) As String
+    Dim v As Variant
+    AppFile = "?"
+    On Error Resume Next
+    v = Application.Run("'" & Replace(ThisWorkbook.Name, "'", "''") & "'!PANEL.UiFile", prompt, filt, start, want, folder)
+    If Err.Number = 0 Then
+        If VarType(v) = vbString Then AppFile = v
+    End If
 End Function

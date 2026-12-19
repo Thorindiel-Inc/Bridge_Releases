@@ -73,8 +73,8 @@ Option Explicit
 ' ============================================================================
 
 Private Const SCRIPT_ID As String = "gsd-report-reader"
-Private Const SCRIPT_VERSION As String = "2026-11-27a"
-Private Const SCRIPT_CHANGELOG As String = "Foundation workbook (8'8 foundation groups): the pile exports <pier runs>_KAZIK*.xlsx into the groups' data sheets, a file asked for a picked group without one, YUZEYSEL groups skipped, loads checked against the MIDAS_KAZIK rows, a SABLON_ sheet is never taken for a data sheet; Abutment workbook: pile section properties placed block by block on a data sheet in the pier-sheet layout (Rebar block left out), an older GSD layout is refused there; Section properties placed block by block at the rows of the data-sheet template, blocks the template lacks are reported; Abutment workbook (8'6): the pile GSD export into MIDAS_CIKTISI_KAZIK, loads compared with the typed force block; new: GSD Excel exports (values and pictures) into the MIDAS_<group> data sheets of the 8'7 workbook, every group or ticked groups, design loads checked against the MIDAS_AYAK rows"
+Private Const SCRIPT_VERSION As String = "2026-12-19a"
+Private Const SCRIPT_CHANGELOG As String = "Run from the project input app, the app gives the file (the Excel file window stays for every other start)."
 Private Const SCRIPT_NEEDS As String = "midas-core"   ' UPDATE adds this module when the workbook lacks it
 ' macro-window row(s) of this module (PANEL reads them): order|group|title|macro|sheet|text|fields[|modules]
 '@TOOL 86|MIDAS sonu\u00E7lar\u0131|GSD sonu\u00E7lar\u0131|GSD_OKU_AC||GSD'nin Excel'e aktard\u0131\u011F\u0131 raporlar\u0131 grubun MIDAS_<grup> veri sayfas\u0131na okur: kesit \u00F6zellikleri, P-M ve My-Mz e\u011Frileri, oran tablosu ve resimler. Klas\u00F6r her \u00E7al\u0131\u015Ft\u0131rmada sorulur. Ayak dosyas\u0131 (8'7): <ayaklar>_Section1.xlsx, grup sayfas\u0131ndaki iki grafi\u011Fi de yeniler. Temel dosyas\u0131 (8'8): <ayaklar>_KAZIK*.xlsx, dosyas\u0131 bulunmayan grup i\u00E7in dosya sorulur, Y\u00DCZEYSEL gruplar atlan\u0131r. Kenar ayak dosyas\u0131: kaz\u0131k raporu (dosya sorulur) MIDAS_CIKTISI_KAZIK sayfas\u0131na, Gruplar alan\u0131 kullan\u0131lmaz. GSD dosyalar\u0131na bir \u015Fey yazmaz.|grup~Gruplar~c~T\u00FCm\u00FC/Se\u00E7ili gruplar
@@ -884,6 +884,9 @@ Private Function AskFolder(wb As Workbook, Optional ByVal ttl As String = "") As
     start = mLastFolder
     If Len(start) = 0 Then start = wb.path
     If Len(ttl) = 0 Then ttl = U("GSD Excel raporlar\u0131n\u0131n klas\u00F6r\u00FC (<ayaklar>_Section1.xlsx)")
+    AskFolder = AppFile(ttl, "", start, "", True)
+    If AskFolder <> "?" Then Exit Function
+    AskFolder = ""
     Set fd = Application.FileDialog(4)          ' msoFileDialogFolderPicker
     With fd
         .title = ttl
@@ -900,6 +903,9 @@ Private Function AskFile(wb As Workbook, Optional ByVal ttl As String = "") As S
     start = mLastFolder
     If Len(start) = 0 Then start = wb.path
     If Len(ttl) = 0 Then ttl = U("GSD Excel raporu (kaz\u0131k)")
+    AskFile = AppFile(ttl, "*.xlsx", start)
+    If AskFile <> "?" Then Exit Function
+    AskFile = ""
     Set fd = Application.FileDialog(3)          ' msoFileDialogFilePicker
     With fd
         .title = ttl
@@ -1153,3 +1159,15 @@ Private Sub Logp(ByVal msgLine As String)
     On Error Resume Next
     UiLog msgLine
 End Sub
+
+' a file or folder chosen on the page of the project input app when the macro runs from there (PANEL.UiFile, called by
+' name: an older PANEL has none); "?" = not from the app, the Excel window asks as always; "" = cancelled
+Private Function AppFile(ByVal prompt As String, ByVal filt As String, Optional ByVal start As String = "", Optional ByVal want As String = "", Optional ByVal folder As Boolean = False) As String
+    Dim v As Variant
+    AppFile = "?"
+    On Error Resume Next
+    v = Application.Run("'" & Replace(ThisWorkbook.Name, "'", "''") & "'!PANEL.UiFile", prompt, filt, start, want, folder)
+    If Err.Number = 0 Then
+        If VarType(v) = vbString Then AppFile = v
+    End If
+End Function

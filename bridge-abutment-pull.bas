@@ -53,8 +53,8 @@ Option Explicit
 ' ============================================================================
 
 Private Const SCRIPT_ID As String = "bridge-abutment-pull"
-Private Const SCRIPT_VERSION As String = "2026-12-17a"
-Private Const SCRIPT_CHANGELOG As String = "Earth pressures of the abutment walls (KA_P_EHA, KA_P_EQX, KA_P_EQY, KA_P_EQ_EGIM) pulled too, after the older keys, for the EH of MIDAS_KOPRU 2026-12-17a. 2026-12-14a: Pile tip kv and the kh layers (keys KA_KAZIK_UC_KV, KA_ZEMIN_TABAKA r.c) from the EK-2 spring group of each end's type (KIN_YAY_GRUBU -> YAY_GRUP), no longer from the KA file; missing map or block stops the pull. 2026-12-11a: Abutment types: each end takes the KA file of its type in G_KA_TIPI (KA1-KA4, a type at both ends fills both from one file, design end = KA_SECIM); PY bands from the EK-2 workbook (KIN_GRUP_TABLO Kaynak KAn), stop when their D / sX / sY differ from the KA file; EK-2 path, time and type in the stamp. 2026-12-04b: Also pulls KA_P_EV and KA_P_EV_ON (fill on the heel and the toe, owner P4); new: pulls the KA_ inputs and the PY band of the closed KA1 / KA2 abutment workbooks into the hidden sheet KA_YAY (names M_KY_PY, M_KY_DAMGA, M_KY_KA) for the abutment gate of MIDAS_KOPRU"
+Private Const SCRIPT_VERSION As String = "2026-12-19a"
+Private Const SCRIPT_CHANGELOG As String = "Run from the project input app, the app gives the file (the Excel file window stays for every other start). 2026-12-17a: Earth pressures of the abutment walls (KA_P_EHA, KA_P_EQX, KA_P_EQY, KA_P_EQ_EGIM) pulled too, after the older keys, for the EH of MIDAS_KOPRU 2026-12-17a. 2026-12-14a: Pile tip kv and the kh layers (keys KA_KAZIK_UC_KV, KA_ZEMIN_TABAKA r.c) from the EK-2 spring group of each end's type (KIN_YAY_GRUBU -> YAY_GRUP), no longer from the KA file; missing map or block stops the pull. 2026-12-11a: Abutment types: each end takes the KA file of its type in G_KA_TIPI (KA1-KA4, a type at both ends fills both from one file, design end = KA_SECIM); PY bands from the EK-2 workbook (KIN_GRUP_TABLO Kaynak KAn), stop when their D / sX / sY differ from the KA file; EK-2 path, time and type in the stamp."
 ' macro-window row(s) of this module (PANEL reads them): order|group|title|macro|sheet|text|fields[|modules]
 '@TOOL 58|MIDAS modelleri|Kenar ayak yaylar\u0131 (EK-2 ve KA'dan \u00E7ek)|KA_YAY_CEK_AC||Her k\u00F6pr\u00FC ucunun kenar ayak tipine g\u00F6re (G_KA_TIPI: KA1-KA4) kenar ayak dosyas\u0131ndan (salt okunur a\u00E7\u0131l\u0131r, kaydedilmeden kapat\u0131l\u0131r) kenar ayak geometrisini ve kaz\u0131k girdilerini (KA_ adlar\u0131), EK-2 dosyas\u0131ndan da tipin yay grubundaki (EK-2 INPUT 'Yay grubu', YAY_GRUP sayfas\u0131) kh tabakalar\u0131n\u0131 ve kaz\u0131k ucu kv'yi ve PY sayfas\u0131ndaki PY band\u0131n\u0131 gizli KA_YAY sayfas\u0131na \u00E7eker; K\u00F6pr\u00FC genel modelinin kenar ayak se\u00E7ene\u011Fi bunlar\u0131 okur. Her tip i\u00E7in dosya sorulur (iki u\u00E7ta ayn\u0131 tip = tek dosya); iptal = o u\u00E7 oldu\u011Fu gibi kal\u0131r.|
 
@@ -863,6 +863,9 @@ Private Function PickSource(ByVal slot As Long, ByVal kaType As String, ByVal bo
     Dim fd As Object, def As String
     def = KaNextTo(kaType)
     If def = "" And ThisWorkbook.Path <> "" Then def = ThisWorkbook.Path & "\"
+    PickSource = AppFile(IIf(bothEnds, "A1 ve A2", "A" & slot) & U(" kenar ayak dosyas\u0131 (tip ") & kaType & U("); iptal = oldu\u011Fu gibi kal\u0131r"), "*.xlsm;*.xlsx", def, "?8'6*_" & kaType & ".xlsm")
+    If PickSource <> "?" Then Exit Function
+    PickSource = ""
     Set fd = Application.FileDialog(FD_PICKER)
     With fd
         If bothEnds Then
@@ -908,6 +911,9 @@ Private Function PickEk2() As String
     Dim fd As Object, def As String
     def = Ek2NextTo()
     If def = "" And ThisWorkbook.Path <> "" Then def = ThisWorkbook.Path & "\"
+    PickEk2 = AppFile(U("EK-2 dosyas\u0131n\u0131 se\u00E7in"), "*.xlsm;*.xlsx", def, EK2_PATTERN)
+    If PickEk2 <> "?" Then Exit Function
+    PickEk2 = ""
     Set fd = Application.FileDialog(FD_PICKER)
     With fd
         .Title = U("EK-2 dosyas\u0131n\u0131 se\u00E7in (yay gruplar\u0131 ve kenar ayak p-y bantlar\u0131; salt okunur a\u00E7\u0131l\u0131r, kaydedilmeden kapat\u0131l\u0131r)")
@@ -1125,4 +1131,16 @@ Private Function U(ByVal s As String) As String
         p = InStr(p + 1, s, "\u", vbBinaryCompare)
     Loop
     U = s
+End Function
+
+' a file or folder chosen on the page of the project input app when the macro runs from there (PANEL.UiFile, called by
+' name: an older PANEL has none); "?" = not from the app, the Excel window asks as always; "" = cancelled
+Private Function AppFile(ByVal prompt As String, ByVal filt As String, Optional ByVal start As String = "", Optional ByVal want As String = "", Optional ByVal folder As Boolean = False) As String
+    Dim v As Variant
+    AppFile = "?"
+    On Error Resume Next
+    v = Application.Run("'" & Replace(ThisWorkbook.Name, "'", "''") & "'!PANEL.UiFile", prompt, filt, start, want, folder)
+    If Err.Number = 0 Then
+        If VarType(v) = vbString Then AppFile = v
+    End If
 End Function

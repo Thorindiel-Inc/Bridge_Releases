@@ -116,7 +116,7 @@ Option Explicit
 '  Entries: MIDAS_KAZIK_EYL_RUN, _EYL_PLANYAZ <report file> [, 1 / 3, list, angle], MIDAS_KAZIK_EYL_TEST_YAZ (no model).
 '  Kinematik (owner 2026-12-18, docs/plans/abutment-second-phase-plan.md S11-S14), second phase abutment workbook only:
 '  window field Okunacak tesir = Kinematik reads no model. It reads the file kuvvet_<group>.csv that step 2 of
-'  MIDAS_KINEMATIK 2026-12-18a writes beside its k_eq file (stamp line, header KIN_HEAD, one row per pile and push:
+'  MIDAS_KINEMATIK writes beside its k_eq file (stamp line, header KIN_HEAD, since 2026-12-19a + pier;no; one row per pile and push:
 '  increments = last push step - DL state, MIDAS signs, and the DL + kinematic axial). Every pile of M_KAZIK_TABLO must
 '  be in the file for each push it holds, and no other pile, matched by element number (the open-model route of
 '  MIDAS_KINEMATIK keeps the model's numbers; a grid-route file stops). Written: KAZIK_UC_KIN M_KIN_TABLO (B3:K2016, name since 2026-12-18b; Elem, Load X / Y,
@@ -137,8 +137,8 @@ Option Explicit
 ' ============================================================================
 
 Private Const SCRIPT_ID As String = "midas-pile-loads"
-Private Const SCRIPT_VERSION As String = "2026-12-18b"
-Private Const SCRIPT_CHANGELOG As String = "Second phase abutment workbook: window field Okunacak tesir = Kinematik reads the pile-head forces of the kinematic pushes (file of MIDAS_KINEMATIK 2026-12-18a) into KAZIK_UC_KIN, X and Y; 2A_KAZIK without the 8.6.7 page is accepted. 2026-12-17a: Abutment workbooks: window field Okunacak tesir; Eylemsizlik reads the pile axials of ENV_DEP_Y from the global bridge model (MIDAS_KOPRU 2026-12-17a) or from the abutment's own seismic model into its own columns of KAZIK_UC, piles matched by position; every other read unchanged. 2026-12-03a: Group mode (8'8): Deprem pile-head forces (ENV_DEP) also from the whole-bridge model of MIDAS_KOPRU with piles."
+Private Const SCRIPT_VERSION As String = "2026-12-19b"
+Private Const SCRIPT_CHANGELOG As String = "Run from the project input app, the app gives the file (the Excel file window stays for every other start). 2026-12-19a: Kinematik reads the pile-head force file of MIDAS_KINEMATIK 2026-12-19a (two more columns, pier and pile No; a file of a pier group is refused) as well as the older file. 2026-12-18b: Second phase abutment workbook: window field Okunacak tesir = Kinematik reads the pile-head forces of the kinematic pushes (file of MIDAS_KINEMATIK 2026-12-18a) into KAZIK_UC_KIN, X and Y; 2A_KAZIK without the 8.6.7 page is accepted. 2026-12-17a: Abutment workbooks: window field Okunacak tesir; Eylemsizlik reads the pile axials of ENV_DEP_Y from the global bridge model (MIDAS_KOPRU 2026-12-17a) or from the abutment's own seismic model into its own columns of KAZIK_UC, piles matched by position; every other read unchanged."
 Private Const SCRIPT_NEEDS As String = "midas-core"   ' UPDATE adds this module when the workbook lacks it
 ' macro-window row(s) of this module (PANEL reads them): order|group|title|macro|sheet|text|fields[|modules]
 '@TOOL 84|MIDAS sonu\u00E7lar\u0131|Kaz\u0131k u\u00E7 y\u00FCkleri|MIDAS_KAZIK_OKU||Civil NX'te a\u00E7\u0131k modelden kaz\u0131k ba\u015Flar\u0131n\u0131n zarf y\u00FCklerini okur. Kenar ayak modeli: ENV_SER / ENV_STR / ENV_DEP, kenar ayak dosyas\u0131nda KAZIK_UC'ye, temel gruplu dosyada grubun MIDAS_ sayfas\u0131na (k\u00F6pr\u00FC modelinden yaln\u0131z ENV_DEP). Eylemsizlik (yaln\u0131z kenar ayak dosyas\u0131): genel modelden ya da kenar aya\u011F\u0131n kendi deprem modelinden ENV_DEP_Y, yaln\u0131z Eylemsizlik s\u00FCtunlar\u0131na; kaz\u0131klar konumla e\u015Flenir. Kaz\u0131k listesi Civil NX'te se\u00E7ili elemanlarla sorulur. Modele bir \u015Fey yazmaz.|tesir~Okunacak tesir~c~Kenar ayak modeli/Eylemsizlik (ENV_DEP_Y)/Kinematik (KKZE dosyas\u0131);kazik~Kaz\u0131klar~c~KAZIK grubu/KAZIK grubu + ek/Yaln\u0131z se\u00E7ilen~tesir=1,2;grup~Gruplar (k\u00F6pr\u00FC modeli)~c~T\u00FCm\u00FC/Se\u00E7ili gruplar~tesir=1,2
@@ -198,7 +198,8 @@ Private Const N_NPY As String = "T_KAZIK_ADET_Y"
 Private Const N_SPX As String = "T_KAZIK_ARALIK_X"
 Private Const N_SPY As String = "T_KAZIK_ARALIK_Y"
 Private Const SH_KIN As String = "KAZIK_UC_KIN"           ' second phase abutment workbook: kinematic pile-head forces
-Private Const KIN_HEAD As String = "group;dir;elem;head_node;part;X;Y;N;Vy;Vz;T;My;Mz;N_DL;N_total"   ' = MIDAS_KINEMATIK KUV_HEAD
+Private Const KIN_HEAD As String = "group;dir;elem;head_node;part;X;Y;N;Vy;Vz;T;My;Mz;N_DL;N_total"   ' = MIDAS_KINEMATIK KUV_HEAD to 2026-12-18b; since 2026-12-19a + KIN_HEAD2
+Private Const KIN_HEAD2 As String = ";pier;no"
 Private Const KIN_ROWS As Long = 2014                     ' B3:K2016 (2 rows per pile)
 
 Private mScripted As Boolean
@@ -3978,6 +3979,7 @@ Public Sub MIDAS_KAZIK_KIN_RUN(ByVal reportFile As String, ByVal kinFile As Stri
 End Sub
 
 Private Function RunKin(ByVal planOnly As Boolean, ByVal fn As String) As String
+    Dim nF As Long
     Dim wb As Workbook, ks As Worksheet, uc As Worksheet, kt As Range, v As Variant, n As Long, t As String, txt As String, ln As Variant, stamp As String
     Dim f As Variant, i As Long, r As Long, d As Object, k As String, dirs As Object, dd As Variant, miss As String, extra As String, inKa As Object
     Dim out() As Variant, info As String, sumN As Object, nDir As Object, c As Long, e As Long, ans As Variant, pathNow As String
@@ -4007,7 +4009,9 @@ Private Function RunKin(ByVal planOnly As Boolean, ByVal fn As String) As String
         On Error Resume Next
         If Len(Dir$(wb.Path & "\KKZE", vbDirectory)) > 0 Then ChDrive Left$(wb.Path, 1): ChDir wb.Path & "\KKZE"
         On Error GoTo Fail
-        ans = Application.GetOpenFilename("Kinematik kuvvet dosyasi (kuvvet_*.csv),*.csv", , U("Kinematik kaz\u0131k ba\u015F\u0131 kuvvetleri (MIDAS_KINEMATIK 2. ad\u0131m)"))
+        ans = AppFile(U("Kinematik kaz\u0131k ba\u015F\u0131 kuvvetleri (MIDAS_KINEMATIK 2. ad\u0131m)"), "kuvvet_*.csv", wb.Path & "\KKZE", "")
+        If ans = "?" Then ans = Application.GetOpenFilename("Kinematik kuvvet dosyasi (kuvvet_*.csv),*.csv", , U("Kinematik kaz\u0131k ba\u015F\u0131 kuvvetleri (MIDAS_KINEMATIK 2. ad\u0131m)"))
+        If VarType(ans) = vbString Then If ans = "" Then ans = False
         On Error Resume Next
         ChDrive Left$(pathNow, 1): ChDir pathNow
         On Error GoTo Fail
@@ -4018,15 +4022,17 @@ Private Function RunKin(ByVal planOnly As Boolean, ByVal fn As String) As String
     txt = Replace(ReadUtf8(fn), vbCr, "")
     ln = Split(txt, vbLf)
     If UBound(ln) < 2 Then Err.Raise vbObjectError + 71, , fn & ": no rows."
-    If Left$(ln(0), 2) <> "# " Or ln(1) <> KIN_HEAD Then Err.Raise vbObjectError + 71, , fn & " is not a pile-head force file of MIDAS_KINEMATIK 2026-12-18a or later (stamp line and header " & KIN_HEAD & ")."
+    If Left$(ln(0), 2) <> "# " Or (ln(1) <> KIN_HEAD And ln(1) <> KIN_HEAD & KIN_HEAD2) Then Err.Raise vbObjectError + 71, , fn & " is not a pile-head force file of MIDAS_KINEMATIK 2026-12-18a or later (stamp line and header " & KIN_HEAD & ")."
     stamp = Mid$(ln(0), 3)
     If InStr(1, stamp, "route=grid", vbTextCompare) > 0 Then Err.Raise vbObjectError + 71, , fn & " comes from the typed grid route: its elements are renumbered and cannot be matched to " & SH_UC & "."
+    If InStr(1, stamp, "axes=pier", vbTextCompare) > 0 Then Err.Raise vbObjectError + 71, , fn & " holds the piers of a pier group (the bridge model), not this abutment."
+    nF = UBound(Split(ln(1), ";"))                        ' 14 = the older file, 16 = with pier and pile No (not used here: the match is by element)
     Set d = CreateObject("Scripting.Dictionary"): Set dirs = CreateObject("Scripting.Dictionary")
     Set sumN = CreateObject("Scripting.Dictionary"): Set nDir = CreateObject("Scripting.Dictionary")
     For i = 2 To UBound(ln)
         If Len(Trim$(ln(i))) > 0 Then
             f = Split(ln(i), ";")
-            If UBound(f) <> 14 Then Err.Raise vbObjectError + 71, , fn & " line " & i + 1 & ": " & UBound(f) + 1 & " fields, 15 expected."
+            If UBound(f) <> nF Then Err.Raise vbObjectError + 71, , fn & " line " & i + 1 & ": " & UBound(f) + 1 & " fields, " & nF + 1 & " expected."
             If f(1) <> "X" And f(1) <> "Y" Then Err.Raise vbObjectError + 71, , fn & " line " & i + 1 & ": push '" & f(1) & "', X or Y expected."
             If Not AllDigits(f(2)) Then Err.Raise vbObjectError + 71, , fn & " line " & i + 1 & ": element '" & f(2) & "' is not a number."
             k = CLng(f(2)) & "|" & f(1)
@@ -4112,4 +4118,16 @@ Private Function EylMassInfo() As String
     EylMassInfo = "Masses: " & n & " nodal masses, sum X " & Format$(sx, "0.0") & ", Y " & Format$(sy, "0.0") & ", Z " & Format$(sz, "0.0") & "; loads to masses: " & IIf(hasL, "yes", "no") & _
         " (the self-weight switch is not read). Across the bridge the model needs the cap, the walls and the backfill (TKDY 7.3.1): check the amount." & vbCrLf
     If n = 0 And Not hasL Then EylMassInfo = EylMassInfo & "  WARNING: no nodal mass and no loads to masses: the backfill mass is missing." & vbCrLf
+End Function
+
+' a file or folder chosen on the page of the project input app when the macro runs from there (PANEL.UiFile, called by
+' name: an older PANEL has none); "?" = not from the app, the Excel window asks as always; "" = cancelled
+Private Function AppFile(ByVal prompt As String, ByVal filt As String, Optional ByVal start As String = "", Optional ByVal want As String = "", Optional ByVal folder As Boolean = False) As String
+    Dim v As Variant
+    AppFile = "?"
+    On Error Resume Next
+    v = Application.Run("'" & Replace(ThisWorkbook.Name, "'", "''") & "'!PANEL.UiFile", prompt, filt, start, want, folder)
+    If Err.Number = 0 Then
+        If VarType(v) = vbString Then AppFile = v
+    End If
 End Function

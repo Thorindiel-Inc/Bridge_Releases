@@ -90,8 +90,8 @@ Option Explicit
 ' ============================================================================
 
 Private Const SCRIPT_ID As String = "midas-foundation-build"
-Private Const SCRIPT_VERSION As String = "2026-12-18a"
-Private Const SCRIPT_CHANGELOG As String = "Pile length per pier (owner 2026-12-18): T_KAZIK_BOY_AYAK beside T_GRUP_NO, empty = the group's T_KAZIK_BOY; setup 3 builds the picked pier's own length, setups 1 / 2 ask which length when the piers differ (scripted: last argument pileLen, else a stop); payloads as 2026-12-14a when all are empty. 2026-12-14a: kh layers and pile tip kv from the EK-2 spring group of this foundation group (KIN_YAY_GRUBU map, sheet YAY_GRUP); T_ZEMIN_TABAKA / T_KAZIK_UC_KV no longer read; stop when EK-2, the Yay grubu or its block is missing. " & _
+Private Const SCRIPT_VERSION As String = "2026-12-19a"
+Private Const SCRIPT_CHANGELOG As String = "Run from the project input app, the app gives the file (the Excel file window stays for every other start). 2026-12-18a: Pile length per pier (owner 2026-12-18): T_KAZIK_BOY_AYAK beside T_GRUP_NO, empty = the group's T_KAZIK_BOY; setup 3 builds the picked pier's own length, setups 1 / 2 ask which length when the piers differ (scripted: last argument pileLen, else a stop); payloads as 2026-12-14a when all are empty. 2026-12-14a: kh layers and pile tip kv from the EK-2 spring group of this foundation group (KIN_YAY_GRUBU map, sheet YAY_GRUP); T_ZEMIN_TABAKA / T_KAZIK_UC_KV no longer read; stop when EK-2, the Yay grubu or its block is missing. " & _
     "2026-12-11a: p-y bands from the EK-2 file next to this one (its Kaynak 8'8 row), stop when D / sX / sY differ; 8'8 PY not read. 2026-12-03b: Zemin yaylari 4 = p-y initial (p1 / y1 of the first point with y > 0 of each p-y, t-z and Q-z curve, one set for every model, as MIDAS_KOPRU Yay tipi 1; no y / z needed). 2026-12-03a: Window: Pm shows only where a p-y spring set uses it (PANEL 2026-12-03a). 2026-12-01a: Pm choice (owner 2026-12-01): window field Pm (Kazik), 1 Satir (gercek) = the row factors from the front as before, 2 Ortalama = one typed Pm X / Pm Y of the PY band (block A, Ort.) on every pile; p-y springs: window field Zemin yaylari (1 Dogrusal = 2026-11-30a, 2 p-y: static kh + EQ secant, 3 p-y: static and EQ secant) from the PY sheet: nearest curve, row factors from the front, t-z shaft, Q-z tip; Karma with two spring sets YAY_ST / YAY_EQ (measured live on scratch models)"
 Private Const SCRIPT_NEEDS As String = "midas-core"   ' UPDATE adds this module when the workbook lacks it
 ' macro-window row(s) of this module (PANEL reads them): order|group|title|macro|sheet|text|fields[|modules]
@@ -1609,7 +1609,9 @@ Private Function Ek2Book(wb As Workbook) As Workbook
     If n <> 1 Then
         If Not askUser Then Err.Raise vbObjectError + 70, , "Zemin yaylari " & YayName() & " reads the spring groups (kh layers, tip kv" & IIf(yayGate > 1, ", p-y bands", "") & ") of the EK-2 workbook, but " & _
             IIf(n = 0, "no " & EK2_PATTERN & " is", n & " files (" & lst & ") are") & " in the folder of this workbook (" & wb.Path & "). Put the one EK-2 file next to it."
-        v = Application.GetOpenFilename("Excel (*.xlsm),*.xlsm", , U("EK-2 dosyas\u0131n\u0131 se\u00E7in (yay gruplar\u0131 YAY_GRUP, p-y bantlar\u0131 PY)"))
+        v = AppFile(U("EK-2 dosyas\u0131n\u0131 se\u00E7in (yay gruplar\u0131 YAY_GRUP, p-y bantlar\u0131 PY)"), "*.xlsm", wb.Path, "EK2*.xlsm")
+        If v = "?" Then v = Application.GetOpenFilename("Excel (*.xlsm),*.xlsm", , U("EK-2 dosyas\u0131n\u0131 se\u00E7in (yay gruplar\u0131 YAY_GRUP, p-y bantlar\u0131 PY)"))
+        If VarType(v) = vbString Then If v = "" Then v = False
         If VarType(v) <> vbString Then Err.Raise vbObjectError + 70, , "No EK-2 file chosen: the soil springs are read from its YAY_GRUP (and PY) sheet."
         hit = CStr(v)
     End If
@@ -3242,4 +3244,16 @@ Private Function U(ByVal s As String) As String
         p = InStr(p + 1, s, "\u")
     Loop
     U = s
+End Function
+
+' a file or folder chosen on the page of the project input app when the macro runs from there (PANEL.UiFile, called by
+' name: an older PANEL has none); "?" = not from the app, the Excel window asks as always; "" = cancelled
+Private Function AppFile(ByVal prompt As String, ByVal filt As String, Optional ByVal start As String = "", Optional ByVal want As String = "", Optional ByVal folder As Boolean = False) As String
+    Dim v As Variant
+    AppFile = "?"
+    On Error Resume Next
+    v = Application.Run("'" & Replace(ThisWorkbook.Name, "'", "''") & "'!PANEL.UiFile", prompt, filt, start, want, folder)
+    If Err.Number = 0 Then
+        If VarType(v) = vbString Then AppFile = v
+    End If
 End Function

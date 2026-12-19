@@ -34,8 +34,8 @@ Option Explicit
 ' ============================================================================
 
 Private Const SCRIPT_ID As String = "ek2-py"
-Private Const SCRIPT_VERSION As String = "2026-12-14a"
-Private Const SCRIPT_CHANGELOG As String = "Window: bands and geometry pull run from the EK2_YAY row 'Tablodan guncelle' (their own rows removed); the curve import ends with the EK-2 page refresh. 2026-12-11c: The import report no longer notes a KKZE band copy (the KKZE sheets link to the band). 2026-12-11b: Band upkeep from the KKZE group table (a removed row's band cleared, after a question when it holds values) and the import of an A1_Py-Tz-Qz.xlsx file into a band. Before: New: PY sheet in EK-2 with one p-y / t-z / Q-z band per row of the KKZE group table (8'8 band layout), and the pull of D / sX / sY from the 8'8 / KA workbooks"
+Private Const SCRIPT_VERSION As String = "2026-12-19a"
+Private Const SCRIPT_CHANGELOG As String = "Run from the project input app, the app gives the file (the Excel file window stays for every other start). 2026-12-14a: Window: bands and geometry pull run from the EK2_YAY row 'Tablodan guncelle' (their own rows removed); the curve import ends with the EK-2 page refresh. 2026-12-11c: The import report no longer notes a KKZE band copy (the KKZE sheets link to the band). 2026-12-11b: Band upkeep from the KKZE group table (a removed row's band cleared, after a question when it holds values) and the import of an A1_Py-Tz-Qz.xlsx file into a band. Before: New: PY sheet in EK-2 with one p-y / t-z / Q-z band per row of the KKZE group table (8'8 band layout), and the pull of D / sX / sY from the 8'8 / KA workbooks"
 Private Const MSG_TITLE As String = "EK2_PY"
 '@TOOL 39|Girdiler|PY e\u011Frilerini i\u00E7e aktar|EK2_PY.EK2_PY_AKTAR|PY|A1_Py-Tz-Qz.xlsx d\u00FCzenindeki bir dosyan\u0131n p-y e\u011Frilerini (P-Y bloklar\u0131n\u0131n statik y / p s\u00FCtunlar\u0131), t-z tabakalar\u0131n\u0131 (T-Z, z m / t kN/m) ve Q-z noktalar\u0131n\u0131 (Q-Z, z mm -> m / Q kN) PY sayfas\u0131nda bir grubun band\u0131na yazar. Bant: PY sayfas\u0131nda se\u00E7ili h\u00FCcrenin band\u0131, de\u011Filse sorulur. E\u011Fri derinliklerini ve t-z tabakalar\u0131n\u0131n \u00FCst / alt\u0131n\u0131 da yazar. Bantta nokta, derinlik veya \u00FCst / alt varsa \u00F6nce sorar. y_ST / y_EQ, z_ST / z_EQ ve Pm h\u00FCcrelerine dokunulmaz; bo\u015F kalanlar\u0131 sonu\u00E7ta listeler.|
 
@@ -417,7 +417,9 @@ Private Function FindSource(ByVal folder As String, ByVal src As String) As Stri
         If n > 1 Then Err.Raise vbObjectError + 13, , n & " files match " & pat & " in " & folder
         Exit Function
     End If
-    v = Application.GetOpenFilename("Excel (*.xlsm),*.xlsm", , U("Kaynak ") & src & U(" dosyas\u0131n\u0131 se\u00E7in"))
+    v = AppFile(U("Kaynak ") & src & U(" dosyas\u0131n\u0131 se\u00E7in"), "*.xlsm", folder, pat)
+    If v = "?" Then v = Application.GetOpenFilename("Excel (*.xlsm),*.xlsm", , U("Kaynak ") & src & U(" dosyas\u0131n\u0131 se\u00E7in"))
+    If VarType(v) = vbString Then If v = "" Then v = False
     If VarType(v) = vbString Then FindSource = CStr(v)
 End Function
 
@@ -481,7 +483,9 @@ Private Function ImportTop(ByVal g As Long, ByVal srcPath As String, ByVal overw
         If Len(wb.Path) > 0 Then ChDrive wb.Path: ChDir wb.Path
         On Error GoTo Bad
         Application.ScreenUpdating = True
-        v = Application.GetOpenFilename(U("Excel (*.xlsx;*.xlsm),*.xlsx;*.xlsm"), , bandTx & U(": p-y / t-z / Q-z dosyas\u0131n\u0131 se\u00E7in"))
+        v = AppFile(bandTx & U(": p-y / t-z / Q-z dosyas\u0131n\u0131 se\u00E7in"), "*.xlsx;*.xlsm", wb.Path, "")
+        If v = "?" Then v = Application.GetOpenFilename(U("Excel (*.xlsx;*.xlsm),*.xlsx;*.xlsm"), , bandTx & U(": p-y / t-z / Q-z dosyas\u0131n\u0131 se\u00E7in"))
+        If VarType(v) = vbString Then If v = "" Then v = False
         If VarType(v) = vbBoolean Then Err.Raise vbObjectError + 80, , U("Dosya se\u00E7ilmedi; e\u011Friler yaz\u0131lmad\u0131.")
         p = CStr(v)
     End If
@@ -1175,4 +1179,16 @@ Private Function U(ByVal s As String) As String
         p = InStr(p + 1, s, "\u", vbBinaryCompare)
     Loop
     U = s
+End Function
+
+' a file or folder chosen on the page of the project input app when the macro runs from there (PANEL.UiFile, called by
+' name: an older PANEL has none); "?" = not from the app, the Excel window asks as always; "" = cancelled
+Private Function AppFile(ByVal prompt As String, ByVal filt As String, Optional ByVal start As String = "", Optional ByVal want As String = "", Optional ByVal folder As Boolean = False) As String
+    Dim v As Variant
+    AppFile = "?"
+    On Error Resume Next
+    v = Application.Run("'" & Replace(ThisWorkbook.Name, "'", "''") & "'!PANEL.UiFile", prompt, filt, start, want, folder)
+    If Err.Number = 0 Then
+        If VarType(v) = vbString Then AppFile = v
+    End If
 End Function

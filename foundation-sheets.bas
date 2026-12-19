@@ -73,8 +73,8 @@ Option Explicit
 '   out by stage E.
 
 Private Const SCRIPT_ID As String = "foundation-sheets"
-Private Const SCRIPT_VERSION As String = "2026-12-11a"
-Private Const SCRIPT_CHANGELOG As String = "PY egrilerini ice aktar and the PY band upkeep of the group run removed: the p-y bands live in the EK-2 workbook (EK2_PY), MIDAS_TEMEL reads them there. 2026-12-03b: PY egrilerini ice aktar also writes the depth of each p-y curve (P-Y row 2) and the top / bottom of each t-z layer (its 'a - b m arasi' text); y, z and Pm stay the owner's typing. 2026-12-03a: new tool PY egrilerini ice aktar (points of a file in the A1_Py-Tz-Qz layout into a group's PY band); the group run keeps the PY bands. 2026-11-27a: template apply no longer changes picture sizes. 2026-11-26a: one report sheet, _Y sheet and MIDAS_ data sheet per foundation group from the templates, per-pile pages, GEO blocks, base forces from 8'7, template tools"
+Private Const SCRIPT_VERSION As String = "2026-12-19a"
+Private Const SCRIPT_CHANGELOG As String = "Run from the project input app, the app gives the file (the Excel file window stays for every other start). 2026-12-11a: PY egrilerini ice aktar and the PY band upkeep of the group run removed: the p-y bands live in the EK-2 workbook (EK2_PY), MIDAS_TEMEL reads them there. 2026-12-03b: PY egrilerini ice aktar also writes the depth of each p-y curve (P-Y row 2) and the top / bottom of each t-z layer (its 'a - b m arasi' text); y, z and Pm stay the owner's typing. 2026-12-03a: new tool PY egrilerini ice aktar (points of a file in the A1_Py-Tz-Qz layout into a group's PY band); the group run keeps the PY bands. 2026-11-27a: template apply no longer changes picture sizes. 2026-11-26a: one report sheet, _Y sheet and MIDAS_ data sheet per foundation group from the templates, per-pile pages, GEO blocks, base forces from 8'7, template tools"
 ' macro-window row(s) of this module (PANEL reads them): order|group|title|macro|sheet|text|fields[|modules]
 '@TOOL 40|Girdiler|Temel grubu sayfalar\u0131|TEMEL_GRUP.TEMEL_GRUP_SAYFALARI||Ayak tablosundaki Grup No s\u00FCtununa (T_GRUP_NO) g\u00F6re her temel grubu i\u00E7in bir rapor sayfas\u0131, yatay sayfas\u0131 (_Y) ve veri sayfas\u0131 (MIDAS_) a\u00E7ar. Bir gruptaki ayaklar\u0131n temel tipi, kal\u0131nl\u0131\u011F\u0131, eni, boyu ve kaz\u0131k \u00E7ap\u0131 ayn\u0131 olmal\u0131. Sayfa ad\u0131 grup numaras\u0131 ve grubun ayaklar\u0131d\u0131r; ayaklar de\u011Fi\u015Fince ad da de\u011Fi\u015Fir, sayfadaki de\u011Ferlere dokunulmaz. Temel tipine g\u00F6re sayfalar\u0131 g\u00F6sterir / gizler, kaz\u0131k tablosunu kaz\u0131k say\u0131s\u0131na g\u00F6re b\u00FCy\u00FCt\u00FCr, GEO sayfas\u0131n\u0131, numaralar\u0131 ve listeleri yeniler. Temel tesirlerinin 8'7'den de \u00E7ekilip \u00E7ekilmeyece\u011Fini ba\u015Fta sorar.|
 '@TOOL 41|Girdiler|Temel \u015Fablonlar\u0131n\u0131 g\u00F6ster / gizle|TEMEL_GRUP.TEMEL_GRUP_SABLON_GOSTER||Gizli temel \u015Fablonlar\u0131n\u0131 (SABLON_TEMEL, SABLON_TEMEL_Y ve GEO bloklar\u0131) d\u00FCzenlemek i\u00E7in a\u00E7ar; tekrar bas\u0131l\u0131nca gizler. B\u00FCt\u00FCn grup sayfalar\u0131na gidecek bir d\u00FCzeltmeyi \u015Fablonda bir kez yap\u0131n, sonra 'Temel \u015Fablonlar\u0131n\u0131 grup sayfalar\u0131na uygula'. GEO sayfas\u0131 her \u00E7al\u0131\u015Fmada bloklar\u0131ndan yeniden kurulur.|
@@ -1743,7 +1743,9 @@ Private Function FindOaFile(wb As Workbook, ByVal oaPath As String) As String
     ChDrive wb.Path
     ChDir wb.Path
     On Error GoTo 0
-    v = Application.GetOpenFilename(U("Excel (*.xlsm),*.xlsm"), , U("8'7 orta ayak dosyas\u0131n\u0131 se\u00E7in"))
+    v = AppFile(U("8'7 orta ayak dosyas\u0131n\u0131 se\u00E7in"), "*.xlsm", wb.Path, "8'7*.xlsm")
+    If v = "?" Then v = Application.GetOpenFilename(U("Excel (*.xlsm),*.xlsm"), , U("8'7 orta ayak dosyas\u0131n\u0131 se\u00E7in"))
+    If VarType(v) = vbString Then If v = "" Then v = False
     If VarType(v) = vbBoolean Then Err.Raise vbObjectError + 55, , U("8'7 dosyas\u0131 se\u00E7ilmedi; tesir \u00E7ekilmedi.")
     FindOaFile = CStr(v)
 End Function
@@ -2922,4 +2924,16 @@ Private Function U(ByVal s As String) As String
         p = InStr(p + 1, s, "\u")
     Loop
     U = s
+End Function
+
+' a file or folder chosen on the page of the project input app when the macro runs from there (PANEL.UiFile, called by
+' name: an older PANEL has none); "?" = not from the app, the Excel window asks as always; "" = cancelled
+Private Function AppFile(ByVal prompt As String, ByVal filt As String, Optional ByVal start As String = "", Optional ByVal want As String = "", Optional ByVal folder As Boolean = False) As String
+    Dim v As Variant
+    AppFile = "?"
+    On Error Resume Next
+    v = Application.Run("'" & Replace(ThisWorkbook.Name, "'", "''") & "'!PANEL.UiFile", prompt, filt, start, want, folder)
+    If Err.Number = 0 Then
+        If VarType(v) = vbString Then AppFile = v
+    End If
 End Function

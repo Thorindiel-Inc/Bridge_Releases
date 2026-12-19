@@ -76,8 +76,9 @@ Option Explicit
 ' ============================================================================
 
 Private Const SCRIPT_ID As String = "midas-bridge-build"
-Private Const SCRIPT_VERSION As String = "2026-12-18d"
-Private Const SCRIPT_CHANGELOG As String = "RTI build by one MCT (owner 2026-12-18): linear RTI writes the whole model as one MCT and imports it in one call (52 spans 204 s against 4685 s by API); PJCF, STCT, DYNF and colours by API after it; an unknown record form falls back to the API path; the dry run writes 00_RTI_whole.mct. " & _
+Private Const SCRIPT_VERSION As String = "2026-12-19a"
+Private Const SCRIPT_CHANGELOG As String = "Structure groups per pier (owner 2026-12-18): with Temel = Kazik grubu every KAZIKLI pier also gets SG_KAZIK_P<n> (its piles) and SG_TEMEL_P<n> (its footing plates) after the existing groups, for MIDAS_KINEMATIK; SG_KAZIK / SG_TEMEL and every other table unchanged. " & _
+    "2026-12-18d: RTI build by one MCT (owner 2026-12-18): linear RTI writes the whole model as one MCT and imports it in one call (52 spans 204 s against 4685 s by API); PJCF, STCT, DYNF and colours by API after it; an unknown record form falls back to the API path; the dry run writes 00_RTI_whole.mct. " & _
     "2026-12-18c: Deck overlap stop (owner 2026-12-18): the build stops before Civil NX when two decks overlap at a pier joint (gap along the axis from the modelled deck ends, bearing + (joint spacing - Hesap Acikligi) / 2, at least the sag length), naming the pier, spans, type, joint spacing and the overlap in mm; a gap under 25 mm (railway) gives a warning; payloads unchanged otherwise. " & _
     "2026-12-18b: Pile length per pier (owner 2026-12-18): a pier with its own length in TEMEL_YAY part 4 column E (8'8 T_KAZIK_BOY_AYAK, TEMEL_YAY_CEK 2026-12-18a) gets piles of that length, an empty cell the group's T_KAZIK_BOY (payloads as 2026-12-18a when all are empty); soil-layer warning at the deepest tip of the group, p-y / t-z warnings name the pier. " & _
     "2026-12-18a: RTI on slab track (G_HAT_TIPI Slab-Track, owner 2026-12-18): no stop any more; deck springs UIC 774-3 1.2.2 0.5 mm 40 / 60 kN/m, embankment ballast 2 mm 12 / 60, deck-end node = sum of both halves; ballast payloads unchanged. 2026-12-17a: Kenar ayak Kazikli model: earth pressures on the abutment walls in the H-TKDY Y combinations (EHA x 1, EQ-X x 0.3, EQ-Y both ways in one envelope, window field Enine dinamik itki Var / Yok) and the envelope ENV_DEP_Y for the abutment piles; needs a pull by KA_YAY_CEK 2026-12-17a; without that gate payloads unchanged. 2026-12-14a: kh layers and tip kv come from EK-2 too (EK-2 spring groups, D15): the EK-2 stale-stamp stop (EK-2 saved after the pull) now applies to every Yay tipi, Lineer kh included; messages name EK-2; payloads unchanged. 2026-12-11c: Messages name the PY sheet of EK-2 (text only). 2026-12-11b: Abutments by type (KA_YAY_CEK"
@@ -256,6 +257,7 @@ Private kaWOut(1 To 2) As Double, kaGFill As Double, kaInfo(1 To 2) As String
 Private kaNLo(1 To 2) As Long, kaLo() As Long, kaLoY() As Double, kaW As Object, kaF As Object, kaNCo As Long, kaNMas As Long, kaNPs As Long, kaNEv As Long
 ' the pier part of the foundation model (FOUNDATION summary and groups SG_KAZIK / SG_TEMEL); abutments follow it
 Private nCntP As Long, eCntP As Long, nPlP As Long, nSprP As Long, nPresP As Long, nThkP As Long, nPileSecP As Long
+Private nPg As Long, pgPier() As Long, pgB0() As Long, pgB1() As Long, pgP0() As Long, pgP1() As Long   ' per founded pier: first / last pile beam and footing plate (groups SG_KAZIK_P<n> / SG_TEMEL_P<n>)
 Private plMt() As Long, plPsf() As Double, thkO() As Double, thkP() As String
 ' KA_GEO port (tools/bridge_py/KA_GEO.bas 2026-12-04a = MIDAS_KENARAYAK 2026-11-19d geometry from plain numbers)
 Private Const KG_EPS As Double = 0.000001
@@ -3818,9 +3820,16 @@ Private Sub BuildFoundations()
     For gi = 1 To nTg
         tgSumKh(gi) = 0: tgSumPy(gi) = 0: tgPyWL(gi) = 0: tgTzWL(gi) = 0
     Next gi
+    nPg = 0
     If fndOn Then
+        ReDim pgPier(1 To nSp): ReDim pgB0(1 To nSp): ReDim pgB1(1 To nSp): ReDim pgP0(1 To nSp): ReDim pgP1(1 To nSp)
         For i = 1 To nSp - 1
-            If fdPile(i) Then BuildFoundation i
+            If fdPile(i) Then
+                nPg = nPg + 1
+                pgPier(nPg) = i: pgB0(nPg) = eCnt + 1: pgP0(nPg) = nPl + 1
+                BuildFoundation i
+                pgB1(nPg) = eCnt: pgP1(nPg) = nPl
+            End If
         Next i
     End If
     ' the pier part ends here (FOUNDATION summary, groups SG_KAZIK / SG_TEMEL); the abutments follow (ABUTMENT GATE)
@@ -4331,9 +4340,17 @@ Private Function FndThik() As String
     FndThik = "{""Assign"":{" & s & "}}"
 End Function
 
+' groups of the foundation elements; 8.. = one pile and one footing group per KAZIKLI pier (owner 2026-12-18, read by MIDAS_KINEMATIK)
 Private Function FndGrup() As String
+    Dim k As Long
     If fndOn Then FndGrup = ",""4"":{""NAME"":""SG_KAZIK"",""P_TYPE"":0,""E_LIST"":[" & Seq(eCnt0 + 1, eCntP) & "]},""5"":{""NAME"":""SG_TEMEL"",""P_TYPE"":0,""E_LIST"":[" & Seq(eCnt + 1, eCnt + nPlP) & "]}"
     If kaOn Then FndGrup = FndGrup & ",""6"":{""NAME"":""SG_KA_KAZIK"",""P_TYPE"":0,""E_LIST"":[" & Seq(eCntP + 1, eCnt) & "]},""7"":{""NAME"":""SG_KENARAYAK"",""P_TYPE"":0,""E_LIST"":[" & Seq(eCnt + nPlP + 1, eCnt + nPl) & "]}"
+    If fndOn Then
+        For k = 1 To nPg
+            FndGrup = FndGrup & ",""" & 6 + 2 * k & """:{""NAME"":""SG_KAZIK_P" & pgPier(k) & """,""P_TYPE"":0,""E_LIST"":[" & Seq(pgB0(k), pgB1(k)) & "]},""" & _
+                7 + 2 * k & """:{""NAME"":""SG_TEMEL_P" & pgPier(k) & """,""P_TYPE"":0,""E_LIST"":[" & Seq(eCnt + pgP0(k), eCnt + pgP1(k)) & "]}"
+        Next k
+    End If
 End Function
 
 ' tables a foundation build adds that the fixed list does not clear, when the open model holds them

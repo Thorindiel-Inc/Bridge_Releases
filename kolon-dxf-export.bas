@@ -33,8 +33,8 @@ Option Explicit
 ' ============================================================================
 
 Private Const SCRIPT_ID As String = "kolon-dxf-export"
-Private Const SCRIPT_VERSION As String = "2026-12-03a"
-Private Const SCRIPT_CHANGELOG As String = "Window: the chamfer size shows only with a chamfer (PANEL 2026-12-03a). 2026-11-19d: New managed module: hollow rectangular pier section DXF (AutoCAD 2007, AC1021) for MIDAS GSD, concrete on BETON-30, bars on DEMIR-30; macro-window row Kolon kesiti DXF (GSD) with input fields ('@TOOL line), messages through the window; stops on a wall or void narrower than s_min, cover <= phi/2 or a chamfer that cuts the corner bar; Row 2 bars never closer than the row offset to another bar"
+Private Const SCRIPT_VERSION As String = "2026-12-19a"
+Private Const SCRIPT_CHANGELOG As String = "Run from the project input app, the app gives the file (the Excel file window stays for every other start). 2026-12-03a: Window: the chamfer size shows only with a chamfer (PANEL 2026-12-03a). 2026-11-19d: New managed module: hollow rectangular pier section DXF (AutoCAD 2007, AC1021) for MIDAS GSD, concrete on BETON-30, bars on DEMIR-30; macro-window row Kolon kesiti DXF (GSD) with input fields ('@TOOL line), messages through the window; stops on a wall or void narrower than s_min, cover <= phi/2 or a chamfer that cuts the corner bar; Row 2 bars never closer than the row offset to another bar"
 '@TOOL 87|MIDAS sonu\u00E7lar\u0131|Kolon kesiti DXF (GSD)|KOLON_DXF.KOLON_DXF_OLUSTUR||Bo\u015Fluklu dikd\u00F6rtgen ayak kesitinin MIDAS GSD i\u00E7in DXF \u00E7izimini yazar: d\u0131\u015F hat ve bo\u015Fluk BETON-30, boyuna donat\u0131lar DEMIR-30 katman\u0131nda. Donat\u0131 oran\u0131 hedefi a\u015Fmaz; 1. s\u0131ra s_min ile s\u0131\u011Fmazsa 2. s\u0131ra eklenir. Klas\u00F6r her \u00E7al\u0131\u015Ft\u0131rmada sorulur; \u00E7al\u0131\u015Fma kitab\u0131na bir \u015Fey yazmaz.|b~D\u0131\u015F geni\u015Flik B (m)~n~6.5;h~D\u0131\u015F y\u00FCkseklik H (m)~n~4;t~Perde kal\u0131nl\u0131\u011F\u0131 t (m)~n~1;pah~K\u00F6\u015Fe pah\u0131~c~Var/Yok;c~Pah boyutu c (m)~n~0.05~pah=1;d~Paspay\u0131 d' (donat\u0131 merkezine, m)~n~0.086;phi~Donat\u0131 \u00E7ap\u0131 (mm)~n~32;smin~1. s\u0131ra en k\u00FC\u00E7\u00FCk aral\u0131k s_min (m)~n~0.115;ro~Hedef donat\u0131 oran\u0131 (%)~n~1.01
 
 Private Const MSG_TITLE As String = "KOLON DXF (MIDAS GSD)"
@@ -916,6 +916,9 @@ End Function
 
 Private Function PickFolder() As String
     Dim fd As FileDialog
+    PickFolder = AppFile("DXF kayit klasorunu secin", "", ThisWorkbook.Path, "", True)
+    If PickFolder <> "?" Then Exit Function
+    PickFolder = ""
     Set fd = Application.FileDialog(msoFileDialogFolderPicker)
     fd.Title = "DXF kayit klasorunu secin"
     If fd.Show = -1 Then PickFolder = fd.SelectedItems(1)
@@ -950,4 +953,16 @@ Private Function Min3(ByVal a As Double, ByVal B As Double, ByVal c As Double) A
     Min3 = a
     If B < Min3 Then Min3 = B
     If c < Min3 Then Min3 = c
+End Function
+
+' a file or folder chosen on the page of the project input app when the macro runs from there (PANEL.UiFile, called by
+' name: an older PANEL has none); "?" = not from the app, the Excel window asks as always; "" = cancelled
+Private Function AppFile(ByVal prompt As String, ByVal filt As String, Optional ByVal start As String = "", Optional ByVal want As String = "", Optional ByVal folder As Boolean = False) As String
+    Dim v As Variant
+    AppFile = "?"
+    On Error Resume Next
+    v = Application.Run("'" & Replace(ThisWorkbook.Name, "'", "''") & "'!PANEL.UiFile", prompt, filt, start, want, folder)
+    If Err.Number = 0 Then
+        If VarType(v) = vbString Then AppFile = v
+    End If
 End Function
