@@ -30,15 +30,19 @@ Option Explicit
 '  Steps (window field Islem, owner K20):
 '    1 snapshot of the open, analysed inertial model: NODE, ELEM, GRUP, RIGD, NSPR, SECT, PJCF saved as JSON in the group
 '      folder; per pier the dead load (every DC, DW and EV case of the model) of every pile head (axial of the head element + vertical spring of the head node)
-'      into dl_<group>.csv; checks of sX, sY, D and of one layout in the group
+'      into dl_<group>.csv, and the dead loads on the cap into cap_<group>.csv (owner 2026-12-20): forces of the walls / columns at their
+'      feet, pressures and nodal loads of the model on the cap plates, unit weight of the cap; the sum must agree with the pile heads;
+'      checks of sX, sY, D and of one layout in the group
 '    2 kinematic model per pier: new file next to the inertial model, piles (0.5 EI), cap = the model's footing plates +
 '      a rigid link from the plate node above to each head (or one rigid master), nothing above the cap; per pile node 4
 '      one-sided multilinear links to ground nodes 0.1 m away (active behind, passive in front, Pm on the passive links only,
 '      K22), a multilinear t-z link to a ground node below, at the tip also Q-z (compression only) on its own ground node
-'      (TKDY 7.2.3.2). Front factor on the passive links min(sheet, 0.90), said in the report when it acts.
+'      (TKDY 7.2.3.2). Dead loads on the cap (owner 2026-12-20): foot forces of the walls on the cap nodes along the wall lines, one load
+'      node per pier column with its rigid link to the cap nodes under it, FZ + MX, MY (no sideways force); fill as pressure; self weight
+'      of the cap plates, piles weightless. Typed grid and rigid cap: the pile head loads as before. Front factor on the passive links min(sheet, 0.90), said in the report when it acts.
 '      Fiber hinges in every pile (TKDY 7.2.4, Annex 5A; steel from M_KIN_DONATI): at the top, at every t-z boundary and
 '      where the ground movement jumps; the pile elements are split there (nodes and elements from 700000).
-'      One nonlinear static time history case per direction (SX, SY): the head loads (DL) in the first half of the steps, then
+'      One nonlinear static time history case per direction (SX, SY): the dead loads (DL) in the first half of the steps, then
 '      the free-field profile on the active ground nodes (PUSHX / PUSHY, +X / +Y, K23); row 'adim sayisi' = steps of each half.
 '      Material nonlinear only, no P-delta (2026-12-20: 36 piles converge in 20 + 20 steps, 40 s per case).
 '      Results: displacements of every step from the .krnl file beside the model (three heads compared over the API), forces
@@ -73,8 +77,8 @@ Option Explicit
 ' ============================================================================
 
 Private Const SCRIPT_ID As String = "midas-kinematic"
-Private Const SCRIPT_VERSION As String = "2026-12-20b"
-Private Const SCRIPT_CHANGELOG As String = "Fiber hinges in every pile (top, t-z boundaries, jumps of the ground movement; TKDY 7.2.4, Annex 5A) - type the pile steel in the new block L47:N55 of the KKZE sheet. Head loads and push in one case per direction, 20 + 20 steps. Front soil factor at most 0.90 in the kinematic run. Every step is checked (springs, balance, solver log, stability). The result files of Civil NX stay, about 1 GB per push. Before: 2026-12-20a load steps for pile groups. 2026-12-19a: pier groups, nonlinear t-z / Q-z, dead loads first. 2026-12-18b: kuvvet_<group>.csv."
+Private Const SCRIPT_VERSION As String = "2026-12-20c"
+Private Const SCRIPT_CHANGELOG As String = "Real dead loads on the cap instead of the pile head loads: forces and moments at the feet of the walls / columns, fill pressure, self weight of the cap. Run step 1 again with the analysed inertial model open (new file cap_<group>.csv). Before: 2026-12-20b fiber hinges in every pile (pile steel in the block L47:N55 of the KKZE sheet), head loads and push in one case per direction, front soil factor at most 0.90, every step checked. 2026-12-20a load steps for pile groups. 2026-12-19a: pier groups, nonlinear t-z / Q-z, dead loads first."
 Private Const SCRIPT_NEEDS As String = "midas-core"
 Private Const MSG_TITLE As String = "MIDAS_KINEMATIK"
 '@TOOL 74|MIDAS modelleri|Kinematik etkile\u015Fim (KKZE-B)|MIDAS_KINEMATIK_AC|KKZE_*|KKZE grup sayfas\u0131: 1 atalet modelini oku, 2 kinematik modeli kur ve \u00E7\u00F6z, 3 yaylar\u0131 yaz, 4 aya\u011F\u0131n sonucunu g\u00F6ster.|islem~\u0130\u015Flem~c~1 Atalet modelinin anl\u0131k g\u00F6r\u00FCnt\u00FCs\u00FC/2 Kinematik model: kur + \u00E7\u00F6z + oku/3 Yaylar\u0131 atalet modeline yaz/4 Aya\u011F\u0131n sonucunu g\u00F6ster;ayak~Ayak (2, 4)~w~MIDAS_KINEMATIK.MIDAS_KINEMATIK_AYAKLAR~islem=2,4;yay~Yay (3)~c~Kinematik k_eq (2. a\u015Fama)/Yaz\u0131lan y_EQ (1. ve 2. a\u015Fama)~islem=3;kdag~k_eq da\u011F\u0131l\u0131m\u0131 (3)~c~Derinlik ortalamas\u0131 (y\u00F6n belirsiz)/Kaz\u0131k baz\u0131nda (+X, +Y itme)~islem=3&yay=1;yhar~Hareketsiz / geri giden d\u00FC\u011F\u00FCm, p-y (3)~c~Ba\u015Flang\u0131\u00E7 rijitli\u011Fi/Yaz\u0131lan y_EQ~islem=3&yay=1;dusey~D\u00FC\u015Fey yaylar (3)~c~Ba\u015Flang\u0131\u00E7 rijitli\u011Fi/Yaz\u0131lan z_EQ~islem=3
@@ -205,7 +209,7 @@ Private pfN As Long, pfD() As Double, pfX() As Double, pfY() As Double
 ' snapshot
 Private snapName As String, snapDirTxt As String
 Private sNid As Object, sNX() As Double, sNY() As Double, sNZ() As Double, sNN As Long
-Private sEl As Object        ' element id -> Array(type, nodes(), angle, stype)
+Private sEl As Object        ' element id -> Array(type, nodes(), angle, stype, section / thickness, material)
 Private sRigd As Object      ' parsed RIGD table
 Private sKazikE As Variant, sCapE As Variant
 Private oX() As Double, oY() As Double          ' node coordinates as read (sNX / sNY of a pier are turned into its frame)
@@ -213,6 +217,8 @@ Private oX() As Double, oY() As Double          ' node coordinates as read (sNX 
 Private nU As Long, curU As Long, uName() As String, uKE() As Variant, uCE() As Variant
 Private pierRoute As Boolean, bridgeMdl As Boolean, grpRowTxt As String, unitAng As Double, unitMcbF As String, showPick As String
 Private dlP() As Double, dlN() As Double        ' per pile: load of the cap on the head, axial of the head element (dead loads, compression -)
+' dead loads on the cap of the selected pier (plates): "F|node" / "C|node" / "N|node" -> Array(FZ, MX, MY), plate -> pressure; unit weight, sum (kN, down -)
+Private cpF As Object, cpP As Object, cpW As Double, cpSum As Double
 Private rowX() As Double, rowY() As Double
 Private kuvL As Collection, kLog As Collection
 Private nStep As Long       ' load steps of each half: head loads, ground push
@@ -239,9 +245,10 @@ Private resW As Object, resR As Object   ' "X|node" / "Y|node" -> pile displacem
 Private resF As Object      ' "X|p" / "Y|p" -> Array(N, Vy, Vz, T, My, Mz increments, N of the DL state, Part text) at the head
 Private Const KUV_HEAD As String = "group;dir;elem;head_node;part;X;Y;N;Vy;Vz;T;My;Mz;N_DL;N_total;pier;no"   ' read by MIDAS_KAZIK (KIN_HEAD)
 Private Const DL_HEAD As String = "unit;elem;head_node;N_elem;N_spring;N_head"
+Private Const CAP_HEAD As String = "unit;kind;id;FZ;MX;MY;FX;FY;MZ"   ' kind F wall foot, C column foot (load node), N nodal load of the model: kN, kNm on the cap; P pressure of a plate (local z, kN/m2); W unit weight of the cap (kN/m3)
 Private Const SON_HEAD As String = "no;i;j;s;head_node;X;Y;depth_m;node;curve_m;PmX;PmY;uX_m;uY_m;wX_mm;wY_mm;FX_kN;FY_kN;kX;kY;kz;note"
 
-Private Const ORDER_T As String = "UNIT,MATL,SECT,THIK,BNGR,NODE,ELEM,CONS,RIGD,SECF,MLFC,ELNK,STLD,CNLD,SDSP,NLCT,FIMP,FIBR,IEHP,IEHG,THGC-M1,THFC,THIS-M1,THSL"
+Private Const ORDER_T As String = "UNIT,MATL,SECT,THIK,BNGR,NODE,ELEM,CONS,RIGD,SECF,MLFC,ELNK,STLD,CNLD,PRES,BODF,SDSP,NLCT,FIMP,FIBR,IEHP,IEHG,THGC-M1,THFC,THIS-M1,THSL"
 
 ' ============================================================================
 '  window entries
@@ -316,7 +323,7 @@ Public Sub MIDAS_KINEMATIK_PAYLOAD(ByVal outDir As String, ByVal sheetName As St
         ReadHeadLoads snapDir
         BuildKinematic
         WriteTables outDir & IIf(pierRoute, "\" & uName(u), "")
-        t = t & UnitText(u) & ": " & nP & " piles, " & nPN & " pile nodes, head loads " & Format$(-SumP(), "0.0") & " kN; " & hzN & " hinge elements per pile: " & hzTxt & vbCrLf
+        t = t & UnitText(u) & ": " & nP & " piles, " & nPN & " pile nodes, dead loads " & Format$(-LoadSum(), "0.0") & " kN; " & hzN & " hinge elements per pile: " & hzTxt & vbCrLf
     Next u
     WriteText outDir & "\units.txt", t & warnText
     Exit Sub
@@ -484,7 +491,7 @@ Private Function StepSnapshot() As String
     stage = "StepSnapshot"
     If Not GetKey() Then Err.Raise vbObjectError + 60, , "Cancelled: no MAPI key."
     McCloseHttp
-    ProgReset 10
+    ProgReset 11
     Prog "PJCF"
     If Not Api("GET", "db/PJCF", "", pj) Then Err.Raise vbObjectError + 31, , "Civil NX does not answer (db/PJCF). " & Left$(pj, 200)
     nm = JsonStr(pj, "FILE_NAME")
@@ -500,7 +507,7 @@ Private Function StepSnapshot() As String
     MakeDirs dirP
     ' the head loads of an older model must not stay beside the new files
     dlF = HeadFile(dirP)
-    DropFile dlF
+    DropFile dlF: DropFile CapFile(dirP)
     WriteUtf8NoBom dirP & "\PJCF.json", pj
     For Each t In Array("NODE", "ELEM", "GRUP", "RIGD", "NSPR", "SECT")
         Prog CStr(t)
@@ -515,6 +522,8 @@ Private Function StepSnapshot() As String
     Prog "dead loads"
     DeadCases
     msg = msg & HeadLoads(dirP)
+    Prog "loads on the cap"
+    If capPlates Then msg = msg & CapLoads(dirP)
     ' the sheet shows one pier
     sh = 1
     For iu = 1 To nU
@@ -522,7 +531,7 @@ Private Function StepSnapshot() As String
     Next iu
     SelectUnit sh
     ReadHeadLoads dirP
-    Av(K_DLMOD) = Round(-SumP(), 1)
+    Av(K_DLMOD) = Round(-LoadSum(), 1)
     Av(K_S_SNAP) = nm
     Av(K_S_SNAPT) = Now
     Av(K_S_CNT) = IIf(pierRoute, uName(sh) & ": ", "") & nP & " / " & nPN
@@ -573,6 +582,333 @@ Private Function HeadLoads(ByVal dirP As String) As String
     Next u
     WriteUtf8NoBom HeadFile(dirP), "# model=" & snapName & "; cases=" & dlCases & "; typed=" & dlTyped & "; date=" & Format$(Now, "yyyy-mm-ddThh:nn:ss") & "; module=" & SCRIPT_ID & " " & SCRIPT_VERSION & vbLf & DL_HEAD & vbLf & lines
     HeadLoads = msg
+End Function
+
+' dead loads on the cap (owner 2026-12-20): what the walls / columns give to the cap at their feet, the model's own pressures and
+' nodal loads on the cap, and the unit weight of the cap plates. Walls: PLATEFORCEG of the plates that stand on the cap, sign turned
+' (measured 2026-12-20: the table leaves out the plates' own weight and pressure, 72 nodes within 0.003 kNm). Columns: beam force at the
+' foot, MIDAS_TEMEL BaseToNodal (L0 2026-11-30): FX = -Vz, FY = -Vy, FZ = Axial, MX = -Mz, MY = My, MZ = T in the column's axes.
+' The sum is held against the pile heads (dl_<group>.csv): nothing left out, nothing twice
+Private Function CapLoads(ByVal dirP As String) As String
+    Dim u As Long, c As Variant, lc As String, q As Object, uw() As Collection, uc() As Collection, e As Variant, k As Variant, j As Long, lines As String, msg As String
+    Dim bo As Object, mt As Object, tk As Object, pres As String, cn As String, resp As String, a As Variant, gm As Double, den As Double, t As Double
+    Dim aSum As Double, pSum As Double, pr As Object, p As Double, sF(0 To 2) As Double, sW As Double, tot As Double, hs As Double, hx As Double, hy As Double, hm As Double, capU As Object, bas As Object, f As Double
+    stage = "CapLoads"
+    If Not Api("GET", "db/BODF", "", resp) Then Err.Raise vbObjectError + 31, , "db/BODF could not be read. " & Left$(resp, 200)
+    Set bo = ParseJson(resp)
+    If Not Api("GET", "db/MATL", "", resp) Then Err.Raise vbObjectError + 31, , "db/MATL could not be read. " & Left$(resp, 200)
+    Set mt = ParseJson(resp)("MATL")
+    If Not Api("GET", "db/THIK", "", resp) Then Err.Raise vbObjectError + 31, , "db/THIK could not be read. " & Left$(resp, 200)
+    Set tk = ParseJson(resp)("THIK")
+    If Not Api("GET", "db/PRES", "", pres) Then Err.Raise vbObjectError + 31, , "db/PRES could not be read. " & Left$(pres, 200)
+    If Not Api("GET", "db/CNLD", "", cn) Then Err.Raise vbObjectError + 31, , "db/CNLD could not be read. " & Left$(cn, 200)
+    pres = Compact(pres): cn = Compact(cn)
+    FindFeet dirP, uw, uc
+    For u = 1 To nU
+        SelectUnit u
+        ReadHeadLoads dirP, False
+        stage = "CapLoads " & UnitText(u)
+        Set q = CreateObject("Scripting.Dictionary"): Set pr = CreateObject("Scripting.Dictionary")
+        Set capU = CreateObject("Scripting.Dictionary"): Set bas = CreateObject("Scripting.Dictionary")
+        For Each e In sCapE
+            For Each k In sEl(e)(1)
+                If Val(k) <> 0 Then capU(CLng(Val(k))) = 1
+            Next k
+        Next e
+        For Each a In uc(u): bas(a(1)) = 1: Next a
+        If uw(u).Count + uc(u).Count = 0 Then Err.Raise vbObjectError + 59, , UnitText(u) & ": no wall plate and no column stands on the cap plates."
+        ' unit weight and thickness of the cap plates
+        den = -1: aSum = 0: gm = 0
+        For Each e In sCapE
+            f = MatDen(mt, sEl(e)(5))
+            If f < 0 Then Err.Raise vbObjectError + 59, , UnitText(u) & ": material " & sEl(e)(5) & " of the cap plates gives no unit weight (a material from a database): the cap weight cannot be worked out. Use the static or the seismic model."
+            If den >= 0 And Abs(f - den) > 0.000001 Then Err.Raise vbObjectError + 59, , UnitText(u) & ": the cap plates have different unit weights (" & JN(den) & " / " & JN(f) & " kN/m3)."
+            den = f
+            If Not tk.Exists(CStr(sEl(e)(4))) Then Err.Raise vbObjectError + 59, , UnitText(u) & ": thickness " & sEl(e)(4) & " of cap plate " & e & " is not in db/THIK."
+            t = tk(CStr(sEl(e)(4)))("T_IN")
+            If Abs(t - capT) > 0.001 Then Err.Raise vbObjectError + 59, , UnitText(u) & ": the cap plates are " & JN(t) & " m thick in the model, " & JN(capT) & " m on " & ws.Name & " row " & ayar.Cells(K_CAPT + 1, 1).Row & "."
+            aSum = aSum + Abs(PlateArea(e))
+        Next e
+        For Each c In Split(dlCases, ",")
+            If Trim$(c) <> "" Then
+                lc = Trim$(c)
+                WallFeet u, uw(u), capU, lc & "(ST)", q
+                ColumnFeet u, uc(u), lc & "(ST)", q
+                ' nodal loads of the model on the cap nodes and on the column load nodes
+                For Each k In capU.Keys: NodeLoads cn, CLng(k), lc, q: Next k
+                For Each k In bas.Keys: NodeLoads cn, CLng(k), lc, q: Next k
+                For Each e In sCapE
+                    p = PlatePres(pres, CLng(e), lc)
+                    If p <> 0 Then pr(e) = pr(e) + p
+                Next e
+                If bo.Exists("BODF") Then
+                    For Each k In bo("BODF").Keys
+                        If bo("BODF")(k)("LCNAME") = lc Then gm = gm - bo("BODF")(k)("FV")(3) * den
+                    Next k
+                End If
+            End If
+        Next c
+        Erase sF: pSum = 0: hx = 0: hy = 0: hm = 0
+        For Each k In q.Keys
+            a = q(k)
+            j = InStr(1, "FCN", Left$(k, 1), vbBinaryCompare) - 1
+            sF(j) = sF(j) + a(2): hx = hx + a(0): hy = hy + a(1)
+            f = Sqr(a(0) ^ 2 + a(1) ^ 2): If f > hm Then hm = f
+            lines = lines & uName(u) & ";" & Left$(k, 1) & ";" & Mid$(k, 3) & ";" & JN(Round(a(2), 4)) & ";" & JN(Round(a(3), 4)) & ";" & JN(Round(a(4), 4)) & ";" & JN(Round(a(0), 4)) & ";" & JN(Round(a(1), 4)) & ";" & JN(Round(a(5), 4)) & vbLf
+        Next k
+        For Each e In pr.Keys
+            pSum = pSum + pr(e) * PlateArea(e)
+            lines = lines & uName(u) & ";P;" & e & ";" & JN(Round(pr(e), 6)) & ";0;0;0;0;0" & vbLf
+        Next e
+        lines = lines & uName(u) & ";W;0;" & JN(Round(gm, 6)) & ";0;0;0;0;0" & vbLf
+        sW = -gm * aSum * capT
+        tot = sF(0) + sF(1) + sF(2) + pSum + sW: hs = SumP()
+        msg = msg & "  " & UnitText(u) & ": loads on the cap " & Format$(-tot, "0.0") & " kN = " & IIf(uw(u).Count > 0, "wall feet " & Format$(-sF(0), "0.0") & " (" & uw(u).Count & " plates)", "") & _
+              IIf(uw(u).Count > 0 And uc(u).Count > 0, " + ", "") & IIf(uc(u).Count > 0, "column feet " & Format$(-sF(1), "0.0") & " (" & uc(u).Count & " columns)", "") & IIf(sF(2) <> 0, " + nodal loads " & Format$(-sF(2), "0.0"), "") & _
+              " + fill pressure " & Format$(-pSum, "0.0") & " + cap weight " & Format$(-sW, "0.0") & "; at the pile heads " & Format$(-hs, "0.0") & " kN." & vbCrLf & _
+              "    Sideways foot forces are not used: sum " & Format$(Sqr(hx ^ 2 + hy ^ 2), "0.0") & " kN, largest at one node " & Format$(hm, "0.0") & " kN." & vbCrLf
+        If Abs(tot - hs) > 0.005 * Abs(hs) Then Err.Raise vbObjectError + 59, , "The loads on the cap do not agree with the pile heads (limit 0.5 %): something is missing or counted twice." & vbCrLf & msg
+    Next u
+    WriteUtf8NoBom CapFile(dirP), "# model=" & snapName & "; cases=" & dlCases & "; typed=" & dlTyped & "; date=" & Format$(Now, "yyyy-mm-ddThh:nn:ss") & "; module=" & SCRIPT_ID & " " & SCRIPT_VERSION & vbLf & CAP_HEAD & vbLf & lines
+    CapLoads = msg
+End Function
+
+Private Function CapFile(ByVal dirP As String) As String
+    CapFile = dirP & "\cap_" & SafeName(grpName) & ".csv"
+End Function
+
+' what stands on the cap of every pier: uw = plates outside the cap that share a node with it, uc = Array(beam, load node, ANGLE) of the beams
+' on the master of a rigid link that holds cap nodes. Any other form is not guessed: stop
+Private Sub FindFeet(ByVal dirP As String, uw() As Collection, uc() As Collection)
+    Dim s As String, p As Long, a As Long, b As Long, q As Long, id As Long, rec As String, typ As String, nd As Variant, i As Long, u As Long, e As Variant, k As Variant, it As Variant, n As Long
+    Dim capU As Object, bas As Object, own As Object, uF As Long, n1 As Long, n2 As Long
+    Set capU = CreateObject("Scripting.Dictionary"): Set bas = CreateObject("Scripting.Dictionary"): Set own = CreateObject("Scripting.Dictionary")
+    ReDim uw(1 To nU): ReDim uc(1 To nU)
+    For u = 1 To nU
+        Set uw(u) = New Collection: Set uc(u) = New Collection
+        For Each e In uKE(u): own(e) = 1: Next e
+        For Each e In uCE(u)
+            own(e) = 1
+            For Each k In sEl(e)(1)
+                If Val(k) <> 0 Then capU(CLng(Val(k))) = u
+            Next k
+        Next e
+    Next u
+    If Not sRigd Is Nothing Then
+        If sRigd.Exists("RIGD") Then
+            For Each k In sRigd("RIGD").Keys
+                If Not capU.Exists(CLng(k)) Then
+                    For Each it In sRigd("RIGD")(k)("ITEMS")
+                        If Not IsEmpty(it("S_NODE")) Then
+                            For Each e In it("S_NODE")
+                                If capU.Exists(CLng(e)) Then bas(CLng(k)) = capU(CLng(e)): Exit For
+                            Next e
+                        End If
+                    Next it
+                End If
+            Next k
+        End If
+    End If
+    s = Compact(ReadUtf8(dirP & "\ELEM.json"))
+    p = 1
+    Do
+        p = InStr(p, s, ":{""TYPE"":""", vbBinaryCompare)
+        If p = 0 Then Exit Do
+        a = InStrRev(s, """", p - 2, vbBinaryCompare)
+        id = CLng(Val(Mid$(s, a + 1, p - 2 - a)))
+        q = InStr(p, s, "}", vbBinaryCompare)
+        If Not own.Exists(id) Then
+            rec = Mid$(s, p + 1, q - p)
+            b = InStr(1, rec, """NODE"":[", vbBinaryCompare)
+            nd = Split(Mid$(rec, b + 8, InStr(b, rec, "]", vbBinaryCompare) - b - 8), ",")
+            uF = 0: n = 0
+            For i = 0 To UBound(nd)
+                n1 = CLng(Val(nd(i)))
+                If n1 <> 0 Then
+                    If capU.Exists(n1) Then uF = capU(n1): n = n1
+                    If bas.Exists(n1) Then uF = bas(n1): n = -n1: Exit For
+                End If
+            Next i
+            If uF > 0 Then
+                typ = JsonStr(rec, "TYPE")
+                If n > 0 And typ = "PLATE" Then
+                    uw(uF).Add Array(id, nd)
+                ElseIf n < 0 And typ = "BEAM" Then
+                    n1 = CLng(Val(nd(0))): n2 = CLng(Val(nd(1)))
+                    If n2 <> -n Then Err.Raise vbObjectError + 59, , UnitText(uF) & ": column element " & id & " has its first node at the foot (" & -n & "); the foot force is read at the second node, as MIDAS_KOPRU builds the columns."
+                    If Abs(oX(sNid(n1)) - oX(sNid(n2))) > 0.001 Or Abs(oY(sNid(n1)) - oY(sNid(n2))) > 0.001 Then Err.Raise vbObjectError + 59, , UnitText(uF) & ": column element " & id & " on the cap is not vertical."
+                    uc(uF).Add Array(id, n2, NumAfter(rec, 1, """ANGLE"":"))
+                Else
+                    Err.Raise vbObjectError + 59, , UnitText(uF) & ": element " & id & " (" & typ & ") at node " & Abs(n) & " is neither a wall plate on the cap nor a column on a load node linked to it: its force on the cap cannot be read."
+                End If
+            End If
+        End If
+        p = q
+    Loop
+End Sub
+
+' forces of the wall plates on the cap nodes they share with it, one case, added to q("F|node") = Array(FX, FY, FZ, MX, MY, MZ) in the frame of the pier
+Private Sub WallFeet(ByVal u As Long, uwU As Collection, capU As Object, ByVal lc As String, q As Object)
+    Dim i As Long, j As Long, m As Long, keys As String, cnt As Long, want As Object, w As Variant, k As Variant, resp As String, body As String, dat As Variant, nr As Long, v(1 To 6) As Double, key As String
+    If uwU.Count = 0 Then Exit Sub
+    Set want = CreateObject("Scripting.Dictionary")
+    For i = 1 To uwU.Count
+        w = uwU(i)
+        keys = keys & IIf(keys = "", "", ",") & w(0): cnt = cnt + 1
+        For Each k In w(1)
+            If Val(k) <> 0 Then
+                If capU.Exists(CLng(Val(k))) Then want(w(0) & "|" & CLng(Val(k))) = 1
+            End If
+        Next k
+        If cnt = 500 Or i = uwU.Count Then
+            body = "{""Argument"":{""TABLE_NAME"":""P"",""TABLE_TYPE"":""PLATEFORCEG"",""UNIT"":{""FORCE"":""KN"",""DIST"":""M""},""STYLES"":{""FORMAT"":""Scientific"",""PLACE"":9}," & _
+                   """COMPONENTS"":[""Elem"",""Load"",""Node"",""FX"",""FY"",""FZ"",""MX"",""MY"",""MZ""],""NODE_ELEMS"":{""KEYS"":[" & keys & "]},""LOAD_CASE_NAMES"":[" & QS(lc) & "]}}"
+            If Not PostTable(body, resp) Then Err.Raise vbObjectError + 42, , "post/TABLE PLATEFORCEG " & lc & ": " & Left$(resp, 300)
+            resp = Compact(resp)
+            dat = TableData(resp, Array("Elem", "Node", "FX", "FY", "FZ", "MX", "MY", "MZ"), nr)
+            For j = 1 To nr
+                key = CLng(Val(dat(j, 0))) & "|" & CLng(Val(dat(j, 1)))
+                If want.Exists(key) Then
+                    If want(key) <> 1 Then Err.Raise vbObjectError + 42, , "post/TABLE PLATEFORCEG " & lc & ": plate / node " & key & " twice."
+                    want(key) = 2
+                    For m = 1 To 6: v(m) = -Val(dat(j, 1 + m)): Next m
+                    AddFoot q, "F|" & CLng(Val(dat(j, 1))), v, UnitTurn()
+                End If
+            Next j
+            keys = "": cnt = 0
+        End If
+    Next i
+    For Each k In want.Keys
+        If want(k) <> 2 Then Err.Raise vbObjectError + 42, , UnitText(u) & ", " & lc & ": no force of wall plate / cap node " & k & " (post/TABLE PLATEFORCEG)."
+    Next k
+End Sub
+
+' forces of the columns on their load nodes, one case: q("C|node")
+Private Sub ColumnFeet(ByVal u As Long, ucU As Collection, ByVal lc As String, q As Object)
+    Dim a As Variant, keys As String, d As Object, f As Variant, v(1 To 6) As Double
+    If ucU.Count = 0 Then Exit Sub
+    For Each a In ucU: keys = keys & IIf(keys = "", "", ",") & a(0): Next a
+    Set d = BeamVals(lc, keys)
+    For Each a In ucU
+        If Not d.Exists(a(0) & "|" & a(1)) Then Err.Raise vbObjectError + 43, , UnitText(u) & ", " & lc & ": no beam force of column element " & a(0) & " at its foot node " & a(1) & "."
+        f = d(a(0) & "|" & a(1))           ' N, Vy, Vz, T, My, Mz
+        v(1) = -f(2): v(2) = -f(1): v(3) = f(0): v(4) = -f(5): v(5) = f(4): v(6) = f(3)
+        AddFoot q, "C|" & a(1), v, UnitTurn() + a(2)
+    Next a
+End Sub
+
+' nodal loads of one case on one node: q("N|node"), of the model (global axes)
+Private Sub NodeLoads(ByRef s As String, ByVal node As Long, ByVal lc As String, q As Object)
+    Dim it As Variant, i As Long, j As Long, t As String, v(1 To 6) As Double
+    it = NodeItems(s, node)
+    For i = 1 To UBound(it)
+        t = it(i)
+        If JsonStr(t, "LCNAME") = lc Then
+            For j = 1 To 6
+                v(j) = NumAfter(t, 1, """" & Array("FX", "FY", "FZ", "MX", "MY", "MZ")(j - 1) & """:")
+            Next j
+            AddFoot q, "N|" & node, v, UnitTurn()
+        End If
+    Next i
+End Sub
+
+' angle of the pier frame (degrees); 0 = the axes of the model
+Private Function UnitTurn() As Double
+    If pierRoute Then UnitTurn = unitAng
+End Function
+
+' adds forces to q(key), seen from axes turned by ang degrees
+Private Sub AddFoot(q As Object, ByVal key As String, v() As Double, ByVal ang As Double)
+    Dim a As Variant, f As Double, c As Double, s As Double
+    f = ang * Atn(1) / 45#: c = Cos(f): s = Sin(f)
+    If q.Exists(key) Then a = q(key) Else a = Array(0#, 0#, 0#, 0#, 0#, 0#)
+    a(0) = a(0) + v(1) * c + v(2) * s: a(1) = a(1) - v(1) * s + v(2) * c: a(2) = a(2) + v(3)
+    a(3) = a(3) + v(4) * c + v(5) * s: a(4) = a(4) - v(4) * s + v(5) * c: a(5) = a(5) + v(6)
+    q(key) = a
+End Sub
+
+' pressure of one case on one cap plate, along its local z (the plate is copied with the same node order)
+Private Function PlatePres(ByRef s As String, ByVal e As Long, ByVal lc As String) As Double
+    Dim it As Variant, i As Long, j As Long, f As Variant, p As Long, t As String, v As Double
+    it = NodeItems(s, e)
+    For i = 1 To UBound(it)
+        t = it(i)
+        If JsonStr(t, "LCNAME") = lc Then
+            p = InStr(1, t, """FORCES"":[", vbBinaryCompare)
+            If p = 0 Or JsonStr(t, "CMD") <> "PRES" Or JsonStr(t, "FACE_EDGE_TYPE") <> "FACE" Then Err.Raise vbObjectError + 59, , UnitText(curU) & ", " & lc & ": the pressure on cap plate " & e & " is not a uniform face pressure."
+            f = Split(Mid$(t, p + 10, InStr(p, t, "]", vbBinaryCompare) - p - 10), ",")
+            v = Val(f(0))
+            For j = 1 To UBound(f)
+                If Val(f(j)) <> 0 And Abs(Val(f(j)) - v) > 0.000001 Then Err.Raise vbObjectError + 59, , UnitText(curU) & ", " & lc & ": the pressure on cap plate " & e & " is not uniform."
+            Next j
+            Select Case JsonStr(t, "DIRECTION")
+                Case "LZ": PlatePres = PlatePres + v
+                Case "GZ": PlatePres = PlatePres + v * Sgn(PlateArea(e))
+                Case Else: Err.Raise vbObjectError + 59, , UnitText(curU) & ", " & lc & ": the pressure on cap plate " & e & " acts along " & JsonStr(t, "DIRECTION") & ", not along Z."
+            End Select
+        End If
+    Next i
+End Function
+
+' plan area of a cap plate, + when its local z points up
+Private Function PlateArea(ByVal e As Variant) As Double
+    Dim nd As Variant, i As Long, n As Long, k() As Long, j As Long
+    nd = sEl(e)(1)
+    ReDim k(0 To UBound(nd))
+    For i = 0 To UBound(nd)
+        If Val(nd(i)) <> 0 Then k(n) = sNid(CLng(Val(nd(i)))): n = n + 1
+    Next i
+    For i = 0 To n - 1
+        j = (i + 1) Mod n
+        PlateArea = PlateArea + (sNX(k(i)) * sNY(k(j)) - sNX(k(j)) * sNY(k(i))) / 2#
+    Next i
+End Function
+
+' unit weight of a user material (kN/m3); -1 = not in the answer
+Private Function MatDen(mt As Object, ByVal id As Long) As Double
+    Dim it As Variant
+    MatDen = -1
+    If Not mt.Exists(CStr(id)) Then Exit Function
+    For Each it In mt(CStr(id))("PARAM")
+        If it.Exists("DEN") Then MatDen = it("DEN")
+        Exit For
+    Next it
+End Function
+
+' cap loads of the selected pier from the file of step 1
+Private Sub ReadCapLoads(ByVal dirP As String)
+    Dim fn As String, ln As Variant, i As Long, f As Variant, ar As Double, e As Variant
+    stage = "ReadCapLoads"
+    Set cpF = CreateObject("Scripting.Dictionary"): Set cpP = CreateObject("Scripting.Dictionary"): cpW = 0: cpSum = 0
+    fn = CapFile(dirP)
+    If Len(Dir$(fn)) = 0 Then Err.Raise vbObjectError + 36, , "No loads on the cap (" & fn & "; new in version 2026-12-20c): run step 1 again with the analysed inertial model open."
+    ln = Split(Replace(ReadUtf8(fn), vbCr, ""), vbLf)
+    If Stamp(ln(0), "model") <> snapName Or Stamp(ln(0), "typed") <> dlTyped Or Stamp(ln(0), "cases") <> dlCases Then Err.Raise vbObjectError + 36, , "The loads on the cap are of " & Stamp(ln(0), "model") & ", cases " & Stamp(ln(0), "cases") & "; the snapshot is of " & snapName & ", cases " & dlCases & ": run step 1 again."
+    If ln(1) <> CAP_HEAD Then Err.Raise vbObjectError + 36, , fn & ": unknown header."
+    For i = 2 To UBound(ln)
+        If ln(i) <> "" Then
+            f = Split(ln(i), ";")
+            If f(0) = uName(curU) Then
+                Select Case f(1)
+                    Case "F", "C", "N": cpF(f(1) & "|" & f(2)) = Array(Val(f(3)), Val(f(4)), Val(f(5))): cpSum = cpSum + Val(f(3))
+                    Case "P"
+                        If Not sEl.Exists(CLng(f(2))) Then Err.Raise vbObjectError + 36, , fn & ": plate " & f(2) & " is not in the snapshot: run step 1 again."
+                        cpP(CLng(f(2))) = Val(f(3)): cpSum = cpSum + Val(f(3)) * PlateArea(CLng(f(2)))
+                    Case "W": cpW = Val(f(3))
+                    Case Else: Err.Raise vbObjectError + 36, , fn & ": unknown row '" & ln(i) & "'."
+                End Select
+            End If
+        End If
+    Next i
+    If cpF.Count = 0 Then Err.Raise vbObjectError + 36, , fn & ": no loads of " & UnitText(curU) & ": run step 1 again."
+    For Each e In sCapE: ar = ar + Abs(PlateArea(e)): Next e
+    cpSum = cpSum - cpW * ar * capT
+    If Abs(cpSum - SumP()) > 0.005 * Abs(SumP()) Then Err.Raise vbObjectError + 36, , UnitText(curU) & ": the loads on the cap sum to " & Format$(-cpSum, "0.0") & " kN, the pile heads to " & Format$(-SumP(), "0.0") & " kN: run step 1 again."
+End Sub
+
+' dead load that acts in the kinematic model (kN, down -): the loads on the cap, or the pile head loads (rigid cap, typed grid)
+Private Function LoadSum() As Double
+    If capPlates Then LoadSum = cpSum Else LoadSum = SumP()
 End Function
 
 ' vertical spring of a pile head in the compacted db/NSPR answer. Two items with a vertical stiffness belong to two boundary
@@ -650,7 +986,7 @@ Private Function HeadFile(ByVal dirP As String) As String
 End Function
 
 ' head loads of the selected pier: file of step 1, or the typed cap load shared equally (typed grid, rigid cap)
-Private Sub ReadHeadLoads(ByVal dirP As String)
+Private Sub ReadHeadLoads(ByVal dirP As String, Optional ByVal withCap As Boolean = True)
     Dim fn As String, ln As Variant, i As Long, f As Variant, d As Object, p As Long, k As String
     stage = "ReadHeadLoads"
     ReDim dlP(1 To nP): ReDim dlN(1 To nP)
@@ -677,7 +1013,8 @@ Private Sub ReadHeadLoads(ByVal dirP As String)
         If Not d.Exists(k) Then Err.Raise vbObjectError + 36, , fn & ": no head load of " & UnitText(curU) & " element " & pElem(p, 0) & ": run step 1 again."
         dlP(p) = d(k)(0): dlN(p) = d(k)(1)
     Next p
-    If CellTxt(Av(K_DLTYP)) <> "" Then Warn "The typed cap load is not used: every pile takes its own load from step 1."
+    If CellTxt(Av(K_DLTYP)) <> "" Then Warn "The typed cap load is not used: the loads come from step 1."
+    If capPlates And withCap Then ReadCapLoads dirP
 End Sub
 
 Private Function SumP() As Double
@@ -1371,7 +1708,7 @@ Private Sub LoadSnapshot(ByVal dirP As String)
             typ = JsonStr(rec, "TYPE")
             b = InStr(1, rec, """NODE"":[", vbBinaryCompare)
             nd = Split(Mid$(rec, b + 8, InStr(b, rec, "]", vbBinaryCompare) - b - 8), ",")
-            sEl(id) = Array(typ, nd, NumAfter(rec, 1, """ANGLE"":"), NumAfter(rec, 1, """STYPE"":"), CLng(NumAfter(rec, 1, """SECT"":")))
+            sEl(id) = Array(typ, nd, NumAfter(rec, 1, """ANGLE"":"), NumAfter(rec, 1, """STYPE"":"), CLng(NumAfter(rec, 1, """SECT"":")), CLng(NumAfter(rec, 1, """MATL"":")))
         End If
         p = q
     Loop
@@ -2177,7 +2514,7 @@ Private Sub BuildKinematic()
     Dim p As Long, s As Long, k As Long, ns As Long, e As Long, i As Long, nd As Variant, el As Variant
     Dim capN As Object, kk As Variant, nn As Long, c As Long, links As Variant, gAX As Long, gPX As Long, gAY As Long, gPY As Long, g As Long
     Dim funcs As Object, ek As Long, kz As Double, ux As Double, uy As Double, d As Double, x As Double, y As Double, z As Double, xc As Double, yc As Double
-    Dim f0 As String, pCap() As Long, capS As Object, fz As Object, mX As Object, mY As Object
+    Dim f0 As String, pCap() As Long, capS As Object, fz As Object, mX As Object, mY As Object, undr As Object
     PileLayout
     PmNote
     stage = "BuildKinematic"
@@ -2195,12 +2532,15 @@ Private Sub BuildKinematic()
     If capPlates Then
         ' the footing plates; nothing above the cap is copied (owner 2026-12-18)
         Set capN = CreateObject("Scripting.Dictionary")
+        ' the cap has its weight (cases of step 1), the piles none
+        TAdd "MATL", "2", "{""TYPE"":""CONC"",""NAME"":""BASLIK"",""HE_SPEC"":0,""HE_COND"":0,""bMASS_DENS"":false,""DAMP_RAT"":0.05," & _
+                    """PARAM"":[{""P_TYPE"":2,""ELAST"":" & JN(gE) & ",""POISN"":0.2,""THERMAL"":1e-05,""DEN"":" & JN(cpW) & "}]}"
         TAdd "THIK", "1", "{""NAME"":""CAP"",""TYPE"":""VALUE"",""bINOUT"":false,""T_IN"":" & JN(capT) & ",""T_OUT"":0,""O_VALUE"":0}"
         For i = 0 To UBound(sCapE)
             e = sCapE(i)
             If Not sEl.Exists(e) Then Err.Raise vbObjectError + 54, , "Cap plate " & e & " is not in db/ELEM."
             el = sEl(e): nd = el(1)
-            TAdd "ELEM", CStr(e), "{""TYPE"":""PLATE"",""MATL"":1,""SECT"":1,""NODE"":[" & Join(nd, ",") & "],""ANGLE"":0,""STYPE"":" & JN(el(3)) & "}"
+            TAdd "ELEM", CStr(e), "{""TYPE"":""PLATE"",""MATL"":2,""SECT"":1,""NODE"":[" & Join(nd, ",") & "],""ANGLE"":0,""STYPE"":" & JN(el(3)) & "}"
             For k = 0 To UBound(nd)
                 nn = CLng(Val(nd(k)))
                 If nn <> 0 Then
@@ -2213,11 +2553,24 @@ Private Sub BuildKinematic()
             Next k
         Next i
         CapNodes capN, pCap
+        ' real dead loads on the cap (owner 2026-12-20): FZ, MX, MY; a column keeps its load node with the rigid link to the cap nodes under it
+        Set undr = CreateObject("Scripting.Dictionary")
+        For Each kk In cpF.Keys
+            k = CLng(Mid$(kk, 3))
+            If Left$(kk, 1) = "C" Then ColumnNode k, capN, capS, undr
+        Next kk
+        For Each kk In cpF.Keys
+            k = CLng(Mid$(kk, 3))
+            If Not capN.Exists(k) And Not capS.Exists(k) Then Err.Raise vbObjectError + 59, , UnitText(curU) & ": the dead load of step 1 at node " & k & " has no cap node in the model: run step 1 again."
+            fz(k) = fz(k) + cpF(kk)(0): mX(k) = mX(k) + cpF(kk)(1): mY(k) = mY(k) + cpF(kk)(2)
+        Next kk
+        For Each kk In cpP.Keys
+            TAdd "PRES", CStr(kk), "{""ITEMS"":[{""ID"":1,""LCNAME"":""" & LC_DL & """,""GROUP_NAME"":"""",""CMD"":""PRES"",""ELEM_TYPE"":""PLATE"",""FACE_EDGE_TYPE"":""FACE"",""DIRECTION"":""LZ"",""FORCES"":[" & JN(cpP(kk)) & ",0,0,0,0]}]}"
+        Next kk
+        If cpW <> 0 Then TAdd "BODF", "1", "{""LCNAME"":""" & LC_DL & """,""GROUP_NAME"":"""",""FV"":[0,0,-1]}"
         For p = 1 To nP
             k = pCap(p)
-            fz(k) = fz(k) + dlP(p)
-            ' a head beside its plate node (rigid link): the load keeps its place at the head
-            mX(k) = mX(k) + dlP(p) * (pY(p) - sNY(sNid(k))): mY(k) = mY(k) - dlP(p) * (pX(p) - sNX(sNid(k)))
+            If k <> pHead(p) And undr.Exists(k) Then k = undr(k)          ' under a column: no chain of two rigid links
             If k <> pHead(p) Then capS(k) = capS(k) & IIf(capS(k) = "", "", ",") & pHead(p)
         Next p
     Else
@@ -2301,7 +2654,7 @@ Private Sub BuildKinematic()
     ' material nonlinear only (MATL: no P-delta, measured 2026-12-19). The static cases are only the loads of the time history cases; without NLCT Civil NX shows warning 4024
     TAdd "NLCT", "1", "{""NONLINEAR_TYPE"":""MATL"",""ITERATION_METHOD"":""NEWTON"",""NUMBER_STEPS"":" & nStep & ",""MAX_ITERATIONS"":50," & _
                     """OPT_ENERGY_NORM"":false,""OPT_DISPLACEMENT_NORM"":true,""DISPLACEMENT_NORM"":0.001,""OPT_FORCE_NORM"":false}"
-    TAdd "STLD", "1", "{""NAME"":""" & LC_DL & """,""TYPE"":""USER"",""DESC"":" & QS(Replace(dlCases, ",", "+") & " at the pile heads") & "}"
+    TAdd "STLD", "1", "{""NAME"":""" & LC_DL & """,""TYPE"":""USER"",""DESC"":" & QS(Replace(dlCases, ",", "+") & IIf(capPlates, " on the cap", " at the pile heads")) & "}"
     If pushX Then TAdd "STLD", "2", "{""NAME"":""" & LC_X & """,""TYPE"":""USER"",""DESC"":" & QS("Free-field profile X (" & prLabel & ")") & "}"
     If pushY Then TAdd "STLD", "3", "{""NAME"":""" & LC_Y & """,""TYPE"":""USER"",""DESC"":" & QS("Free-field profile Y (" & prLabel & ")") & "}"
     For Each kk In fz.Keys
@@ -2310,6 +2663,34 @@ Private Sub BuildKinematic()
     Next kk
     HingeTables
     CaseTables
+End Sub
+
+' load node of a pier column as in the inertial model: its place in the frame of the pier, its rigid link to the cap nodes under it (undr: cap node -> load node)
+Private Sub ColumnNode(ByVal b As Long, capN As Object, capS As Object, undr As Object)
+    Dim it As Variant, q As Variant, f As Double, e As Variant, n As Variant, k As Long, m As Long, cx As Double, cy As Double, x As Double, y As Double
+    CheckNo b
+    If Not sNid.Exists(b) Then Err.Raise vbObjectError + 59, , UnitText(curU) & ": column load node " & b & " is not in db/NODE."
+    k = sNid(b): x = oX(k): y = oY(k)
+    If pierRoute Then
+        For Each e In sKazikE
+            For Each n In sEl(e)(1)
+                If Val(n) <> 0 Then cx = cx + oX(sNid(CLng(Val(n)))): cy = cy + oY(sNid(CLng(Val(n)))): m = m + 1
+            Next n
+        Next e
+        cx = cx / m: cy = cy / m: f = unitAng * Atn(1) / 45#
+        x = Round((oX(k) - cx) * Cos(f) + (oY(k) - cy) * Sin(f), 5): y = Round(-(oX(k) - cx) * Sin(f) + (oY(k) - cy) * Cos(f), 5)
+    End If
+    TAdd "NODE", CStr(b), "{""X"":" & JN(x) & ",""Y"":" & JN(y) & ",""Z"":" & JN(sNZ(k)) & "}"
+    If Not sRigd("RIGD").Exists(CStr(b)) Then Err.Raise vbObjectError + 59, , UnitText(curU) & ": column load node " & b & " has no rigid link in the snapshot: run step 1 again."
+    For Each it In sRigd("RIGD")(CStr(b))("ITEMS")
+        If Not IsEmpty(it("S_NODE")) Then
+            For Each q In it("S_NODE")
+                If capN.Exists(CLng(q)) Then
+                    If Not undr.Exists(CLng(q)) Then capS(b) = capS(b) & IIf(capS(b) = "", "", ",") & CLng(q): undr(CLng(q)) = b
+                End If
+            Next q
+        End If
+    Next it
 End Sub
 
 ' cap node of every pile: the plate node straight above the head, else the rigid-link master of the head when it is a plate node
@@ -2427,7 +2808,7 @@ Private Sub WriteTables(ByVal outDir As String)
         If tbl.Exists(t) Then WriteText outDir & "\" & t & ".json", "{""Assign"":{" & JoinCol(tbl(t), 1, tbl(t).Count) & "}}"
     Next t
     WriteText outDir & "\summary.txt", "piles " & nP & ", pile nodes " & nPN & ", nodes " & tbl("NODE").Count & ", links " & tbl("ELNK").Count & _
-              ", laws " & tbl("MLFC").Count & ", segment " & JN(segL) & " m, head loads " & JN(Round(-SumP(), 1)) & " kN" & vbCrLf & warnText
+              ", laws " & tbl("MLFC").Count & ", segment " & JN(segL) & " m, dead loads " & JN(Round(-LoadSum(), 1)) & " kN" & vbCrLf & warnText
 End Sub
 
 Private Function JoinCol(c As Collection, ByVal i1 As Long, ByVal i2 As Long) As String
@@ -2478,7 +2859,7 @@ End Sub
 ' read back: record counts per table
 Private Function ReadBackCounts() As String
     Dim t As Variant, resp As String, n As Long, bad As String
-    For Each t In Split("NODE,ELEM,CONS,RIGD,MLFC,ELNK,STLD,CNLD,SDSP,NLCT,IEHG", ",")
+    For Each t In Split("NODE,ELEM,CONS,RIGD,MLFC,ELNK,STLD,CNLD,PRES,BODF,SDSP,NLCT,IEHG", ",")
         If tbl.Exists(t) Then
             If Not Api("GET", "db/" & t, "", resp) Then
                 bad = bad & t & " (no answer) "
@@ -2611,13 +2992,13 @@ Private Function EvalCase(ByVal dirn As String, ByVal base As String, ByVal t0 A
         If gF > gFa Then gFa = gF
         If gM > gMa Then gMa = gM
         lf = IIf(st < nStep, st / nStep, 1)
-        x = Abs(sm(2) + SumP() * lf): If x > totV Then totV = x
+        x = Abs(sm(2) + LoadSum() * lf): If x > totV Then totV = x
         x = Sqr(sm(0) ^ 2 + sm(1) ^ 2): If x > totL Then totL = x
-        kLog.Add dirn & ";" & st & ";" & JN(Round(gF, 4)) & ";" & JN(Round(gM, 4)) & ";" & JN(Round(sm(0), 4)) & ";" & JN(Round(sm(1), 4)) & ";" & JN(Round(sm(2) + SumP() * lf, 4)) & ";" & _
+        kLog.Add dirn & ";" & st & ";" & JN(Round(gF, 4)) & ";" & JN(Round(gM, 4)) & ";" & JN(Round(sm(0), 4)) & ";" & JN(Round(sm(1), 4)) & ";" & JN(Round(sm(2) + LoadSum() * lf, 4)) & ";" & _
                  IIf(ovStep > 0, "-", IIf(stable, "1", "0")) & ";" & ovN & ";" & JN(Round(mH, 3)) & ";" & JN(Round(rcM * 1000#, 5)) & ";" & JN(Round(roM * 1000#, 5)) & ";" & JN(Round(rStep, 5))
     Next st
     If gFa > CHK_TOL Then Err.Raise vbObjectError + 44, , UnitText(curU) & ", push " & dirn & ": a pile force worked out from the displacements is " & Format$(gFa, "0.0") & " kN off the springs below it (" & gT & "). The analysis did not converge or links were left out; nothing was written for this pier."
-    If totV > 0.005 * Abs(SumP()) + 1 Then Err.Raise vbObjectError + 44, , UnitText(curU) & ", push " & dirn & ": the vertical springs are up to " & Format$(totV, "0.0") & " kN off the head loads (" & Format$(-SumP(), "0.0") & " kN): not in balance, nothing was written for this pier."
+    If totV > 0.005 * Abs(LoadSum()) + 1 Then Err.Raise vbObjectError + 44, , UnitText(curU) & ", push " & dirn & ": the vertical springs are up to " & Format$(totV, "0.0") & " kN off the dead loads (" & Format$(-LoadSum(), "0.0") & " kN): not in balance, nothing was written for this pier."
     ' results of the last step; the increment is last step - end of the head loads
     Dim rw As Object, rr As Object, rf As Object
     Set rw = CreateObject("Scripting.Dictionary"): Set rr = CreateObject("Scripting.Dictionary"): Set rf = CreateObject("Scripting.Dictionary")
@@ -3072,7 +3453,7 @@ Private Function DeadCheck() As String
             If a > w Then w = a: wp = p
         End If
     Next p
-    DeadCheck = "Head loads " & Format$(-SumP(), "0.0") & " kN; pile head axials within " & Format$(w * 100, "0.0") & " % of the inertial model"
+    DeadCheck = "Dead loads " & Format$(-LoadSum(), "0.0") & " kN; pile head axials within " & Format$(w * 100, "0.0") & " % of the inertial model"
     If w > 0.1 Then Warn UnitText(curU) & ": DL axial of pile element " & pElem(wp, 0) & " is " & Format$(-resF(d & wp)(6), "0.0") & " kN, " & Format$(-dlN(wp), "0.0") & " in the inertial model (the largest of the differences over 10 %)."
 End Function
 
@@ -3193,10 +3574,15 @@ End Function
 ' beam forces of the head elements of the selected pier for one static case of the inertial model:
 ' "elem|node" (node of the Part text I[n] / J[n]) -> Array(N, Vy, Vz, T, My, Mz, Part text)
 Private Function HeadVals(ByVal lc As String) As Object
-    Dim d As Object, body As String, resp As String, dat As Variant, nr As Long, i As Long, k As String, q As Long, keys As String, p As Long
+    Dim keys As String, p As Long
     For p = 1 To nP
         keys = keys & IIf(p = 1, "", ",") & pElem(p, 0)
     Next p
+    Set HeadVals = BeamVals(lc, keys)
+End Function
+
+Private Function BeamVals(ByVal lc As String, ByVal keys As String) As Object
+    Dim d As Object, body As String, resp As String, dat As Variant, nr As Long, i As Long, k As String, q As Long
     Set d = CreateObject("Scripting.Dictionary")
     body = "{""Argument"":{""TABLE_NAME"":""F"",""TABLE_TYPE"":""BEAMFORCE"",""UNIT"":{""FORCE"":""KN"",""DIST"":""M""}," & _
            """STYLES"":{""FORMAT"":""Scientific"",""PLACE"":7},""COMPONENTS"":[""Elem"",""Load"",""Part"",""Axial"",""Shear-y"",""Shear-z"",""Torsion"",""Moment-y"",""Moment-z""]," & _
@@ -3212,7 +3598,7 @@ Private Function HeadVals(ByVal lc As String) As Object
         If d.Exists(k) Then Err.Raise vbObjectError + 42, , "post/TABLE BEAMFORCE " & lc & ": element / node " & k & " twice."
         d(k) = Array(Val(dat(i, 3)), Val(dat(i, 4)), Val(dat(i, 5)), Val(dat(i, 6)), Val(dat(i, 7)), Val(dat(i, 8)), dat(i, 2))
     Next i
-    Set HeadVals = d
+    Set BeamVals = d
 End Function
 
 ' kuvvet_<group>.csv: stamp line, header, one row per pier, pile and push; MIDAS signs (axial + = tension); forces = increment
@@ -3288,7 +3674,7 @@ Private Function WriteResults() As String
     lines(0) = "# profile=" & prLabel & "; curves=" & curSrc & "; date=" & Format$(Now, "yyyy-mm-ddThh:nn:ss") & "; cap=" & _
                IIf(capPlates, "plates", "rigid") & ", DL first; L=" & JN(segL)
     lines(1) = "group;i;j;s;head_node;X;Y;depth_m;node;keqX;keqY;wX_mm;wY_mm"
-    ln2(0) = "# unit=" & uName(curU) & "; model=" & snapName & "; kin=" & unitMcbF & "; date=" & Format$(Now, "yyyy-mm-dd hh:nn:ss") & "; dl=" & JN(Round(-SumP(), 1)) & _
+    ln2(0) = "# unit=" & uName(curU) & "; model=" & snapName & "; kin=" & unitMcbF & "; date=" & Format$(Now, "yyyy-mm-dd hh:nn:ss") & "; dl=" & JN(Round(-LoadSum(), 1)) & _
              "; cnt=" & IIf(pierRoute, uName(curU) & ": ", "") & nP & " / " & nPN & "; wX=" & resW("maxX") & "; wY=" & resW("maxY") & "; rX=" & resR("sumX") & "; rY=" & resR("sumY") & "; module=" & SCRIPT_ID & " " & SCRIPT_VERSION
     ln2(1) = SON_HEAD
     For p = 1 To nP
@@ -3516,7 +3902,10 @@ Private Function NumAfter(ByRef s As String, ByVal p As Long, ByVal key As Strin
     If a = 0 Then Exit Function
     a = a + Len(key)
     b = a
-    Do While InStr(1, "+-0123456789.eE", Mid$(s, b, 1), vbBinaryCompare) > 0: b = b + 1: Loop
+    Do While b <= Len(s)                ' the number may be the last thing in the text
+        If InStr(1, "+-0123456789.eE", Mid$(s, b, 1), vbBinaryCompare) = 0 Then Exit Do
+        b = b + 1
+    Loop
     NumAfter = Val(Mid$(s, a, b - a))
 End Function
 
