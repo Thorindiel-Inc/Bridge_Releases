@@ -34,8 +34,8 @@ Option Explicit
 '      one-sided multilinear links to ground nodes 0.1 m away (active behind, passive in front, Pm on the passive links only,
 '      K22), a multilinear t-z link to a ground node below, at the tip also Q-z (compression only) on its own ground node
 '      (TKDY 7.2.3.2); cases DL (the head loads, 7.2.3.3), DL_PUSHX, DL_PUSHY (the same loads + the free-field profile on the
-'      active ground nodes, +X / +Y, K23): plain static cases iterate the links and have no P-delta (measured 2026-12-19:
-'      no NLCT, no LDSQ). Checks after the analysis: every link force on its law, t-z + Q-z = the head loads; a failed check
+'      active ground nodes, +X / +Y, K23): each case in the steps of the sheet, material nonlinear only, no P-delta, no LDSQ
+'      (measured 2026-12-20: 36 piles did not converge in one step, 20 steps do). Checks after the analysis: every link force on its law, t-z + Q-z = the head loads; a failed check
 '      stops before anything is written for that pier. k_eq = passive reaction / L / pile displacement.
 '      Files per pier: sonuc_<group>[_P<n>].csv (the sheet's results list), keq_<group>[_P<n>].csv; per group
 '      kuvvet_<group>.csv: pile-head forces, increment = push case - DL (owner S11-S14, abutment-second-phase-plan.md) with
@@ -59,8 +59,8 @@ Option Explicit
 ' ============================================================================
 
 Private Const SCRIPT_ID As String = "midas-kinematic"
-Private Const SCRIPT_VERSION As String = "2026-12-19a"
-Private Const SCRIPT_CHANGELOG As String = "Kinematic run per TKDY 7.2.3: nonlinear t-z and Q-z links, all dead loads at every pile head first (DC, DW, EV cases, read from the inertial model in step 1), plain static cases DL, DL + push X, DL + push Y, head forces = push minus DL. Pier groups from the bridge model: every pier of the group is run with its own piles, length and loads, step 3 writes each pier its own k_eq, window step 4 shows a pier on the sheet. Stops when a link is off its law (not converged). Needs MIDAS_KAZIK of the same release for kuvvet_<group>.csv (new columns pier, no). 2026-12-18b: kuvvet_<group>.csv. 2026-12-15a: depth average of k_eq."
+Private Const SCRIPT_VERSION As String = "2026-12-20a"
+Private Const SCRIPT_CHANGELOG As String = "The load goes on in steps again (row Dogrusal olmayan adim sayisi, 20): a whole pile group did not converge in one step. Still no P-delta. Before: Kinematic run per TKDY 7.2.3: nonlinear t-z and Q-z links, all dead loads at every pile head first (DC, DW, EV cases, read from the inertial model in step 1), plain static cases DL, DL + push X, DL + push Y, head forces = push minus DL. Pier groups from the bridge model: every pier of the group is run with its own piles, length and loads, step 3 writes each pier its own k_eq, window step 4 shows a pier on the sheet. Stops when a link is off its law (not converged). Needs MIDAS_KAZIK of the same release for kuvvet_<group>.csv (new columns pier, no). 2026-12-18b: kuvvet_<group>.csv. 2026-12-15a: depth average of k_eq."
 Private Const SCRIPT_NEEDS As String = "midas-core"
 Private Const MSG_TITLE As String = "MIDAS_KINEMATIK"
 '@TOOL 74|MIDAS modelleri|Kinematik etkile\u015Fim (KKZE-B)|MIDAS_KINEMATIK_AC|KKZE_*|KKZE grup sayfas\u0131: 1 a\u00E7\u0131k atalet modelini oku (t\u00FCm \u00F6l\u00FC y\u00FCkler), 2 kinematik modeli kur, \u00F6nce d\u00FC\u015Fey y\u00FCk sonra itme ile \u00E7\u00F6z, k_eq oku, 3 yaylar\u0131 atalet modeline yaz, 4 kay\u0131tl\u0131 ayak sonucunu sayfada g\u00F6ster.|islem~\u0130\u015Flem~c~1 Atalet modelinin anl\u0131k g\u00F6r\u00FCnt\u00FCs\u00FC/2 Kinematik model: kur + \u00E7\u00F6z + oku/3 Yaylar\u0131 atalet modeline yaz/4 Aya\u011F\u0131n sonucunu g\u00F6ster;ayak~Ayak (2, 4)~w~MIDAS_KINEMATIK.MIDAS_KINEMATIK_AYAKLAR~islem=2,4;yay~Yay (3)~c~Kinematik k_eq (2. a\u015Fama)/Yaz\u0131lan y_EQ (1. ve 2. a\u015Fama)~islem=3;kdag~k_eq da\u011F\u0131l\u0131m\u0131 (3)~c~Derinlik ortalamas\u0131 (y\u00F6n belirsiz)/Kaz\u0131k baz\u0131nda (+X, +Y itme)~islem=3&yay=1;dusey~D\u00FC\u015Fey yaylar (3)~c~Ba\u015Flang\u0131\u00E7 rijitli\u011Fi/Yaz\u0131lan z_EQ~islem=3
@@ -189,6 +189,7 @@ Private pierRoute As Boolean, bridgeMdl As Boolean, grpRowTxt As String, unitAng
 Private dlP() As Double, dlN() As Double        ' per pile: load of the cap on the head, axial of the head element (dead loads, compression -)
 Private rowX() As Double, rowY() As Double
 Private hvDL As Object, kuvL As Collection
+Private nStep As Long, stepped As Boolean     ' load steps of the kinematic model; True while its stepped results are read
 Private lawN As Long, lawBad As Long, lawW As Double, lawT As String
 ' piles
 Private nP As Long, nPN As Long, segL As Double
@@ -205,7 +206,7 @@ Private Const KUV_HEAD As String = "group;dir;elem;head_node;part;X;Y;N;Vy;Vz;T;
 Private Const DL_HEAD As String = "unit;elem;head_node;N_elem;N_spring;N_head"
 Private Const SON_HEAD As String = "no;i;j;s;head_node;X;Y;depth_m;node;curve_m;PmX;PmY;uX_m;uY_m;wX_mm;wY_mm;FX_kN;FY_kN;kX;kY;kz;note"
 
-Private Const ORDER_T As String = "UNIT,MATL,SECT,THIK,BNGR,NODE,ELEM,CONS,RIGD,SECF,MLFC,ELNK,STLD,CNLD,SDSP"
+Private Const ORDER_T As String = "UNIT,MATL,SECT,THIK,BNGR,NODE,ELEM,CONS,RIGD,SECF,MLFC,ELNK,STLD,CNLD,SDSP,NLCT"
 
 ' ============================================================================
 '  window entries
@@ -410,6 +411,7 @@ End Sub
 Private Function StepSnapshot() As String
     Dim dirP As String, t As Variant, resp As String, pj As String, nm As String, msg As String, iu As Long, dlF As String, sh As Long
     stage = "StepSnapshot"
+    stepped = False
     If Not GetKey() Then Err.Raise vbObjectError + 60, , "Cancelled: no MAPI key."
     McCloseHttp
     ProgReset 10
@@ -625,6 +627,7 @@ End Function
 Private Function StepKinematic() As String
     Dim pj As String, nm As String, resp As String, msg As String, old As String, lst As String, iu As Long, n As Long, t0 As Single, tA As Single
     stage = "StepKinematic"
+    stepped = True
     Set kuvL = New Collection
     ReadCurves False, False
     ReadProfile
@@ -956,7 +959,9 @@ Private Sub ReadSettings()
     If capPlates Then capT = AvNum(K_CAPT, "cap thickness (m)")
     dlTyped = AvTxt(K_DLCASE, "")      ' step 1 adds every dead load case of the model (owner 2026-12-19)
     dlCases = dlTyped
-    ' rows 'Once dusey yuk' and 'adim sayisi' are not read: DL is always first and the cases are plain static (owner 2026-12-18 / 19)
+    ' row 'Once dusey yuk' is not read: every case holds the dead loads (owner 2026-12-18 / 19)
+    nStep = CLng(AvNum(K_NSTEP, "number of load steps"))
+    If nStep < 1 Or nStep > 999 Then Err.Raise vbObjectError + 35, , ws.Name & ": the number of load steps must be 1 to 999."
     t = Fold(AvTxt(K_PUSH, "X+Y"))
     pushX = (InStr(1, t, "X", vbBinaryCompare) > 0)
     pushY = (InStr(1, t, "Y", vbBinaryCompare) > 0)
@@ -1738,7 +1743,9 @@ Private Sub BuildKinematic()
             End If
         Next s
     Next p
-    ' plain static cases iterate the links and have no P-delta (measured 2026-12-19): no NLCT, no LDSQ; increment = push case - DL
+    ' load steps, material nonlinear only (MATL: no P-delta, measured 2026-12-19); no LDSQ: every case starts from zero; increment = push case - DL
+    TAdd "NLCT", "1", "{""NONLINEAR_TYPE"":""MATL"",""ITERATION_METHOD"":""NEWTON"",""NUMBER_STEPS"":" & nStep & ",""MAX_ITERATIONS"":50," & _
+                    """OPT_ENERGY_NORM"":false,""OPT_DISPLACEMENT_NORM"":true,""DISPLACEMENT_NORM"":0.001,""OPT_FORCE_NORM"":false}"
     TAdd "STLD", "1", "{""NAME"":""" & LC_DL & """,""TYPE"":""USER"",""DESC"":" & QS(Replace(dlCases, ",", "+") & " at the pile heads") & "}"
     If pushX Then TAdd "STLD", "2", "{""NAME"":""" & LC_X & """,""TYPE"":""USER"",""DESC"":" & QS("DL + free-field profile X (" & prLabel & ")") & "}"
     If pushY Then TAdd "STLD", "3", "{""NAME"":""" & LC_Y & """,""TYPE"":""USER"",""DESC"":" & QS("DL + free-field profile Y (" & prLabel & ")") & "}"
@@ -1918,7 +1925,7 @@ End Sub
 ' read back: record counts per table
 Private Function ReadBackCounts() As String
     Dim t As Variant, resp As String, n As Long, bad As String
-    For Each t In Split("NODE,ELEM,CONS,RIGD,MLFC,ELNK,STLD,CNLD,SDSP", ",")
+    For Each t In Split("NODE,ELEM,CONS,RIGD,MLFC,ELNK,STLD,CNLD,SDSP,NLCT", ",")
         If tbl.Exists(t) Then
             If Not Api("GET", "db/" & t, "", resp) Then
                 bad = bad & t & " (no answer) "
@@ -2090,7 +2097,7 @@ Private Function ReadHead(ByVal dirn As String) As String
     ReadHead = "head axial increments: sum " & Format$(sN, "0.0") & " kN (near 0 expected)"
 End Function
 
-' beam forces of the head elements of the selected pier for one static case (no nonlinear steps):
+' beam forces of the head elements of the selected pier for one static case (kinematic model: the last load step):
 ' "elem|node" (node of the Part text I[n] / J[n]) -> Array(N, Vy, Vz, T, My, Mz, Part text)
 Private Function HeadVals(ByVal lc As String) As Object
     Dim d As Object, body As String, resp As String, dat As Variant, nr As Long, i As Long, k As String, q As Long, keys As String, p As Long
@@ -2099,20 +2106,28 @@ Private Function HeadVals(ByVal lc As String) As Object
     Next p
     Set d = CreateObject("Scripting.Dictionary")
     body = "{""Argument"":{""TABLE_NAME"":""F"",""TABLE_TYPE"":""BEAMFORCE"",""UNIT"":{""FORCE"":""KN"",""DIST"":""M""}," & _
-           """STYLES"":{""FORMAT"":""Scientific"",""PLACE"":7},""COMPONENTS"":[""Elem"",""Load"",""Part"",""Axial"",""Shear-y"",""Shear-z"",""Torsion"",""Moment-y"",""Moment-z""]," & _
+           """STYLES"":{""FORMAT"":""Scientific"",""PLACE"":7},""COMPONENTS"":[""Elem"",""Load""," & IIf(stepped, """Step"",", "") & """Part"",""Axial"",""Shear-y"",""Shear-z"",""Torsion"",""Moment-y"",""Moment-z""]," & _
            """NODE_ELEMS"":{""KEYS"":[" & keys & "]},""LOAD_CASE_NAMES"":[" & QS(lc) & "],""PARTS"":[""PartI"",""PartJ""]}}"
     If Not PostTable(body, resp) Then Err.Raise vbObjectError + 42, , "post/TABLE BEAMFORCE " & lc & ": " & Left$(resp, 300) & " (is the model analysed, and is " & lc & " one of its static cases?)"
     resp = Compact(resp)
-    dat = TableData(resp, Array("Elem", "Load", "Part", "Axial", "Shear-y", "Shear-z", "Torsion", "Moment-y", "Moment-z"), nr)
+    dat = TableData(resp, Array("Elem", IIf(stepped, "Step", "Load"), "Part", "Axial", "Shear-y", "Shear-z", "Torsion", "Moment-y", "Moment-z"), nr)
     If nr = 0 Then Err.Raise vbObjectError + 42, , "post/TABLE BEAMFORCE " & lc & ": no rows (analysis not run, or the case has no results)."
     For i = 1 To nr
+        If Not LastStep(dat(i, 1)) Then GoTo NextRow
         q = InStr(1, dat(i, 2), "[", vbBinaryCompare)
         If q = 0 Then Err.Raise vbObjectError + 42, , "post/TABLE BEAMFORCE " & lc & ": Part '" & dat(i, 2) & "' has no node in brackets."
         k = CLng(Val(dat(i, 0))) & "|" & CLng(Val(Mid$(dat(i, 2), q + 1)))
-        If d.Exists(k) Then Err.Raise vbObjectError + 42, , "post/TABLE BEAMFORCE " & lc & ": element / node " & k & " twice (results with steps: the model holds a nonlinear analysis control)."
+        If d.Exists(k) Then Err.Raise vbObjectError + 42, , "post/TABLE BEAMFORCE " & lc & ": element / node " & k & " twice (results with steps where none are expected, or the other way round)."
         d(k) = Array(Val(dat(i, 3)), Val(dat(i, 4)), Val(dat(i, 5)), Val(dat(i, 6)), Val(dat(i, 7)), Val(dat(i, 8)), dat(i, 2))
+NextRow:
     Next i
     Set HeadVals = d
+End Function
+
+' True for the row to read: the last load step nl_<nStep> of the kinematic model (not nl_max / nl_min), every row of a model without steps
+Private Function LastStep(ByVal s As String) As Boolean
+    LastStep = True
+    If stepped Then LastStep = (StrComp(Trim$(s), "nl_" & Format$(nStep, "000"), vbTextCompare) = 0)
 End Function
 
 ' kuvvet_<group>.csv: stamp line, header, one row per pier, pile and push; MIDAS signs (axial + = tension); forces = increment
@@ -2137,7 +2152,7 @@ Private Function WriteHeads(ByVal u As Long) As String
     Next dd
     For uu = 1 To u: s = s & IIf(uu = 1, "", ",") & uName(uu): Next uu
     t = "# model=" & snapName & "; kin=" & unitMcbF & "; date=" & Format$(Now, "yyyy-mm-ddThh:nn:ss") & "; route=" & IIf(geoGrid, "grid", "model") & _
-        "; DL first=yes; steps=static; piers=" & s & "; of=" & nU & "; axes=" & IIf(pierRoute, "pier", "model") & "; profile=" & prLabel & "; module=" & SCRIPT_ID & " " & SCRIPT_VERSION & vbLf & KUV_HEAD & vbLf
+        "; DL first=yes; steps=" & nStep & "; piers=" & s & "; of=" & nU & "; axes=" & IIf(pierRoute, "pier", "model") & "; profile=" & prLabel & "; module=" & SCRIPT_ID & " " & SCRIPT_VERSION & vbLf & KUV_HEAD & vbLf
     For Each c In kuvL: t = t & c & vbLf: Next c
     fn = SnapFolder() & "\kuvvet_" & SafeName(grpName) & ".csv"
     WriteUtf8NoBom fn, t
@@ -2158,15 +2173,15 @@ Private Function TabVals(ByVal tt As String, ByVal comp As String, ByVal ser As 
             cnt = cnt + 1
             If cnt = 2000 Or (p = nP And s = s1) Then
                 body = "{""Argument"":{""TABLE_NAME"":""T"",""TABLE_TYPE"":" & QS(tt) & ",""UNIT"":{""FORCE"":""KN"",""DIST"":""M""}," & _
-                       """STYLES"":{""FORMAT"":""Scientific"",""PLACE"":7},""COMPONENTS"":[""Node"",""Load""," & QS(comp) & "]," & _
+                       """STYLES"":{""FORMAT"":""Scientific"",""PLACE"":7},""COMPONENTS"":[""Node"",""Load""," & IIf(stepped, """Step"",", "") & QS(comp) & "]," & _
                        """NODE_ELEMS"":{""KEYS"":[" & keys & "]},""LOAD_CASE_NAMES"":[" & QS(lc) & "]}}"
                 If Not PostTable(body, resp) Then Err.Raise vbObjectError + 42, , "post/TABLE " & tt & " " & lc & ": " & Left$(resp, 300)
                 resp = Compact(resp)
-                dat = TableData(resp, Array("Node", "Load", comp), nr)
+                dat = TableData(resp, Array("Node", IIf(stepped, "Step", "Load"), comp), nr)
                 For i = 1 To nr
-                    If IsNumeric(dat(i, 0)) Then
+                    If IsNumeric(dat(i, 0)) And LastStep(dat(i, 1)) Then
                         k = CLng(Val(dat(i, 0)))
-                        If d.Exists(k) Then Err.Raise vbObjectError + 42, , "post/TABLE " & tt & " " & lc & ": node " & k & " twice (results with steps: the model holds a nonlinear analysis control)."
+                        If d.Exists(k) Then Err.Raise vbObjectError + 42, , "post/TABLE " & tt & " " & lc & ": node " & k & " twice (results with steps where none are expected, or the other way round)."
                         d(k) = Val(dat(i, 2))
                     End If
                 Next i
