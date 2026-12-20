@@ -18,6 +18,8 @@ Option Explicit
 '    M_KIN_AYAR   settings and stamps (one column of values, labels left of it)
 '    M_KIN_PROFIL free-field profile: depth from the pile head (m), uX, uY (m)
 '    M_KIN_SONUC  first data row of the results list (one row per pile node)
+'    M_KIN_DONATI pile steel for the hinges, M48:M55: bar count, bar mm, spiral mm, spacing top mm, spacing deeper mm,
+'                 cover to the spiral mm, concrete class, steel class
 '
 '  Pier groups (owner 2026-12-18 / 19): with the bridge model of MIDAS_KOPRU (piles, PJCF COMMENT) and a group of
 '  KIN_GRUP_TABLO with Kaynak 8'8, the piers are the list of 'Grup Adi' (P1, P5-P8), each with its groups SG_KAZIK_P<n> /
@@ -33,12 +35,21 @@ Option Explicit
 '      a rigid link from the plate node above to each head (or one rigid master), nothing above the cap; per pile node 4
 '      one-sided multilinear links to ground nodes 0.1 m away (active behind, passive in front, Pm on the passive links only,
 '      K22), a multilinear t-z link to a ground node below, at the tip also Q-z (compression only) on its own ground node
-'      (TKDY 7.2.3.2); cases DL (the head loads, 7.2.3.3), DL_PUSHX, DL_PUSHY (the same loads + the free-field profile on the
-'      active ground nodes, +X / +Y, K23): each case in the steps of the sheet, material nonlinear only, no P-delta, no LDSQ
-'      (measured 2026-12-20: 36 piles did not converge in one step, 20 steps do). Checks after the analysis: every link force on its law, t-z + Q-z = the head loads; a failed check
-'      stops before anything is written for that pier. k_eq = passive reaction / L / pile displacement.
+'      (TKDY 7.2.3.2). Front factor on the passive links min(sheet, 0.90), said in the report when it acts.
+'      Fiber hinges in every pile (TKDY 7.2.4, Annex 5A; steel from M_KIN_DONATI): at the top, at every t-z boundary and
+'      where the ground movement jumps; the pile elements are split there (nodes and elements from 700000).
+'      One nonlinear static time history case per direction (SX, SY): the head loads (DL) in the first half of the steps, then
+'      the free-field profile on the active ground nodes (PUSHX / PUSHY, +X / +Y, K23); row 'adim sayisi' = steps of each half.
+'      Material nonlinear only, no P-delta (2026-12-20: 36 piles converge in 20 + 20 steps, 40 s per case).
+'      Results: displacements of every step from the .krnl file beside the model (three heads compared over the API), forces
+'      from them: elastic pieces from their stiffness, hinge pieces by balance from the springs below. Checks at every step:
+'      pile forces against the springs, balance with the head loads, no ERROR in the solver log, stability (each pile condensed
+'      to its head, rigid cap); a failed check stops before anything is written for that pier. Said in the report: hinges over
+'      first yield, moments over first yield without a hinge, a hinge past its largest moment, larger increments between the
+'      steps. k_eq = passive reaction / L / pile displacement at the last step.
 '      Files per pier: sonuc_<group>[_P<n>].csv (the sheet's results list), keq_<group>[_P<n>].csv; per group
-'      kuvvet_<group>.csv: pile-head forces, increment = push case - DL (owner S11-S14, abutment-second-phase-plan.md) with
+'      kontrol_<group>[_P<n>].csv: the checks of every step. The result files of Civil NX (about 1 GB per push) stay (owner).
+'      kuvvet_<group>.csv: pile-head forces, increment = last step - end of the head loads (owner S11-S14, abutment-second-phase-plan.md) with
 '      pier and pile No, read by MIDAS_KAZIK (Okunacak tesir = Kinematik) into KAZIK_UC_KIN
 '    3 springs into the open inertial model (one linear NSPR item per pile node), each pier its own:
 '      only the item of the typed boundary group is changed (a PUT merges by item ID); springs of other groups only: stops
@@ -51,19 +62,22 @@ Option Explicit
 '
 '  Scripted entries (tests; no question box):
 '    MIDAS_KINEMATIK_PAYLOAD(outDir, sheet, snapDir)        kinematic model, one JSON per table
-'    MIDAS_KINEMATIK_YAY_PAYLOAD(outDir, sheet, snapDir, gate, vertical, dist)   NSPR of step 3 (dist 1 = depth average, 2 = per pile)
-'    MIDAS_KINEMATIK_RUN(reportFile, apiKey, sheet, step, gate, vertical, dist, pier)  live steps 1-4
+'    MIDAS_KINEMATIK_YAY_PAYLOAD(outDir, sheet, snapDir, gate, vertical, dist, low)   NSPR of step 3 (dist 1 = depth average, 2 = per pile;
+'                                                            low = p-y where a node has no k_eq: 1 starting stiffness, 2 typed y_EQ)
+'    MIDAS_KINEMATIK_RUN(reportFile, apiKey, sheet, step, gate, vertical, dist, pier, low)  live steps 1-4
+'    MIDAS_KINEMATIK_OKU(reportFile, sheet, resBase, snapDir) results of a finished analysis (no Civil NX): resBase = path of
+'                                                            the .mcb without its ending; writes the files of step 2
 '    MIDAS_KINEMATIK_KEQ_AL(sheet, keqFile)                  results list from a k_eq file
 '
 '  Needs MIDAS_CORE (key, HTTP, JSON, files) and PANEL (UiLog, UiProgress, UiIdx).
 ' ============================================================================
 
 Private Const SCRIPT_ID As String = "midas-kinematic"
-Private Const SCRIPT_VERSION As String = "2026-12-20a"
-Private Const SCRIPT_CHANGELOG As String = "The load goes on in steps again (row Dogrusal olmayan adim sayisi, 20): a whole pile group did not converge in one step. Still no P-delta. Before: Kinematic run per TKDY 7.2.3: nonlinear t-z and Q-z links, all dead loads at every pile head first (DC, DW, EV cases, read from the inertial model in step 1), plain static cases DL, DL + push X, DL + push Y, head forces = push minus DL. Pier groups from the bridge model: every pier of the group is run with its own piles, length and loads, step 3 writes each pier its own k_eq, window step 4 shows a pier on the sheet. Stops when a link is off its law (not converged). Needs MIDAS_KAZIK of the same release for kuvvet_<group>.csv (new columns pier, no). 2026-12-18b: kuvvet_<group>.csv. 2026-12-15a: depth average of k_eq."
+Private Const SCRIPT_VERSION As String = "2026-12-20b"
+Private Const SCRIPT_CHANGELOG As String = "Fiber hinges in every pile (top, t-z boundaries, jumps of the ground movement; TKDY 7.2.4, Annex 5A) - type the pile steel in the new block L47:N55 of the KKZE sheet. Head loads and push in one case per direction, 20 + 20 steps. Front soil factor at most 0.90 in the kinematic run. Every step is checked (springs, balance, solver log, stability). The result files of Civil NX stay, about 1 GB per push. Before: 2026-12-20a load steps for pile groups. 2026-12-19a: pier groups, nonlinear t-z / Q-z, dead loads first. 2026-12-18b: kuvvet_<group>.csv."
 Private Const SCRIPT_NEEDS As String = "midas-core"
 Private Const MSG_TITLE As String = "MIDAS_KINEMATIK"
-'@TOOL 74|MIDAS modelleri|Kinematik etkile\u015Fim (KKZE-B)|MIDAS_KINEMATIK_AC|KKZE_*|KKZE grup sayfas\u0131: 1 a\u00E7\u0131k atalet modelini oku (t\u00FCm \u00F6l\u00FC y\u00FCkler), 2 kinematik modeli kur, \u00F6nce d\u00FC\u015Fey y\u00FCk sonra itme ile \u00E7\u00F6z, k_eq oku, 3 yaylar\u0131 atalet modeline yaz, 4 kay\u0131tl\u0131 ayak sonucunu sayfada g\u00F6ster.|islem~\u0130\u015Flem~c~1 Atalet modelinin anl\u0131k g\u00F6r\u00FCnt\u00FCs\u00FC/2 Kinematik model: kur + \u00E7\u00F6z + oku/3 Yaylar\u0131 atalet modeline yaz/4 Aya\u011F\u0131n sonucunu g\u00F6ster;ayak~Ayak (2, 4)~w~MIDAS_KINEMATIK.MIDAS_KINEMATIK_AYAKLAR~islem=2,4;yay~Yay (3)~c~Kinematik k_eq (2. a\u015Fama)/Yaz\u0131lan y_EQ (1. ve 2. a\u015Fama)~islem=3;kdag~k_eq da\u011F\u0131l\u0131m\u0131 (3)~c~Derinlik ortalamas\u0131 (y\u00F6n belirsiz)/Kaz\u0131k baz\u0131nda (+X, +Y itme)~islem=3&yay=1;dusey~D\u00FC\u015Fey yaylar (3)~c~Ba\u015Flang\u0131\u00E7 rijitli\u011Fi/Yaz\u0131lan z_EQ~islem=3
+'@TOOL 74|MIDAS modelleri|Kinematik etkile\u015Fim (KKZE-B)|MIDAS_KINEMATIK_AC|KKZE_*|KKZE grup sayfas\u0131: 1 atalet modelini oku, 2 kinematik modeli kur ve \u00E7\u00F6z, 3 yaylar\u0131 yaz, 4 aya\u011F\u0131n sonucunu g\u00F6ster.|islem~\u0130\u015Flem~c~1 Atalet modelinin anl\u0131k g\u00F6r\u00FCnt\u00FCs\u00FC/2 Kinematik model: kur + \u00E7\u00F6z + oku/3 Yaylar\u0131 atalet modeline yaz/4 Aya\u011F\u0131n sonucunu g\u00F6ster;ayak~Ayak (2, 4)~w~MIDAS_KINEMATIK.MIDAS_KINEMATIK_AYAKLAR~islem=2,4;yay~Yay (3)~c~Kinematik k_eq (2. a\u015Fama)/Yaz\u0131lan y_EQ (1. ve 2. a\u015Fama)~islem=3;kdag~k_eq da\u011F\u0131l\u0131m\u0131 (3)~c~Derinlik ortalamas\u0131 (y\u00F6n belirsiz)/Kaz\u0131k baz\u0131nda (+X, +Y itme)~islem=3&yay=1;yhar~Hareketsiz / geri giden d\u00FC\u011F\u00FCm, p-y (3)~c~Ba\u015Flang\u0131\u00E7 rijitli\u011Fi/Yaz\u0131lan y_EQ~islem=3&yay=1;dusey~D\u00FC\u015Fey yaylar (3)~c~Ba\u015Flang\u0131\u00E7 rijitli\u011Fi/Yaz\u0131lan z_EQ~islem=3
 
 ' ---- data sheet layout (shared with tools/kinematic/KKZE_SAYFA.bas) ----
 Private Const N_AYAR As String = "M_KIN_AYAR"
@@ -131,6 +145,14 @@ Private Const PY_NTZ As Long = 12
 Private Const PY_D0 As Long = 1289
 Private Const PY_NQZ As Long = 12
 Private Const PYC As Long = 1
+' pile steel for the hinges (KKZE_SAYFA KS_DONATI): 8 cells in one column
+Private Const N_DONATI As String = "M_KIN_DONATI"
+Private Const A_DONATI As String = "$M$48:$M$55"
+Private Const ESTEEL As Double = 200000000#
+Private Const M_PI As Double = 3.14159265358979
+Private Const NKG As Long = 162                 ' last curvature of the section tables (0.06 1/m at D = 1.2 m)
+Private Const PM_MAX As Double = 0.9            ' front factor of the kinematic run, at most
+Private Const CHK_TOL As Double = 5             ' kN: pile force from the displacements against the springs below it
 ' model numbering (kin_model.py)
 Private Const OFF As Double = 0.1
 Private Const SER_AX As Long = 100000
@@ -139,12 +161,14 @@ Private Const SER_AY As Long = 300000
 Private Const SER_PY As Long = 400000
 Private Const SER_TZ As Long = 500000
 Private Const SER_QZ As Long = 600000
+Private Const SER_SPLIT As Long = 700000          ' nodes and elements of the pile pieces cut at the hinges
 Private Const CHUNK As Long = 1000
-' cases of the kinematic model (the push cases hold the DL loads too)
+' load cases of the kinematic model and the two time history cases that use them (DL first, then the push)
 Private Const LC_DL As String = "DL"
-Private Const LC_X As String = "DL_PUSHX"
-Private Const LC_Y As String = "DL_PUSHY"
-Private Const LAW_TOL As Double = 0.02          ' link force off its law: more than 2 % of the curve's peak + 1 kN stops
+Private Const LC_X As String = "PUSHX"
+Private Const LC_Y As String = "PUSHY"
+Private Const TH_X As String = "SX"
+Private Const TH_Y As String = "SY"
 ' bridge model of MIDAS_KOPRU: PJCF COMMENT and its groups per pier (2026-12-19a)
 Private Const BR_ID As String = "midas-bridge-build"
 Private Const BR_TAG As String = "; Kazik "
@@ -164,13 +188,15 @@ Private gD As Double, gSX As Double, gSY As Double, gEI As Double, gE As Double
 Private geoGrid As Boolean, capPlates As Boolean
 Private kGroup As String, capGroup As String, capT As Double
 Private keqAvg As Boolean                         ' step 3, gate 1: depth average on every pile
+Private keqLow As Long      ' step 3, gate 1: p-y of a node that hardly moves or moves backwards: 1 starting stiffness, 2 at the typed y_EQ
+Private nLow(1 To 4) As Long        ' such nodes: X still, X backwards, Y still, Y backwards
 Private dlCases As String       ' dead load cases taken (step 1: typed + found in the model)
 Private dlTyped As String       ' the list typed on the sheet
 Private sprNow As String       ' step 3: db/NSPR of the open model before the write, compacted
 Private pushX As Boolean, pushY As Boolean, zTol As Double
 Private sprGroup As String, prLabel As String, curSrc As String, workDir As String, mcbPath As String
 ' curves
-Private pyN As Long, pyD() As Double, pyNp() As Long, pyY() As Double, pyP() As Double, pyYeq() As Double
+Private pyN As Long, pyD() As Double, pyNp() As Long, pyY() As Double, pyP() As Double, pyYeq() As Double, pyRow() As Long
 Private tzN As Long, tzTop() As Double, tzBot() As Double, tzNp() As Long, tzZ() As Double, tzT() As Double, tzZeq() As Double
 Private qzNp As Long, qzZ() As Double, qzQ() As Double, qzZeq As Double
 Private pmX(1 To 4) As Double, pmY(1 To 4) As Double
@@ -188,9 +214,18 @@ Private nU As Long, curU As Long, uName() As String, uKE() As Variant, uCE() As 
 Private pierRoute As Boolean, bridgeMdl As Boolean, grpRowTxt As String, unitAng As Double, unitMcbF As String, showPick As String
 Private dlP() As Double, dlN() As Double        ' per pile: load of the cap on the head, axial of the head element (dead loads, compression -)
 Private rowX() As Double, rowY() As Double
-Private hvDL As Object, kuvL As Collection
-Private nStep As Long, stepped As Boolean     ' load steps of the kinematic model; True while its stepped results are read
-Private lawN As Long, lawBad As Long, lawW As Double, lawT As String
+Private kuvL As Collection, kLog As Collection
+Private nStep As Long       ' load steps of each half: head loads, ground push
+' pile steel, section curves (1 top, 2 deeper) and section tables
+Private stNB As Long, stDB As Double, stDS As Double, stCV As Double, stFck As Double, stFy As Double, stFu As Double, stDo As Double, stFco As Double, stEc As Double, nSec As Long
+Private scS(1 To 2) As Double, scRho(1 To 2) As Double, scKe(1 To 2) As Double, scFl(1 To 2) As Double, scFcc(1 To 2) As Double, scEcc(1 To 2) As Double, scEcu(1 To 2) As Double
+Private fbN As Long, fbA() As Double, fbZ() As Double, fbM() As Long
+Private tbN As Long, tbIx As Object, tbLm() As Long, tbY() As Double, tbM() As Double, tbEA() As Double, tbES() As Double, tbEI() As Double
+' layout of a pile of the selected pier: nodes 0 To nL (depth, model node index or -1 = cut), pieces 1 To nL (hinge section, 0 = elastic)
+Private nL As Long, zL() As Double, sL() As Long, hL() As Long, zoA() As Double, zoB() As Double, hzTxt As String, hzN As Long
+Private eNode() As Long, eElem() As Long, eUp() As Boolean
+Private ndC() As Long, ndT() As Long, ndG() As Double     ' per layout node: p-y curve, t-z layer, ground movement X / Y
+Private kU() As Double      ' displacements of one push (dof 0-5, step, layout node, pile)
 ' piles
 Private nP As Long, nPN As Long, segL As Double
 Private pHead() As Long, pX() As Double, pY() As Double, pNode() As Long, pDep() As Double, pElem() As Long
@@ -206,7 +241,7 @@ Private Const KUV_HEAD As String = "group;dir;elem;head_node;part;X;Y;N;Vy;Vz;T;
 Private Const DL_HEAD As String = "unit;elem;head_node;N_elem;N_spring;N_head"
 Private Const SON_HEAD As String = "no;i;j;s;head_node;X;Y;depth_m;node;curve_m;PmX;PmY;uX_m;uY_m;wX_mm;wY_mm;FX_kN;FY_kN;kX;kY;kz;note"
 
-Private Const ORDER_T As String = "UNIT,MATL,SECT,THIK,BNGR,NODE,ELEM,CONS,RIGD,SECF,MLFC,ELNK,STLD,CNLD,SDSP,NLCT"
+Private Const ORDER_T As String = "UNIT,MATL,SECT,THIK,BNGR,NODE,ELEM,CONS,RIGD,SECF,MLFC,ELNK,STLD,CNLD,SDSP,NLCT,FIMP,FIBR,IEHP,IEHG,THGC-M1,THFC,THIS-M1,THSL"
 
 ' ============================================================================
 '  window entries
@@ -219,6 +254,7 @@ Public Sub MIDAS_KINEMATIK_AC()
     gate = UiIdx("yay", 1): If gate < 1 Or gate > 2 Then gate = 1
     vert = UiIdx("dusey", 1): If vert < 1 Or vert > 2 Then vert = 1
     keqAvg = (UiIdx("kdag", 1) <> 2)
+    keqLow = IIf(UiIdx("yhar", 1) = 2, 2, 1)
     showPick = UCase$(Trim$(UiTxt("ayak", "")))
     rep = RunStep(ActiveSheet, stp, gate, vert)
     UiLog rep
@@ -271,6 +307,7 @@ Public Sub MIDAS_KINEMATIK_PAYLOAD(ByVal outDir As String, ByVal sheetName As St
     ReadSettings
     ReadCurves False, False
     ReadProfile
+    ReadSteel
     If snapDir = "" Then snapDir = SnapFolder()
     LoadSnapshot snapDir
     CheckGroup True
@@ -279,7 +316,7 @@ Public Sub MIDAS_KINEMATIK_PAYLOAD(ByVal outDir As String, ByVal sheetName As St
         ReadHeadLoads snapDir
         BuildKinematic
         WriteTables outDir & IIf(pierRoute, "\" & uName(u), "")
-        t = t & UnitText(u) & ": " & nP & " piles, " & nPN & " pile nodes, head loads " & Format$(-SumP(), "0.0") & " kN" & vbCrLf
+        t = t & UnitText(u) & ": " & nP & " piles, " & nPN & " pile nodes, head loads " & Format$(-SumP(), "0.0") & " kN; " & hzN & " hinge elements per pile: " & hzTxt & vbCrLf
     Next u
     WriteText outDir & "\units.txt", t & warnText
     Exit Sub
@@ -292,11 +329,11 @@ Fail:
 End Sub
 
 Public Sub MIDAS_KINEMATIK_YAY_PAYLOAD(ByVal outDir As String, ByVal sheetName As String, Optional ByVal snapDir As String = "", _
-                                       Optional ByVal gate As Long = 1, Optional ByVal vert As Long = 1, Optional ByVal dist As Long = 2)
+                                       Optional ByVal gate As Long = 1, Optional ByVal vert As Long = 1, Optional ByVal dist As Long = 2, Optional ByVal low As Long = 1)
     Dim body As String
     On Error GoTo Fail
     askUser = False: warnText = ""
-    keqAvg = (dist = 1)
+    keqAvg = (dist = 1): keqLow = low
     Init ThisWorkbook.Worksheets(sheetName)
     ReadSettings
     ReadCurves (gate = 2), (vert = 2)
@@ -305,6 +342,7 @@ Public Sub MIDAS_KINEMATIK_YAY_PAYLOAD(ByVal outDir As String, ByVal sheetName A
     body = GroupSprings(gate, vert)
     MakeDir outDir
     WriteText outDir & "\NSPR.json", "{""Assign"":{" & body & "}}"
+    If gate = 1 Then WriteText outDir & "\low.txt", LowText()
     If warnText <> "" Then WriteText outDir & "\warnings.txt", warnText
     Exit Sub
 Fail:
@@ -317,12 +355,12 @@ End Sub
 
 Public Sub MIDAS_KINEMATIK_RUN(ByVal reportFile As String, ByVal apiKey As String, ByVal sheetName As String, _
                                ByVal stp As Long, Optional ByVal gate As Long = 1, Optional ByVal vert As Long = 1, Optional ByVal dist As Long = 2, _
-                               Optional ByVal pier As String = "")
+                               Optional ByVal pier As String = "", Optional ByVal low As Long = 1)
     Dim rep As String
     On Error GoTo Fail
     askUser = False
     If apiKey <> "" Then McSetKey apiKey
-    keqAvg = (dist = 1)
+    keqAvg = (dist = 1): keqLow = low
     showPick = UCase$(Trim$(pier))
     rep = RunStep(ThisWorkbook.Worksheets(sheetName), stp, gate, vert)
     WriteText reportFile, rep
@@ -332,6 +370,39 @@ Fail:
     em = "FAIL: " & Err.Number & ": " & Err.Description & " (step: " & stage & ")"
     On Error Resume Next
     WriteText reportFile, em
+End Sub
+
+' results of a finished analysis from its files, without Civil NX; writes the files of step 2 into snapDir (else the sheet's folder)
+Public Sub MIDAS_KINEMATIK_OKU(ByVal reportFile As String, ByVal sheetName As String, ByVal resBase As String, Optional ByVal snapDir As String = "")
+    Dim u As Long, t As String, b As String, t0 As Single
+    On Error GoTo Fail
+    askUser = False: warnText = "": t0 = Timer
+    Set kuvL = New Collection: Set kLog = New Collection
+    Init ThisWorkbook.Worksheets(sheetName)
+    ReadSettings
+    If snapDir <> "" Then workDir = snapDir
+    ReadCurves False, False
+    ReadProfile
+    ReadSteel
+    LoadSnapshot SnapFolder()
+    CheckGroup True
+    For u = 1 To nU
+        SelectUnit u
+        ReadHeadLoads SnapFolder()
+        BuildKinematic
+        b = NoMcb(resBase) & IIf(pierRoute, "_" & uName(u), "")
+        unitMcbF = b & ".mcb"
+        t = t & UnitText(u) & ", hinges " & hzTxt & vbCrLf & UnitResults(u, b, 0, False)
+    Next u
+    If warnText <> "" Then t = t & "Warnings:" & vbCrLf & warnText
+    WriteText reportFile, t & "Time " & Format$(Timer - t0, "0.0") & " s." & vbCrLf & "OK"
+    Exit Sub
+Fail:
+    Dim em As String
+    em = "FAIL: " & Err.Number & ": " & Err.Description & " (step: " & stage & ")"
+    On Error Resume Next
+    WriteText reportFile, t & em & vbCrLf & warnText
+    If kLog.Count > 0 Then WriteControl
 End Sub
 
 Public Function MIDAS_KINEMATIK_KEQ_AL(ByVal sheetName As String, ByVal keqFile As String) As String
@@ -411,7 +482,6 @@ End Sub
 Private Function StepSnapshot() As String
     Dim dirP As String, t As Variant, resp As String, pj As String, nm As String, msg As String, iu As Long, dlF As String, sh As Long
     stage = "StepSnapshot"
-    stepped = False
     If Not GetKey() Then Err.Raise vbObjectError + 60, , "Cancelled: no MAPI key."
     McCloseHttp
     ProgReset 10
@@ -566,13 +636,13 @@ Private Sub DeadCases()
 End Sub
 
 ' post/TABLE; Civil NX 2027 refuses it while its view is in pre mode (as MIDAS_DYN): switch to post once and ask again
-Private Function PostTable(ByVal body As String, ByRef resp As String) As Boolean
+Private Function PostTable(ByVal body As String, ByRef resp As String, Optional ByVal ep As String = "post/TABLE") As Boolean
     Dim sw As String, f As String
-    PostTable = McApi("POST", "post/TABLE", body, resp, 3)
+    PostTable = McApi("POST", ep, body, resp, 3)
     If PostTable Or InStr(1, resp, "no analysis result", vbTextCompare) = 0 Then Exit Function
     f = Environ$("TEMP") & "\Bridge_KIN_post.png"
     If Not Api("POST", "view/CAPTURE", "{""Argument"":{""EXPORT_PATH"":" & QS(f) & ",""SET_MODE"":""post"",""SET_HIDDEN"":true}}", sw) Then Exit Function
-    PostTable = McApi("POST", "post/TABLE", body, resp, 3)
+    PostTable = McApi("POST", ep, body, resp, 3)
 End Function
 
 Private Function HeadFile(ByVal dirP As String) As String
@@ -625,12 +695,12 @@ End Function
 
 ' ---- step 2: kinematic model ----
 Private Function StepKinematic() As String
-    Dim pj As String, nm As String, resp As String, msg As String, old As String, lst As String, iu As Long, n As Long, t0 As Single, tA As Single
+    Dim pj As String, nm As String, resp As String, msg As String, old As String, lst As String, iu As Long, n As Long, t0 As Single, tA As Single, tRun As Date
     stage = "StepKinematic"
-    stepped = True
     Set kuvL = New Collection
     ReadCurves False, False
     ReadProfile
+    ReadSteel
     LoadSnapshot SnapFolder()
     CheckGroup True
     ' every model is built before the open one is closed: a wrong input stops here
@@ -648,7 +718,7 @@ Private Function StepKinematic() As String
     nm = JsonStr(pj, "FILE_NAME")
     If askUser Then
         If UiMsg(U("A\u00E7\u0131k model (") & nm & U(") kapat\u0131lacak, kaydedilmemi\u015F de\u011Fi\u015Fiklikler kaybolur.") & vbCrLf & _
-                 U("Kinematik model yeni dosyada kurulup \u00E7\u00F6z\u00FClecek (DL, DL + itme):") & vbCrLf & lst & U("Devam edilsin mi?"), vbYesNo + vbExclamation, MSG_TITLE) <> vbYes Then
+                 U("Kinematik model yeni dosyada kurulup \u00E7\u00F6z\u00FClecek (\u00F6nce d\u00FC\u015Fey y\u00FCk, sonra itme; kaz\u0131klarda mafsal). Civil NX her itme y\u00F6n\u00FC i\u00E7in yakla\u015F\u0131k 1 GB sonu\u00E7 dosyas\u0131 b\u0131rak\u0131r; makro bunlar\u0131 silmez:") & vbCrLf & lst & U("Devam edilsin mi?"), vbYesNo + vbExclamation, MSG_TITLE) <> vbYes Then
             StepKinematic = "STOPPED: cancelled.": Exit Function
         End If
         If old <> "" Then
@@ -657,7 +727,7 @@ Private Function StepKinematic() As String
     End If
     ' old results of the group go first: a run that stops half way must not leave two runs side by side
     For iu = 1 To nU
-        DropFile SonucFile(UnitTag(iu)): DropFile SnapFolder() & "\keq_" & UnitTag(iu) & ".csv"
+        DropFile SonucFile(UnitTag(iu)): DropFile SnapFolder() & "\keq_" & UnitTag(iu) & ".csv": DropFile SnapFolder() & "\kontrol_" & UnitTag(iu) & ".csv"
     Next iu
     DropFile SnapFolder() & "\kuvvet_" & SafeName(grpName) & ".csv"
     ProgReset nU * 5 + n
@@ -672,21 +742,17 @@ Private Function StepKinematic() As String
         If Not Api("POST", "doc/SAVEAS", "{""Argument"":" & QS(unitMcbF) & "}", resp) Then Err.Raise vbObjectError + 32, , "doc/SAVEAS: " & Left$(resp, 200)
         t0 = Timer
         SendTables
-        msg = msg & UnitText(iu) & " " & unitMcbF & ": " & nP & " piles, " & tbl("NODE").Count & " nodes, " & tbl("ELNK").Count & " links, " & tbl("MLFC").Count & " laws, sent in " & Format$(Timer - t0, "0") & " s." & vbCrLf
+        msg = msg & UnitText(iu) & " " & unitMcbF & ": " & nP & " piles, " & tbl("NODE").Count & " nodes, " & tbl("ELNK").Count & " links, " & tbl("MLFC").Count & " laws, " & tbl("IEHG").Count & " hinge elements, sent in " & Format$(Timer - t0, "0") & " s." & vbCrLf & "  Hinges in every pile: " & hzTxt & "." & vbCrLf
         Prog UnitText(iu) & " read back"
-        resp = ReadBackCounts() & "  " & IterNote() & vbCrLf
+        resp = ReadBackCounts() & "  " & ReadBackValues() & "  " & IterNote() & vbCrLf
         msg = msg & "  " & resp
         If InStr(1, resp, "FAIL", vbBinaryCompare) > 0 Then StepKinematic = msg: Exit Function
         Prog UnitText(iu) & " analysis"
+        tRun = DateAdd("s", -2, Now)
         tA = Analyse()
-        msg = msg & "  Analysis " & Format$(tA, "0") & " s." & vbCrLf
+        msg = msg & "  Analysis " & Format$(tA, "0") & " s." & vbCrLf & BigFiles(NoMcb(unitMcbF))
         Prog UnitText(iu) & " results"
-        Set resF = CreateObject("Scripting.Dictionary"): Set resW = CreateObject("Scripting.Dictionary"): Set resR = CreateObject("Scripting.Dictionary")
-        msg = msg & "  " & ReadDead() & vbCrLf
-        If pushX Then msg = msg & "  " & ReadPush("X") & "; " & ReadHead("X") & vbCrLf
-        If pushY Then msg = msg & "  " & ReadPush("Y") & "; " & ReadHead("Y") & vbCrLf
-        Prog UnitText(iu) & " files"
-        msg = msg & "  " & WriteResults() & "  " & WriteHeads(iu)
+        msg = msg & UnitResults(iu, NoMcb(unitMcbF), tRun, True)
     Next iu
     n = 1
     For iu = 1 To nU
@@ -695,6 +761,27 @@ Private Function StepKinematic() As String
     msg = msg & ShowUnit(uName(n)) & vbCrLf
     StepKinematic = "Kinematic models: " & nU & "." & vbCrLf & msg & "OK"
 End Function
+
+' results of one pier: every push read and checked, then its files
+Private Function UnitResults(ByVal u As Long, ByVal base As String, ByVal t0 As Date, ByVal live As Boolean) As String
+    Dim msg As String
+    Set resF = CreateObject("Scripting.Dictionary"): Set resW = CreateObject("Scripting.Dictionary"): Set resR = CreateObject("Scripting.Dictionary")
+    Set kLog = New Collection
+    If pushX Then msg = msg & "  " & EvalCase("X", base, t0, live) & vbCrLf
+    If pushY Then msg = msg & "  " & EvalCase("Y", base, t0, live) & vbCrLf
+    msg = msg & "  " & DeadCheck() & vbCrLf
+    UnitResults = msg & "  " & WriteResults() & "  " & WriteHeads(u)
+    WriteControl
+End Function
+
+' checks of every step (kN, kNm, mrad)
+Private Sub WriteControl()
+    Dim c As Variant, s As String
+    s = "# unit=" & uName(curU) & "; kin=" & unitMcbF & "; steps=" & nStep & "+" & nStep & "; module=" & SCRIPT_ID & " " & SCRIPT_VERSION & vbLf & _
+        "dir;step;pile_force_gap_kN;pile_moment_gap_kNm;sum_X_kN;sum_Y_kN;sum_Z_gap_kN;stable;hinges_past_peak;hinge_moment_max_kNm;hinge_rot_civil_mrad;hinge_rot_own_mrad;no_hinge_M_to_yield" & vbLf
+    For Each c In kLog: s = s & c & vbLf: Next c
+    WriteUtf8NoBom SnapFolder() & "\kontrol_" & UnitTag(curU) & ".csv", s
+End Sub
 
 ' analysis control of the new model, for the report: the link iteration may depend on it (not measured)
 Private Function IterNote() As String
@@ -774,15 +861,16 @@ Private Function StepSprings(ByVal gate As Long, ByVal vert As Long) As String
     SendChunked "db/NSPR", body
     Prog "read back"
     msg = SpringCheck(body)
-    Av(K_S_YAY) = nm & " | " & Format$(Now, "yyyy-mm-dd hh:nn") & " | " & IIf(gate = 1, IIf(keqAvg, "k_eq ort.", "k_eq"), "y_EQ") & " | " & IIf(vert = 1, "z0", "z_EQ")
+    Av(K_S_YAY) = nm & " | " & Format$(Now, "yyyy-mm-dd hh:nn") & " | " & IIf(gate = 1, IIf(keqAvg, "k_eq ort.", "k_eq") & IIf(keqLow = 2 And nLow(1) + nLow(2) + nLow(3) + nLow(4) > 0, " (hareketsiz y_EQ)", ""), "y_EQ") & " | " & IIf(vert = 1, "z0", "z_EQ")
     StepSprings = "Springs into " & nm & IIf(pierRoute, " (" & UnitList() & ", each its own)", "") & ": " & n & " pile nodes, gate " & gate & IIf(gate = 1, IIf(keqAvg, " (kinematic k_eq, depth average on every pile)", " (kinematic k_eq per pile)"), " (typed y_EQ)") & _
-                  ", vertical " & IIf(vert = 1, "initial", "typed z_EQ") & "." & vbCrLf & msg & vbCrLf & _
+                  ", vertical " & IIf(vert = 1, "initial", "typed z_EQ") & "." & vbCrLf & IIf(gate = 1, LowText() & vbCrLf, "") & msg & vbCrLf & _
                   "The model is not saved: save it in Civil NX after checking." & vbCrLf & IIf(InStr(1, msg, "FAIL", vbBinaryCompare) > 0, "", "OK")
 End Function
 
 ' springs of every pier of the group; gate 1 takes the sheet's results (one pile group) or each pier's own results file
 Private Function GroupSprings(ByVal gate As Long, ByVal vert As Long) As String
     Dim u As Long, s As String, v As Variant, r0 As Range
+    Erase nLow
     For u = 1 To nU
         SelectUnit u
         If gate = 1 Then
@@ -802,13 +890,23 @@ End Function
 ' NSPR records "<node>":{...} joined by commas
 Private Function SpringBody(ByVal gate As Long, ByVal vert As Long, v As Variant) As String
     Dim kx As Object, ky As Object, i As Long, p As Long, s As Long, k As Long, key As String
-    Dim sdx As Double, sdy As Double, kz As Double, d As Double, c As Long, buf() As String, nb As Long, rx As Long, ry As Long
+    Dim sdx As Double, sdy As Double, kz As Double, d As Double, c As Long, buf() As String, nb As Long, rx As Long, ry As Long, s0 As String
     stage = "SpringBody"
     Set kx = CreateObject("Scripting.Dictionary"): Set ky = CreateObject("Scripting.Dictionary")
     If gate = 1 Then
         For i = 1 To UBound(v, 1)
             key = CLng(v(i, 2)) & "|" & CLng(v(i, 3)) & "|" & CLng(v(i, 4))
             kx(key) = CDbl(v(i, 19)): ky(key) = CDbl(v(i, 20))
+            ' a node without a k_eq of its own (note of step 2) takes the picked stiffness (LowK), before any averaging
+            s0 = CStr(v(i, 22))
+            If InStr(1, s0, "X: ", vbBinaryCompare) > 0 Then
+                kx(key) = LowK(CDbl(v(i, 8)), pmX(Min4(UBound(rowX) - CLng(v(i, 2)) + 1)))
+                If InStr(1, s0, "X: back", vbBinaryCompare) > 0 Then nLow(2) = nLow(2) + 1 Else nLow(1) = nLow(1) + 1
+            End If
+            If InStr(1, s0, "Y: ", vbBinaryCompare) > 0 Then
+                ky(key) = LowK(CDbl(v(i, 8)), pmY(Min4(UBound(rowY) - CLng(v(i, 3)) + 1)))
+                If InStr(1, s0, "Y: back", vbBinaryCompare) > 0 Then nLow(4) = nLow(4) + 1 Else nLow(3) = nLow(3) + 1
+            End If
         Next i
         If keqAvg Then DepthMean kx: DepthMean ky
     End If
@@ -837,6 +935,23 @@ Private Function SpringBody(ByVal gate As Long, ByVal vert As Long, v As Variant
     Next p
     ReDim Preserve buf(1 To nb)
     SpringBody = Join(buf, ",")
+End Function
+
+' p-y stiffness (kN/m2) of a node without k_eq: starting stiffness x the front factor of step 2 (0.90 at most),
+' or the curve at its typed y_EQ x the front factor of the sheet
+Private Function LowK(ByVal d As Double, ByVal f As Double) As Double
+    Dim c As Long
+    c = NearestCurve(d)
+    If keqLow = 2 Then
+        If pyYeq(c) <= 0 Then pyYeq(c) = PyNumC(ws.Cells(pyRow(c) + 1, PYC + 3), "y_EQ of the p-y curve at " & JN(pyD(c)) & " m", True)
+        LowK = CurveSecant(c, pyYeq(c)) * f
+    Else
+        LowK = CurveInitial(c) * PmUse(f)
+    End If
+End Function
+
+Private Function LowText() As String
+    LowText = "p-y of nodes without k_eq (" & IIf(keqLow = 2, "typed y_EQ", "starting stiffness") & " x Pm): hardly moving " & nLow(1) & " (X), " & nLow(3) & " (Y); moving backwards " & nLow(2) & " (X), " & nLow(4) & " (Y)."
 End Function
 
 ' every value = the mean of all piles at its depth index (key i|j|s)
@@ -961,7 +1076,7 @@ Private Sub ReadSettings()
     dlCases = dlTyped
     ' row 'Once dusey yuk' is not read: every case holds the dead loads (owner 2026-12-18 / 19)
     nStep = CLng(AvNum(K_NSTEP, "number of load steps"))
-    If nStep < 1 Or nStep > 999 Then Err.Raise vbObjectError + 35, , ws.Name & ": the number of load steps must be 1 to 999."
+    If nStep < 1 Or nStep > 500 Then Err.Raise vbObjectError + 35, , ws.Name & ": the number of load steps must be 1 to 500 (20 = 20 for the head loads + 20 for the ground push)."
     t = Fold(AvTxt(K_PUSH, "X+Y"))
     pushX = (InStr(1, t, "X", vbBinaryCompare) > 0)
     pushY = (InStr(1, t, "Y", vbBinaryCompare) > 0)
@@ -1008,7 +1123,7 @@ Private Sub ReadCurves(ByVal needYeq As Boolean, ByVal needZeq As Boolean)
         pmX(k) = PyNumC(ws.Cells(PY_A0 + 5, PYC + k), "Pm X row " & k, True)
         pmY(k) = PyNumC(ws.Cells(PY_A0 + 7, PYC + k), "Pm Y row " & k, True)
     Next k
-    ReDim pyD(1 To PY_NC): ReDim pyNp(1 To PY_NC): ReDim pyY(1 To PY_NC, 1 To PY_NPT): ReDim pyP(1 To PY_NC, 1 To PY_NPT): ReDim pyYeq(1 To PY_NC)
+    ReDim pyD(1 To PY_NC): ReDim pyNp(1 To PY_NC): ReDim pyY(1 To PY_NC, 1 To PY_NPT): ReDim pyP(1 To PY_NC, 1 To PY_NPT): ReDim pyYeq(1 To PY_NC): ReDim pyRow(1 To PY_NC)
     pyN = 0: lastD = -1
     For n = 1 To PY_NC
         r = PY_B0 + 1 + (n - 1) * PY_CR
@@ -1019,7 +1134,7 @@ Private Sub ReadCurves(ByVal needYeq As Boolean, ByVal needZeq As Boolean)
             dep = PyNumC(ws.Cells(r + 1, PYC + 1), what & " depth", False)
             If dep < 0 Or dep <= lastD + EPS Then Err.Raise vbObjectError + 72, , what & ": depth " & JN(dep) & " m must be >= 0 and increase."
             If np < 2 Then Err.Raise vbObjectError + 72, , what & " has fewer than 2 points."
-            pyN = pyN + 1: pyD(pyN) = dep: lastD = dep: pyNp(pyN) = np
+            pyN = pyN + 1: pyD(pyN) = dep: lastD = dep: pyNp(pyN) = np: pyRow(pyN) = r
             For i = 1 To np: pyY(pyN, i) = ys(i): pyP(pyN, i) = ps(i): Next i
             If needYeq Then pyYeq(pyN) = PyNumC(ws.Cells(r + 1, PYC + 3), what & " y_EQ", True)
         End If
@@ -1616,6 +1731,441 @@ Private Function IndexD(a() As Double, ByVal v As Double) As Long
 End Function
 
 ' ============================================================================
+'  pile hinges: steel of the pile, places, fiber section (TKDY 7.2.4, Annex 5A)
+' ============================================================================
+' steel block of the sheet (M_KIN_DONATI); curves with the expected strengths 1.3 fck / 1.2 fyk (5.4.1.5)
+Private Sub ReadSteel()
+    Dim r As Range, v(0 To 7) As Variant, k As Long, nm As Variant, s As String, rb As Double, t As Long, sp As Double, fe As Double, x As Double, ac As Double
+    stage = "ReadSteel"
+    nm = Array("bar count", "bar diameter (mm)", "spiral diameter (mm)", "spiral spacing top (mm)", "spiral spacing deeper (mm)", "clear cover to the spiral (mm)", "concrete class (C30)", "steel class (B420C / B500C)")
+    Set r = McAnchor(ws, N_DONATI, A_DONATI, True)
+    If r.Cells.Count < 8 Then Err.Raise vbObjectError + 59, , "Name " & N_DONATI & " on " & ws.Name & " must hold 8 cells."
+    For k = 0 To 7
+        v(k) = r.Cells(k + 1, 1).Value
+        If CellTxt(v(k)) = "" Then Err.Raise vbObjectError + 59, , ws.Name & "!" & r.Cells(k + 1, 1).Address(False, False) & ": type the pile steel, " & nm(k) & ". The kinematic run has hinges in every pile and needs it."
+        If k < 6 Then
+            If Not IsNumeric(v(k)) Then Err.Raise vbObjectError + 59, , ws.Name & "!" & r.Cells(k + 1, 1).Address(False, False) & " (" & nm(k) & ") must be a number."
+            If CDbl(v(k)) <= 0 Then Err.Raise vbObjectError + 59, , ws.Name & "!" & r.Cells(k + 1, 1).Address(False, False) & " (" & nm(k) & ") must be > 0."
+        End If
+    Next k
+    stNB = CLng(v(0)): stDB = v(1) / 1000#: stDS = v(2) / 1000#: stCV = v(5) / 1000#
+    s = Fold(CellTxt(v(6)))
+    If Left$(s, 1) = "C" Then s = Mid$(s, 2)
+    stFck = Val(s)
+    If stFck < 16 Or stFck > 60 Then Err.Raise vbObjectError + 59, , ws.Name & ": concrete class '" & CellTxt(v(6)) & "' of the pile is not read (C30)."
+    Select Case Fold(CellTxt(v(7)))
+        Case "B420C": stFy = 1.2 * 420000#: stFu = 1.2 * 550000#       ' fsu of Table 5A.1, raised like fsy (owner 2026-12-20)
+        Case "B500C": stFy = 1.2 * 500000#: stFu = 1.2 * 650000#
+        Case Else: Err.Raise vbObjectError + 59, , ws.Name & ": steel class '" & CellTxt(v(7)) & "' of the pile is not B420C or B500C (TKDY Table 5A.1)."
+    End Select
+    stDo = gD - 2 * stCV - stDS: rb = gD / 2 - stCV - stDS - stDB / 2
+    If CDbl(v(0)) <> stNB Or stNB < 6 Or rb <= stDB Then Err.Raise vbObjectError + 59, , ws.Name & ": the pile steel does not fit D = " & JN(gD) & " m (at least 6 bars, inside the cover)."
+    If 2 * M_PI * rb / stNB <= stDB Then Err.Raise vbObjectError + 59, , ws.Name & ": " & stNB & " bars of " & JN(CDbl(v(1))) & " mm do not fit on one ring."
+    stFco = 1300# * stFck: stEc = 5000# * Sqr(1.3 * stFck) * 1000#
+    nSec = IIf(Abs(v(3) - v(4)) < 0.001, 1, 2)
+    For t = 1 To 2
+        sp = v(2 + t) / 1000#
+        If sp >= stDo Then Err.Raise vbObjectError + 59, , ws.Name & ": the spiral spacing is larger than the spiral."
+        ac = stNB * M_PI * stDB ^ 2 / 4 / (M_PI * stDo ^ 2 / 4)
+        scS(t) = sp
+        scRho(t) = 4 * M_PI * stDS ^ 2 / 4 / (stDo * sp)                              ' (5A.9)
+        scKe(t) = (1 - sp / 2 / stDo) / (1 - ac)                                    ' (5A.10b)
+        If scKe(t) > 1 Then Warn "Spiral spacing " & JN(CDbl(v(2 + t))) & " mm: ke of TKDY (5A.10b) is " & Format$(scKe(t), "0.000") & " (over 1)."
+        fe = 0.5 * scKe(t) * scRho(t) * stFy: scFl(t) = fe                          ' (5A.8)
+        x = 2.254 * Sqr(1 + 7.94 * fe / stFco) - 2 * fe / stFco - 1.254             ' (5A.7)
+        scFcc(t) = x * stFco: scEcc(t) = 0.002 * (1 + 5 * (x - 1))
+        scEcu(t) = 0.0035 + 0.07 * Sqr(scKe(t) * scRho(t) * stFy / stFco)           ' (5.4b)
+    Next t
+    SectionFibers rb
+End Sub
+
+' fibers of the own section calculation: 44 sectors x (1 cover ring + 8 core rings) and the bars; pairs of equal height are one fiber
+Private Sub SectionFibers(ByVal rb As Double)
+    Dim i As Long, j As Long, n As Long, r0 As Double, r1 As Double, h As Double, c As Double, rc As Double
+    rc = stDo / 2: h = M_PI / 44
+    fbN = 9 * 22 + stNB \ 2 + 1
+    ReDim fbA(1 To fbN): ReDim fbZ(1 To fbN): ReDim fbM(1 To fbN)
+    For i = 0 To 8
+        If i = 0 Then r0 = rc: r1 = gD / 2 Else r0 = rc * (i - 1) / 8: r1 = rc * i / 8
+        c = 2 / 3 * (r1 ^ 3 - r0 ^ 3) / (r1 ^ 2 - r0 ^ 2) * Sin(h) / h
+        For j = -11 To 10
+            n = n + 1
+            fbA(n) = 2 * (r1 ^ 2 - r0 ^ 2) * h: fbZ(n) = c * Sin((2 * j + 1) * h): fbM(n) = IIf(i = 0, 1, 2)
+        Next j
+    Next i
+    For i = 0 To stNB \ 2
+        n = n + 1
+        fbA(n) = M_PI * stDB ^ 2 / 4 * IIf(i = 0 Or 2 * i = stNB, 1, 2): fbZ(n) = rb * Cos(2 * M_PI * i / stNB): fbM(n) = 0
+    Next i
+    Set tbIx = CreateObject("Scripting.Dictionary")
+    tbN = 0
+    ReDim tbM(0 To NKG, 1 To 40): ReDim tbEA(0 To NKG, 1 To 40): ReDim tbES(0 To NKG, 1 To 40): ReDim tbEI(0 To NKG, 1 To 40)
+    ReDim tbLm(1 To 40): ReDim tbY(1 To 40)
+End Sub
+
+' stress and tangent of a fiber (material 0 steel, 1 cover, 2 core of section t); compression +
+Private Sub FiberLaw(ByVal m As Long, ByVal t As Long, ByVal e As Double, ByRef f As Double, ByRef et As Double)
+    Dim a As Double, q As Double
+    f = 0: et = 0
+    If m = 0 Then
+        a = Abs(e)
+        If a <= stFy / ESTEEL Then
+            f = ESTEEL * a: et = ESTEEL
+        ElseIf a <= 0.008 Then
+            f = stFy
+        ElseIf a <= 0.08 Then
+            q = (0.08 - a) / 0.072
+            f = stFu - (stFu - stFy) * q * q: et = 2 * (stFu - stFy) * q / 0.072
+        End If
+        If e < 0 Then f = -f
+    ElseIf e > 0 Then
+        If m = 2 Then
+            If e <= scEcu(t) Then Mander e, scFcc(t), scEcc(t), f, et
+        ElseIf e <= 0.004 Then
+            Mander e, stFco, 0.002, f, et
+        ElseIf e < 0.005 Then                       ' cover: straight to zero between 0.004 and 0.005
+            Mander 0.004, stFco, 0.002, f, et
+            et = -f / 0.001: f = f * (0.005 - e) / 0.001
+        End If
+    End If
+End Sub
+
+Private Sub Mander(ByVal e As Double, ByVal fcc As Double, ByVal ecc As Double, ByRef f As Double, ByRef et As Double)
+    Dim r As Double, x As Double, xr As Double, d As Double
+    r = stEc / (stEc - fcc / ecc): x = e / ecc: xr = x ^ r: d = r - 1 + xr
+    f = fcc * x * r / d: et = fcc * r * (r - 1) * (1 - xr) / d ^ 2 / ecc
+End Sub
+
+' moment at axial force N (compression +) and curvature k: e0 goes in and out; tangents, largest bar strain; True = converged
+Private Function SecMK(ByVal t As Long, ByVal n As Double, ByVal k As Double, ByRef e0 As Double, ByRef m As Double, ByRef ea As Double, ByRef es As Double, ByRef ei As Double, ByRef eb As Double) As Boolean
+    Dim it As Long, i As Long, e As Double, f As Double, et As Double, r As Double, x As Double
+    For it = 1 To 300
+        r = n: m = 0: ea = 0: es = 0: ei = 0: eb = 0
+        For i = 1 To fbN
+            e = e0 + k * fbZ(i)
+            FiberLaw fbM(i), t, e, f, et
+            x = f * fbA(i): r = r - x: m = m + x * fbZ(i)
+            x = et * fbA(i): ea = ea + x: x = x * fbZ(i): es = es + x: ei = ei + x * fbZ(i)
+            If fbM(i) = 0 Then If Abs(e) > eb Then eb = Abs(e)
+        Next i
+        If Abs(r) < 0.000001 Then SecMK = True: Exit Function
+        x = r / IIf(ea > 100000#, ea, 100000#)
+        If x > 0.0002 Then x = 0.0002
+        If x < -0.0002 Then x = -0.0002
+        e0 = e0 + x
+    Next it
+End Function
+
+Private Function KappaG(ByVal j As Long) As Double
+    If j <= 70 Then KappaG = j * 0.0002 Else KappaG = 0.014 + 0.0005 * (j - 70)
+    KappaG = KappaG * 1.2 / gD
+End Function
+
+' moment table of section t at N rounded to 100 kN: rows up to the first fall of the moment, first yield moment (bar strain fy / Es)
+Private Function SecTab(ByVal t As Long, ByVal n As Double) As Long
+    Dim i As Long, key As Long, j As Long, e0 As Double, m As Double, ea As Double, es As Double, ei As Double, eb As Double, m0 As Double, eb0 As Double, y As Double, ended As Boolean, at As Double
+    i = Int(n / 100# + 0.5): key = t * 1000000 + i
+    If tbIx.Exists(key) Then SecTab = tbIx(key): Exit Function
+    If tbN = UBound(tbLm) Then
+        j = tbN + 40
+        ReDim Preserve tbM(0 To NKG, 1 To j): ReDim Preserve tbEA(0 To NKG, 1 To j): ReDim Preserve tbES(0 To NKG, 1 To j): ReDim Preserve tbEI(0 To NKG, 1 To j)
+        ReDim Preserve tbLm(1 To j): ReDim Preserve tbY(1 To j)
+    End If
+    tbN = tbN + 1: SecTab = tbN: tbIx(key) = tbN
+    For j = 1 To fbN: at = at + fbA(j): Next j
+    e0 = i * 100# / (at * 30000000#): y = -1: tbLm(tbN) = -1
+    For j = 0 To NKG
+        If Not SecMK(t, i * 100#, KappaG(j), e0, m, ea, es, ei, eb) Then Exit For
+        If j > 0 And Not ended Then ended = (m <= m0)
+        If y < 0 And j > 0 And eb >= stFy / ESTEEL Then y = m0 + (m - m0) * (stFy / ESTEEL - eb0) / (eb - eb0)
+        If Not ended Then tbLm(tbN) = j: tbM(j, tbN) = m: tbEA(j, tbN) = ea: tbES(j, tbN) = es: tbEI(j, tbN) = ei
+        If ended And y >= 0 Then Exit For
+        m0 = m: eb0 = eb
+    Next j
+    If tbLm(tbN) < 0 Then Err.Raise vbObjectError + 46, , UnitText(curU) & ": a pile axial force of " & i * 100 & " kN (compression +) is more than the pile section with the typed steel can carry."
+    m = tbM(tbLm(tbN), tbN)
+    If y < 0 Or y > m Then y = m
+    tbY(tbN) = y
+End Function
+
+' places of the hinges along a pile of the selected pier (the same in every pile) and the node / element layout:
+' top Lp / 2 with Lp = 0.044 fye db (7.2.4.2); D at every t-z boundary (7.2.4.3) and where the ground movement jumps
+' (over 10 % of the head movement and 5 mm within one metre, the steepest metre; foundations.md 2026-12-20)
+Private Sub PileLayout()
+    Dim zn As Collection, z As Variant, L As Long, tip As Double, a As Double, b As Double, lt As Double, i As Long, j As Long, p As Long, q As Long, s As Long, ns As Long
+    Dim ja() As Double, jd() As Double, nJ As Long, dd As Long, t As Double, cut() As Double, nc As Long, best As Long, hit As Boolean, id As Long
+    stage = "PileLayout " & UnitText(curU)
+    ns = nPN \ nP - 1: tip = pDep(1, ns)
+    For p = 1 To nP
+        For s = 1 To ns
+            If Abs(sNX(sNid(pNode(p, s))) - pX(p)) > 0.001 Or Abs(sNY(sNid(pNode(p, s))) - pY(p)) > 0.001 Then Err.Raise vbObjectError + 53, , "Pile " & pHead(p) & " is not vertical: the kinematic run with hinges is for vertical piles."
+        Next s
+    Next p
+    lt = Round(0.044 * stFy / 1000# * stDB * 1000# / 2000#, 3)
+    Set zn = New Collection
+    hzTxt = "top " & JN(lt) & " m"
+    ' t-z boundaries; two that touch are one longer hinge
+    a = -1: b = -1
+    For L = 1 To tzN
+        If L < tzN And tzBot(L) < tip - 0.001 Then
+            If tzBot(L) - gD / 2 < b - EPS Then
+                b = tzBot(L) + gD / 2
+            Else
+                If b > 0 Then AddZone zn, a, b, lt, tip, "t-z"
+                a = tzBot(L) - gD / 2: b = tzBot(L) + gD / 2
+            End If
+        End If
+    Next L
+    If b > 0 Then AddZone zn, a, b, lt, tip, "t-z"
+    ' jumps of the ground movement, the steepest first
+    ReDim ja(1 To 4 * pfN + 4): ReDim jd(1 To 4 * pfN + 4)
+    For dd = 1 To 2
+        If (dd = 1 And pushX) Or (dd = 2 And pushY) Then JumpMetres dd, tip, ja, jd, nJ
+    Next dd
+    Do
+        best = 0
+        For i = 1 To nJ
+            If jd(i) > 0 Then
+                If best = 0 Then
+                    best = i
+                ElseIf jd(i) > jd(best) + 0.000000000001 Then
+                    best = i
+                End If
+            End If
+        Next i
+        If best = 0 Then Exit Do
+        jd(best) = 0
+        a = ja(best) + 0.5 - gD / 2: b = ja(best) + 0.5 + gD / 2: hit = (a < lt - EPS)
+        For Each z In zn
+            If a < z(1) - EPS And b > z(0) + EPS Then hit = True
+        Next z
+        If Not hit Then AddZone zn, a, b, lt, tip, "ground movement"
+    Loop
+    ' cuts of the elements; one closer than 0.05 m to a node of the model takes the node
+    nc = 0: ReDim cut(0 To 2 * zn.Count + 1)
+    cut(0) = SnapCut(lt, tip)
+    ReDim zoA(0 To zn.Count): ReDim zoB(0 To zn.Count)
+    zoA(0) = 0: zoB(0) = cut(0)
+    For i = 1 To zn.Count
+        zoA(i) = SnapCut(zn(i)(0), tip): zoB(i) = SnapCut(zn(i)(1), tip)
+        cut(2 * i - 1) = zoA(i): cut(2 * i) = zoB(i): nc = 2 * i
+    Next i
+    ' layout: nodes of the model and cuts by depth
+    ReDim zL(0 To ns + nc + 1): ReDim sL(0 To ns + nc + 1)
+    nL = -1
+    For s = 0 To ns
+        nL = nL + 1: zL(nL) = pDep(1, s): sL(nL) = s
+    Next s
+    For i = 0 To nc
+        hit = False
+        For j = 0 To nL
+            If Abs(zL(j) - cut(i)) < 0.0005 Then hit = True
+        Next j
+        If Not hit Then
+            j = nL
+            Do While zL(j) > cut(i): zL(j + 1) = zL(j): sL(j + 1) = sL(j): j = j - 1: Loop
+            zL(j + 1) = cut(i): sL(j + 1) = -1: nL = nL + 1
+        End If
+    Next i
+    ReDim hL(0 To nL): hzN = 0
+    For q = 1 To nL
+        t = (zL(q - 1) + zL(q)) / 2
+        For i = 0 To zn.Count
+            If t > zoA(i) And t < zoB(i) Then hL(q) = IIf(i = 0 Or nSec = 1, 1, 2)
+        Next i
+        If hL(q) > 0 Then hzN = hzN + 1
+    Next q
+    ReDim eNode(1 To nP, 0 To nL): ReDim eElem(1 To nP, 0 To nL): ReDim eUp(1 To nP, 0 To nL)
+    id = 0
+    For p = 1 To nP
+        s = -1
+        For q = 0 To nL
+            If sL(q) >= 0 Then
+                s = sL(q): eNode(p, q) = pNode(p, s)
+            Else
+                eNode(p, q) = SER_SPLIT + id: id = id + 1
+            End If
+        Next q
+        For q = 1 To nL
+            If sL(q - 1) >= 0 Then s = sL(q - 1): eElem(p, q) = pElem(p, s) Else eElem(p, q) = eNode(p, q - 1)
+            If pElem(p, s) >= SER_SPLIT Then Err.Raise vbObjectError + 58, , "Pile element " & pElem(p, s) & " is " & SER_SPLIT & " or more: the split elements take these numbers."
+            eUp(p, q) = (CLng(Val(sEl(pElem(p, s))(1)(0))) <> pNode(p, s))        ' the element runs upward
+        Next q
+    Next p
+End Sub
+
+' one deeper hinge: under the top hinge, above the tip; its text for the report
+Private Sub AddZone(zn As Collection, ByVal a As Double, ByVal b As Double, ByVal lt As Double, ByVal tip As Double, ByVal what As String)
+    If a < lt Then Warn UnitText(curU) & ": the hinge at " & JN(Round((a + b) / 2, 3)) & " m (" & what & ") touches the top hinge: it starts under it.": a = lt
+    If b > tip Then b = tip
+    If b - a < 0.05 Then Exit Sub
+    zn.Add Array(Round(a, 3), Round(b, 3))
+    hzTxt = hzTxt & ", " & JN(Round(a, 3)) & "-" & JN(Round(b, 3)) & " m (" & what & ")"
+End Sub
+
+Private Function SnapCut(ByVal z As Double, ByVal tip As Double) As Double
+    Dim s As Long
+    s = CLng(Round(z / segL))
+    SnapCut = Round(z, 3)
+    If Abs(z - s * segL) < 0.05 Then SnapCut = Round(s * segL, 6)
+    If SnapCut > tip Then SnapCut = tip
+End Function
+
+' metres [a, a + 1] where the ground movement changes by more than 10 % of the head value and 5 mm; metres that follow each other give one, the steepest
+Private Sub JumpMetres(ByVal dd As Long, ByVal tip As Double, ja() As Double, jd() As Double, ByRef jn As Long)
+    Dim c() As Double, n As Long, i As Long, j As Long, t As Double, u0 As Double, du As Double, runOn As Boolean, lastA As Double
+    ReDim c(1 To 2 * pfN)
+    For i = 1 To pfN
+        For j = 0 To 1
+            t = pfD(i) - j
+            If t >= -EPS And t + 1 <= tip + EPS And t + 1 <= pfD(pfN) + EPS Then n = n + 1: c(n) = t
+        Next j
+    Next i
+    For i = 2 To n
+        t = c(i): j = i - 1
+        Do While j >= 1
+            If c(j) > t Then c(j + 1) = c(j): j = j - 1 Else Exit Do
+        Loop
+        c(j + 1) = t
+    Next i
+    u0 = Abs(ProfileAt(0, dd))
+    For i = 1 To n
+        du = Abs(ProfileAt(c(i) + 1, dd) - ProfileAt(c(i), dd))
+        If du > 0.1 * u0 And du >= 0.005 Then
+            If runOn And c(i) - lastA <= 1 + EPS Then
+                If du > jd(jn) + 0.000000000001 Then ja(jn) = c(i): jd(jn) = du
+            Else
+                jn = jn + 1: ja(jn) = c(i): jd(jn) = du
+            End If
+            runOn = True: lastA = c(i)
+        Else
+            runOn = False
+        End If
+    Next i
+End Sub
+
+' materials, fiber section(s), hinge property and its elements; bodies: tools/kinematic/measure/one_pile_fiber_th.json and
+' midas-nx/fixtures/fimp_article_examples.json (MANDER, PARKMD)
+Private Sub HingeTables()
+    Dim t As Long, p As Long, q As Long, fc As String, nm As String, k As String, pr As String, pk As String, rc As Double
+    stage = "HingeTables"
+    TAdd "FIMP", "1", "{""NAME"":""ST"",""MATL_TYPE"":""STEEL"",""HYS_MODEL"":""PM"",""STEEL"":{""PARKMD"":{""FY"":" & JN(stFy) & ",""FU"":" & JN(stFu) & ",""ES"":" & JN(ESTEEL) & ",""EPSILON_SH"":0.008,""EPSILON_SU"":0.08}}}"
+    ' cover: entered as confined concrete without confinement and a last strain of 0.005, which gives the TKDY curve; as unconfined
+    ' concrete Civil NX follows the tangent at 0.004 down to 0.0076 and does not use EPSILON_SP (measured 2026-12-20)
+    TAdd "FIMP", "2", "{""NAME"":""COVER"",""MATL_TYPE"":""CONC"",""HYS_MODEL"":""MANDER"",""CONC"":{""MANDER"":{""CONC_TYPE"":1," & _
+        """KE"":{""SC_REBAR_TYPE"":0,""OPT_ACC"":true,""ACC"":0,""OPT_AE"":true,""AE"":0,""OPT_KE"":true,""KE"":1,""OPT_FL"":true,""FL"":0.001}," & _
+        """CCS"":{""OPT_FCC"":true,""FCC"":" & JN(stFco) & ",""OPT_EPSILON_CC"":true,""EPSILON_CC"":0.002,""OPT_EPSILON_CY"":false,""EPSILON_CY"":0.002,""OPT_ENABLE_EPSILON_CU"":true,""USE_RHO_S"":false,""RHO_S"":0,""IDX_STEEL_MATERIAL"":0,""USE_EPSILON_CU"":true,""EPSILON_CU"":0.005}," & _
+        UcdJson() & "," & Field2(0) & "}}}"
+    rc = M_PI * stDo ^ 2 / 4
+    For t = 1 To nSec
+        TAdd "FIMP", CStr(2 + t), "{""NAME"":""CORE" & SecTag(t) & """,""MATL_TYPE"":""CONC"",""HYS_MODEL"":""MANDER"",""CONC"":{""MANDER"":{""CONC_TYPE"":1," & _
+            """KE"":{""SC_REBAR_TYPE"":3,""OPT_ACC"":false,""ACC"":" & JN(rc - stNB * M_PI * stDB ^ 2 / 4) & ",""OPT_AE"":false,""AE"":" & JN(rc * (1 - scS(t) / 2 / stDo)) & _
+            ",""OPT_KE"":true,""KE"":" & JN(scKe(t)) & ",""OPT_FL"":true,""FL"":" & JN(scFl(t)) & "}," & _
+            """CCS"":{""OPT_FCC"":true,""FCC"":" & JN(scFcc(t)) & ",""OPT_EPSILON_CC"":true,""EPSILON_CC"":" & JN(scEcc(t)) & ",""OPT_EPSILON_CY"":false,""EPSILON_CY"":" & JN(scEcc(t)) & _
+            ",""OPT_ENABLE_EPSILON_CU"":true,""USE_RHO_S"":false,""RHO_S"":" & JN(scRho(t)) & ",""IDX_STEEL_MATERIAL"":2,""USE_EPSILON_CU"":true,""EPSILON_CU"":" & JN(scEcu(t)) & "}," & _
+            UcdJson() & "," & Field2(t) & "}}}"
+    Next t
+    fc = FiberList()
+    For t = 1 To nSec
+        nm = """CORE" & SecTag(t) & """"
+        TAdd "FIBR", CStr(t), "{""NAME"":""PILE" & SecTag(t) & """,""SECT_KEY"":1,""ASSIGN_TYPE"":0,""FIMP_NAME"":[""ST"",""COVER""," & nm & "," & nm & "," & nm & "," & nm & "]," & _
+            """FIMP_COLOR"":[{""R"":200,""G"":60,""B"":60},{""R"":200,""G"":200,""B"":200},{""R"":120,""G"":120,""B"":120},{""R"":200,""G"":60,""B"":60},{""R"":200,""G"":200,""B"":200},{""R"":120,""G"":120,""B"":120}]," & _
+            """FIBR_BASE"":[" & fc & "],""OPT_MONITORED_FIBER"":false,""MONITORED_FIBER"":[0,0,0,0,0,0,0,0]}"
+    Next t
+    ' the numbers inside ALL_PROP are program defaults; a fiber hinge does not use them
+    pk = ",""YIELDSTRENGTHOPT"":0,""DEFORMDEFINETYPE"":1,""INITSTIFFNESS"":1,""PALPHADELTA"":0,""COMPONENTPROPS"":{""CRACKFORCE"":[0.5,0.5],""CRACKMOMENT"":[0.5,0.5],""YIELDFORCE"":[1,1],""YIELDMOMENT"":[1,1]," & _
+         """ULTIMATEFORCE"":[1,1],""ULTIMATEMOMENT"":[1,1],""YIELDDISP1ST"":[0.1,0.1],""YIELDROTN1ST"":[0.1,0.1],""YIELDDISP2ND"":[0.2,0.2],""YIELDROTN2ND"":[0.2,0.2],""YIELDDISP3RD"":[0.3,0.3],""YIELDROTN3RD"":[0.3,0.3]," & _
+         """STIFFRATIO1ST"":[0.5,0.5],""STIFFRATIO2ND"":[0.1,0.1],""DEFORMCAPACITY"":[[0.5,1,2,4,8],[0.5,1,2,4,8]]}}}"
+    For q = 1 To 6
+        pr = pr & "{""KINEMA"":{""SYMMETRIC"":" & IIf(q <= 3, 1, 0) & pk & ","
+    Next q
+    pr = pr & "{},{}"
+    For t = 1 To nSec
+        TAdd "IEHP", CStr(t), "{""NAME"":""HINGE" & SecTag(t) & """,""DESC"":"""",""DEFINITION"":""FIBER"",""HINGE_TYPE"":""DIST"",""INTERACTION_TYPE"":""NONE"",""MATERIAL_TYPE"":""RC"",""LOCATION"":""I""," & _
+            """USEIEHCLOCATION"":""AUTO"",""FIBER_AUTO_USER"":""USER"",""FIBER_KEY"":" & t & ",""SECT_KEY"":1,""USE_CONS_OUTPL"":0,""CONS_OUTPL"":false,""EXIST_IJ_PROP"":[false,false,false,false,false,false,false],""MULT_DATA"":[]," & _
+            """COMPONENT_DIR"":[true,false,false,false,true,true],""HYSTERESIS_MODEL"":[""KIN"",""KIN"",""KIN"",""KIN"",""KIN"",""KIN"","""","""",""""],""SECTION_NUM"":[5,5,5,5,5,5],""ALL_PROP"":[" & pr & "],""ALL_SUBPROP"":[" & pr & "]}"
+    Next t
+    For p = 1 To nP
+        For q = 1 To nL
+            If hL(q) > 0 Then TAdd "IEHG", CStr(eElem(p, q)), "{""PROP_NAME"":""HINGE" & SecTag(hL(q)) & """,""FIBER_NAME"":""PILE" & SecTag(hL(q)) & """}"
+        Next q
+    Next p
+End Sub
+
+Private Function SecTag(ByVal t As Long) As String
+    If nSec = 2 Then SecTag = IIf(t = 1, "_UST", "_ALT")
+End Function
+
+Private Function UcdJson() As String
+    UcdJson = """UCD"":{""OPT_FCO"":true,""FCO"":" & JN(stFco) & ",""OPT_EPSILON_CO"":true,""EPSILON_CO"":0.002,""OPT_EPSILON_CY"":true,""EPSILON_CY"":0.0014,""OPT_EPSILON_SP"":true,""EPSILON_SP"":0.005,""IDX_EC"":0,""EC"":" & JN(stEc) & ",""IDX_FT"":2,""FT"":0,""EPSILON_T"":0}"
+End Function
+
+' rebar data of the confinement (t = 0: none); read by the program only where a user flag is off
+Private Function Field2(ByVal t As Long) As String
+    Dim ab As Double, sp As Double, rh As Double
+    If t > 0 Then ab = stNB * M_PI * stDB ^ 2 / 4: sp = scS(t): rh = scRho(t)
+    Field2 = """FIELD_2"":{""nRectSectAutoorUser"":1,""nCircSectAutoorUser"":1,""dXdirectionbc"":0,""dXdirectionwxi"":0,""nXdirectionn"":0,""dYdirectiondc"":0,""dYdirectionwyj"":0,""nYdirectionm"":0,""dds"":" & JN(IIf(t > 0, stDo, 0)) & _
+        ",""nLongiRebarType"":" & IIf(t > 0, 1, 0) & ",""nLongiRebarNum"":" & IIf(t > 0, stNB, 0) & ",""strLongiRebarSize"":"""",""dLongiRebarArea"":" & JN(ab) & ",""bLongiRebarRatio"":false,""dLongiRebarRatio"":" & JN(IIf(t > 0, ab / (M_PI * stDo ^ 2 / 4), 0)) & _
+        ",""nGeneralRebarType"":" & IIf(t > 0, 1, 0) & ",""strGeneralRebarSize"":"""",""dGeneralRebarArea"":" & JN(IIf(t > 0, M_PI * stDS ^ 2 / 4, 0)) & ",""dHoopsSpaceS1"":" & JN(sp) & ",""dClearHoopsSpaceS2"":" & JN(IIf(t > 0, sp - stDS, 0)) & _
+        ",""nGeneralRebarNumX"":0,""nGeneralRebarNumY"":0,""dGeneralAsx"":0,""dGeneralAsy"":0,""bRectStrengthfyh"":false,""dRectStrengthfyh"":0,""bGeneralAsx"":false,""bGeneralAsy"":false,""bRectRatiopx"":false,""dRectRatiopx"":0," & _
+        """bRectRatiopy"":false,""dRectRatiopy"":0,""bRectStressflx"":false,""dRectStressflx"":0,""bRectStressfly"":false,""dRectStressfly"":0,""bCircularStrengthfyh"":false,""dCircularStrengthfyh"":" & JN(IIf(t > 0, stFy, 0)) & _
+        ",""bGeneralRebarArea"":false,""bCircularRatiops"":false,""dCircularRatiops"":" & JN(rh) & "}"
+End Function
+
+' fibers of db/FIBR (tools/kinematic/measure/fiber_section.py): 44 cover sectors, 8 x 44 core sectors, the bars
+Private Function FiberList() As String
+    Dim i As Long, j As Long, n As Long, r0 As Double, r1 As Double, h As Double, c As Double, rc As Double, rb As Double, a0 As Double, a1 As Double, am As Double, b() As String, py As String, pz As String
+    rc = stDo / 2: rb = gD / 2 - stCV - stDS - stDB / 2: h = M_PI / 44
+    ReDim b(1 To 9 * 44 + stNB)
+    For i = 0 To 8
+        If i = 0 Then r0 = rc: r1 = gD / 2 Else r0 = rc * (i - 1) / 8: r1 = rc * i / 8
+        c = 2 / 3 * (r1 ^ 3 - r0 ^ 3) / (r1 ^ 2 - r0 ^ 2) * Sin(h) / h
+        For j = 0 To 43
+            a0 = 2 * M_PI * j / 44: a1 = 2 * M_PI * (j + 1) / 44: am = (a0 + a1) / 2
+            If r0 > 0 Then
+                py = JN(r0 * Cos(a0)) & "," & JN(r1 * Cos(a0)) & "," & JN(r1 * Cos(a1)) & "," & JN(r0 * Cos(a1))
+                pz = JN(r0 * Sin(a0)) & "," & JN(r1 * Sin(a0)) & "," & JN(r1 * Sin(a1)) & "," & JN(r0 * Sin(a1))
+            Else
+                py = "0," & JN(r1 * Cos(a0)) & "," & JN(r1 * Cos(a1)): pz = "0," & JN(r1 * Sin(a0)) & "," & JN(r1 * Sin(a1))
+            End If
+            n = n + 1
+            b(n) = FiberRec(n, "", (r1 ^ 2 - r0 ^ 2) * h, c * Cos(am), c * Sin(am), IIf(i = 0, 1, 2), py, pz)
+        Next j
+    Next i
+    For i = 0 To stNB - 1
+        a0 = 2 * M_PI * i / stNB + M_PI / 2: n = n + 1
+        b(n) = FiberRec(n, "P" & JN(Round(stDB * 1000#, 3)), M_PI * stDB ^ 2 / 4, rb * Cos(a0), rb * Sin(a0), 0, "", "")
+    Next i
+    FiberList = Join(b, ",")
+End Function
+
+Private Function FiberRec(ByVal n As Long, ByVal bar As String, ByVal a As Double, ByVal y As Double, ByVal z As Double, ByVal m As Long, ByVal py As String, ByVal pz As String) As String
+    FiberRec = "{""FIBR_BASE_KEY"":" & n & ",""REBAR_NAME"":""" & bar & """,""AREA"":" & JN(a) & ",""CENTER_Y"":" & JN(y) & ",""CENTER_Z"":" & JN(z) & ",""FIBER_MATL_ID"":" & m & _
+               ",""AREA_CONSIDER_REBAR"":0,""OPT_IS_REBAR"":" & IIf(m = 0, "true", "false") & ",""POINT_Y"":[" & py & "],""POINT_Z"":[" & pz & "]}"
+End Function
+
+' one nonlinear static time history case per push: first half the head loads, second half the ground push
+' (bodies: tools/kinematic/measure/one_case_th.json). HINGE_OPT EL 0: with 1 the links are linear without a message
+Private Sub CaseTables()
+    Dim nc As String, n As Long, k As Long, q As Variant
+    nc = """NORM_CTRL"":{""DISP"":{""OPT_USE"":true,""VALUE"":0.0001},""FORCE"":{""OPT_USE"":true,""VALUE"":0.0001},""ENERGY"":{""OPT_USE"":false}},""STIFF_UPD_SCHEME"":1"
+    TAdd "THGC-M1", "1", "{""GEO_NONL_TYPE"":0,""INIT_LOAD_TYPE"":0,""INCREMENT_STEP"":{""NSTEP"":1,""OUT_TYPE"":0,""STEP_INC"":1},""ITER_PARAM"":{""PERMIT_FAIL"":false,""MAX_ITER"":50," & nc & _
+        ",""ITER_BEF_UPDATE"":5,""MAX_BISECT_LEVEL"":5,""SMART_BISECT"":false,""DIVERGENCE_THRESHOLD"":3,""LINE_SEARCH"":{""OPT_USE"":true,""LINE_SEARCH_OPT"":0,""START_ITER_NO"":3,""MAX_LINE_SEARCH_ITER"":4,""LINE_SEARCH_TOL"":0.5}}," & _
+        """IGNORE_ELEM"":false,""SEQ_LOAD_TYPE"":1,""HINGE_OPT"":{""PSPRING_SUP"":0,""EL"":0}}"
+    TAdd "THFC", "1", "{""NAME"":""HOLD"",""DESC"":"""",""iTYPE"":5,""GRAV"":9.806,""FUNCTYPE"":1,""iMETHOD"":0,""SCALE"":1,""aFUNCDATA"":[{""TIME"":0,""VALUE"":0},{""TIME"":0.5,""VALUE"":1},{""TIME"":1,""VALUE"":1}]}"
+    TAdd "THFC", "2", "{""NAME"":""LATE"",""DESC"":"""",""iTYPE"":5,""GRAV"":9.806,""FUNCTYPE"":1,""iMETHOD"":0,""SCALE"":1,""aFUNCDATA"":[{""TIME"":0,""VALUE"":0},{""TIME"":0.5,""VALUE"":0},{""TIME"":1,""VALUE"":1}]}"
+    For Each q In Array(Array(TH_X, LC_X, pushX), Array(TH_Y, LC_Y, pushY))
+        If q(2) Then
+            n = n + 1
+            TAdd "THIS-M1", CStr(n), "{""NAME"":""" & q(0) & """,""DESC"":"""",""OUTPUT_STEP"":1,""ANAL_CASE"":{""ANAL_TYPE"":1,""ANAL_METHOD"":2},""GEOM_NL_TYPE"":0,""NONL_CTRL_PARAM"":{""PERFORM_ITER"":true,""ITER_CTRL"":{""PERMIT_FAIL"":false,""MAX_ITER"":50," & nc & _
+                ",""MAX_BISECT_LEVEL"":5,""SMART_BISECT"":false,""DIVERGENCE_THRESHOLD"":3,""LINE_SEARCH"":{""OPT_USE"":true,""LINE_SEARCH_OPT"":0}}},""INC_CTRL"":{""INC_METHOD"":0,""SF"":1},""INIT_METHOD"":""INIT"",""USE_INIT_LOAD"":false,""INC_STEP"":" & 2 * nStep & "}"
+            k = k + 1: TAdd "THSL", CStr(k), "{""THIS_LCNAME"":""" & q(0) & """,""SLOAD"":""" & LC_DL & """,""THIS_FUNCNAME"":""HOLD"",""ATIME"":0,""SCALE"":1}"
+            k = k + 1: TAdd "THSL", CStr(k), "{""THIS_LCNAME"":""" & q(0) & """,""SLOAD"":""" & q(1) & """,""THIS_FUNCNAME"":""LATE"",""ATIME"":0,""SCALE"":1}"
+        End If
+    Next q
+End Sub
+
+' ============================================================================
 '  kinematic model payload (kin_model.payload)
 ' ============================================================================
 Private Sub TAdd(ByVal t As String, ByVal key As String, ByVal rec As String)
@@ -1627,7 +2177,9 @@ Private Sub BuildKinematic()
     Dim p As Long, s As Long, k As Long, ns As Long, e As Long, i As Long, nd As Variant, el As Variant
     Dim capN As Object, kk As Variant, nn As Long, c As Long, links As Variant, gAX As Long, gPX As Long, gAY As Long, gPY As Long, g As Long
     Dim funcs As Object, ek As Long, kz As Double, ux As Double, uy As Double, d As Double, x As Double, y As Double, z As Double, xc As Double, yc As Double
-    Dim f0 As String, pCap() As Long, sl As Object, fz As Object, mX As Object, mY As Object, v As String
+    Dim f0 As String, pCap() As Long, capS As Object, fz As Object, mX As Object, mY As Object
+    PileLayout
+    PmNote
     stage = "BuildKinematic"
     Set tbl = CreateObject("Scripting.Dictionary")
     ns = nPN \ nP - 1
@@ -1638,7 +2190,7 @@ Private Sub BuildKinematic()
                     """HORZ_OFFSET_OPT"":0,""USERDEF_OFFSET_YI"":0,""VERT_OFFSET_OPT"":0,""USERDEF_OFFSET_ZI"":0,""USE_SHEAR_DEFORM"":true," & _
                     """USE_WARPING_EFFECT"":false,""SHAPE"":""SR"",""DATATYPE"":2,""SECT_I"":{""vSIZE"":[" & JN(gD) & ",0,0,0,0,0,0,0,0,0]}}}"
     ReDim pCap(1 To nP)
-    Set sl = CreateObject("Scripting.Dictionary"): Set fz = CreateObject("Scripting.Dictionary")
+    Set capS = CreateObject("Scripting.Dictionary"): Set fz = CreateObject("Scripting.Dictionary")
     Set mX = CreateObject("Scripting.Dictionary"): Set mY = CreateObject("Scripting.Dictionary")
     If capPlates Then
         ' the footing plates; nothing above the cap is copied (owner 2026-12-18)
@@ -1666,19 +2218,19 @@ Private Sub BuildKinematic()
             fz(k) = fz(k) + dlP(p)
             ' a head beside its plate node (rigid link): the load keeps its place at the head
             mX(k) = mX(k) + dlP(p) * (pY(p) - sNY(sNid(k))): mY(k) = mY(k) - dlP(p) * (pX(p) - sNX(sNid(k)))
-            If k <> pHead(p) Then sl(k) = sl(k) & IIf(sl(k) = "", "", ",") & pHead(p)
+            If k <> pHead(p) Then capS(k) = capS(k) & IIf(capS(k) = "", "", ",") & pHead(p)
         Next p
     Else
         For p = 1 To nP: xc = xc + pX(p) / nP: yc = yc + pY(p) / nP: Next p
         TAdd "NODE", "1", "{""X"":" & JN(xc) & ",""Y"":" & JN(yc) & ",""Z"":" & JN(sNZ(sNid(pHead(1)))) & "}"
         For p = 1 To nP
-            sl(1) = sl(1) & IIf(sl(1) = "", "", ",") & pHead(p)
+            capS(1) = capS(1) & IIf(capS(1) = "", "", ",") & pHead(p)
             fz(1) = fz(1) + dlP(p)
             mX(1) = mX(1) + dlP(p) * (pY(p) - yc): mY(1) = mY(1) - dlP(p) * (pX(p) - xc)
         Next p
     End If
-    For Each kk In sl.Keys
-        TAdd "RIGD", CStr(kk), "{""ITEMS"":[{""ID"":1,""GROUP_NAME"":""KIN"",""DOF"":111111,""S_NODE"":[" & sl(kk) & "]}]}"
+    For Each kk In capS.Keys
+        TAdd "RIGD", CStr(kk), "{""ITEMS"":[{""ID"":1,""GROUP_NAME"":""KIN"",""DOF"":111111,""S_NODE"":[" & capS(kk) & "]}]}"
     Next kk
     TAdd "BNGR", "1", "{""NAME"":""KIN"",""AUTOTYPE"":0}"
     TAdd "SECF", "1", "{""ITEMS"":[{""ID"":1,""GROUP_NAME"":""KIN"",""AREA_SF"":1,""ASY_SF"":1,""ASZ_SF"":1,""IXX_SF"":1,""IYY_SF"":" & JN(gEI) & _
@@ -1687,10 +2239,13 @@ Private Sub BuildKinematic()
     ReDim gnMeta(1 To nPN)
     ek = 0
     For p = 1 To nP
-        For s = 0 To ns - 1
-            e = pElem(p, s): el = sEl(e)
-            TAdd "ELEM", CStr(e), "{""TYPE"":""BEAM"",""MATL"":1,""SECT"":1,""NODE"":[" & Join(el(1), ",") & "],""ANGLE"":" & JN(IIf(pierRoute, 0, el(2))) & ",""STYPE"":" & JN(el(3)) & "}"
-        Next s
+        For i = 1 To nL
+            If sL(i - 1) >= 0 Then s = sL(i - 1)
+            el = sEl(pElem(p, s)): nd = el(1)
+            nd(0) = CStr(eNode(p, i - IIf(eUp(p, i), 0, 1))): nd(1) = CStr(eNode(p, i - IIf(eUp(p, i), 1, 0)))
+            TAdd "ELEM", CStr(eElem(p, i)), "{""TYPE"":""BEAM"",""MATL"":1,""SECT"":1,""NODE"":[" & Join(nd, ",") & "],""ANGLE"":" & JN(IIf(pierRoute, 0, el(2))) & ",""STYPE"":" & JN(el(3)) & "}"
+            If sL(i) < 0 Then TAdd "NODE", CStr(eNode(p, i)), "{""X"":" & JN(pX(p)) & ",""Y"":" & JN(pY(p)) & ",""Z"":" & JN(Round(sNZ(sNid(pHead(p))) - zL(i), 6)) & "}"
+        Next i
         For s = 0 To ns
             k = pNode(p, s): d = pDep(p, s)
             CheckNo k
@@ -1707,7 +2262,7 @@ Private Sub BuildKinematic()
             GroundNode gAY, x, y - OFF, z
             GroundNode gPY, x, y + OFF, z
             c = NearestCurve(d)
-            links = Array(Array(k, gAX, 1#), Array(gPX, k, pmX(Min4(pRX(p)))), Array(k, gAY, 1#), Array(gPY, k, pmY(Min4(pRY(p)))))
+            links = Array(Array(k, gAX, 1#), Array(gPX, k, PmOf(p, 1)), Array(k, gAY, 1#), Array(gPY, k, PmOf(p, 2)))
             For i = 0 To 3
                 ek = ek + 1
                 MlLink ek, links(i)(0), links(i)(1), FuncId(funcs, c, CDbl(links(i)(2)))
@@ -1720,7 +2275,7 @@ Private Sub BuildKinematic()
             If pushY Then TAdd "SDSP", CStr(gAY), "{""ITEMS"":[{""ID"":1,""LCNAME"":""" & LC_Y & """,""GROUP_NAME"":"""",""VALUES"":[{""OPT_FLAG"":false,""DISPLACEMENT"":0}" & _
                                   ",{""OPT_FLAG"":true,""DISPLACEMENT"":" & JN(uy) & "},{""OPT_FLAG"":false,""DISPLACEMENT"":0},{""OPT_FLAG"":false,""DISPLACEMENT"":0}" & _
                                   ",{""OPT_FLAG"":false,""DISPLACEMENT"":0},{""OPT_FLAG"":false,""DISPLACEMENT"":0}]}]}"
-            gnMeta((p - 1) * (ns + 1) + s + 1) = Array(p, s, c, pmX(Min4(pRX(p))), pmY(Min4(pRY(p))), ux, uy, kz)
+            gnMeta((p - 1) * (ns + 1) + s + 1) = Array(p, s, c, PmOf(p, 1), PmOf(p, 2), ux, uy, kz)
         Next s
     Next p
     ' vertical links: pile node -> fixed ground node below (settlement = shortening = negative branch), t-z in both senses
@@ -1743,21 +2298,18 @@ Private Sub BuildKinematic()
             End If
         Next s
     Next p
-    ' load steps, material nonlinear only (MATL: no P-delta, measured 2026-12-19); no LDSQ: every case starts from zero; increment = push case - DL
+    ' material nonlinear only (MATL: no P-delta, measured 2026-12-19). The static cases are only the loads of the time history cases; without NLCT Civil NX shows warning 4024
     TAdd "NLCT", "1", "{""NONLINEAR_TYPE"":""MATL"",""ITERATION_METHOD"":""NEWTON"",""NUMBER_STEPS"":" & nStep & ",""MAX_ITERATIONS"":50," & _
                     """OPT_ENERGY_NORM"":false,""OPT_DISPLACEMENT_NORM"":true,""DISPLACEMENT_NORM"":0.001,""OPT_FORCE_NORM"":false}"
     TAdd "STLD", "1", "{""NAME"":""" & LC_DL & """,""TYPE"":""USER"",""DESC"":" & QS(Replace(dlCases, ",", "+") & " at the pile heads") & "}"
-    If pushX Then TAdd "STLD", "2", "{""NAME"":""" & LC_X & """,""TYPE"":""USER"",""DESC"":" & QS("DL + free-field profile X (" & prLabel & ")") & "}"
-    If pushY Then TAdd "STLD", "3", "{""NAME"":""" & LC_Y & """,""TYPE"":""USER"",""DESC"":" & QS("DL + free-field profile Y (" & prLabel & ")") & "}"
+    If pushX Then TAdd "STLD", "2", "{""NAME"":""" & LC_X & """,""TYPE"":""USER"",""DESC"":" & QS("Free-field profile X (" & prLabel & ")") & "}"
+    If pushY Then TAdd "STLD", "3", "{""NAME"":""" & LC_Y & """,""TYPE"":""USER"",""DESC"":" & QS("Free-field profile Y (" & prLabel & ")") & "}"
     For Each kk In fz.Keys
-        i = 0: v = ""
-        For Each nd In Split(LC_DL & IIf(pushX, "," & LC_X, "") & IIf(pushY, "," & LC_Y, ""), ",")
-            i = i + 1
-            v = v & IIf(i = 1, "", ",") & "{""ID"":" & i & ",""LCNAME"":""" & nd & """,""GROUP_NAME"":"""",""FX"":0,""FY"":0,""FZ"":" & JN(fz(kk)) & _
-                ",""MX"":" & JN(Round(mX(kk), 6)) & ",""MY"":" & JN(Round(mY(kk), 6)) & ",""MZ"":0}"
-        Next nd
-        TAdd "CNLD", CStr(kk), "{""ITEMS"":[" & v & "]}"
+        TAdd "CNLD", CStr(kk), "{""ITEMS"":[{""ID"":1,""LCNAME"":""" & LC_DL & """,""GROUP_NAME"":"""",""FX"":0,""FY"":0,""FZ"":" & JN(fz(kk)) & _
+            ",""MX"":" & JN(Round(mX(kk), 6)) & ",""MY"":" & JN(Round(mY(kk), 6)) & ",""MZ"":0}]}"
     Next kk
+    HingeTables
+    CaseTables
 End Sub
 
 ' cap node of every pile: the plate node straight above the head, else the rigid-link master of the head when it is a plate node
@@ -1897,6 +2449,7 @@ Private Sub SendTables()
     Dim t As Variant, i As Long, n As Long, resp As String
     For Each t In Split(ORDER_T, ",")
         If tbl.Exists(t) Then
+            If t = "IEHP" Then FixFiberKeys
             n = tbl(t).Count
             For i = 1 To n Step CHUNK
                 Prog "db/" & t
@@ -1925,7 +2478,7 @@ End Sub
 ' read back: record counts per table
 Private Function ReadBackCounts() As String
     Dim t As Variant, resp As String, n As Long, bad As String
-    For Each t In Split("NODE,ELEM,CONS,RIGD,MLFC,ELNK,STLD,CNLD,SDSP,NLCT", ",")
+    For Each t In Split("NODE,ELEM,CONS,RIGD,MLFC,ELNK,STLD,CNLD,SDSP,NLCT,IEHG", ",")
         If tbl.Exists(t) Then
             If Not Api("GET", "db/" & t, "", resp) Then
                 bad = bad & t & " (no answer) "
@@ -1946,158 +2499,698 @@ Private Function RecordCount(ByRef s As String) As Long
     RecordCount = UBound(Split(k, ",")) + 1
 End Function
 
-' state DL: equilibrium, vertical links on their laws, pile axials against the inertial model
-Private Function ReadDead() As String
-    Dim p As Long, k As String, a As Double, w As Double, wp As Long
-    stage = "ReadDead"
-    Set hvDL = HeadVals(LC_DL & "(ST)")
-    ReadDead = CheckVertical(LC_DL)
-    CheckLateral LC_DL, "X"
-    CheckLateral LC_DL, "Y"
+' ============================================================================
+'  results of the kinematic model: displacements of every step from the result file, forces worked out from them
+' ============================================================================
+' reads and checks one push; resW / resR / resF get their values only when every check has passed
+Private Function EvalCase(ByVal dirn As String, ByVal base As String, ByVal t0 As Date, ByVal live As Boolean) As String
+    Dim th As String, fn As String, dd As Long, p As Long, q As Long, i As Long, j As Long, st As Long, ns As Long, c As Long, L As Double, lay As Long
+    Dim f(0 To 2) As Double, m(0 To 2) As Double, FJ(0 To 5) As Double, mUp(0 To 2) As Double, sp(0 To 2) As Double, kt(0 To 2) As Double, sm(0 To 2) As Double
+    Dim ul(0 To 11) As Double, S(0 To 5, 0 To 5) As Double, SC(0 To 5, 0 To 5) As Double, kh(0 To 11, 0 To 11) As Double, kEl() As Double, x As Double, y As Double, z As Double
+    Dim gF As Double, gM As Double, gFa As Double, gMa As Double, gT As String, totA As Double, totP As Double, totV As Double, totL As Double, ov As Boolean, ovN As Long, ovStep As Long, ovT As String, stable As Boolean, badT As String
+    Dim thS(0 To 1) As Double, rc As Double, ro As Double, rcM As Double, roM As Double, rBad As Double, rBadT As String, mH As Double, mHa As Double, mHt As String, mm As Double, r As Double, rHi As Double, rT As String, rStep As Double
+    Dim hf() As Double, v0 As Variant, v1 As Variant, inc(0 To 2) As Double, incL(0 To 2) As Double, incM(0 To 2) As Double, incS(0 To 2) As Long, wm As Double, w As Double, yld As Object, noH As Object, k As Long, tb As Long
+    Dim cx As Double, cy As Double, sN As Double, lf As Double
+    dd = IIf(dirn = "X", 1, 2)
+    th = IIf(dirn = "X", TH_X, TH_Y)
+    stage = "EvalCase " & dirn
+    ns = 2 * nStep
+    fn = base & "_Nonlinear Time History_" & th
+    LogCheck fn & ".log", t0, live
+    ReadKrnl fn & ".krnl", dd, t0, live
+    If live Then HeadCheck th
+    stage = "EvalCase " & dirn
+    ' elastic pieces: the same stiffness in every pile
+    ReDim kEl(1 To nL, 0 To 11, 0 To 11)
+    For q = 1 To nL
+        If hL(q) = 0 Then
+            BeamK zL(q) - zL(q - 1), kh
+            For i = 0 To 11: For j = 0 To 11: kEl(q, i, j) = kh(i, j): Next j: Next i
+        End If
+    Next q
+    For p = 1 To nP: cx = cx + pX(p) / nP: cy = cy + pY(p) / nP: Next p
+    ReDim hf(1 To nP, 1 To ns, 0 To 5)
+    Set yld = CreateObject("Scripting.Dictionary"): Set noH = CreateObject("Scripting.Dictionary")
+    For st = 1 To ns
+        gF = 0: gM = 0: stable = True: ovN = 0: mH = 0: rcM = 0: roM = 0: rStep = 0
+        Erase SC: Erase sm
+        For p = 1 To nP
+            Erase S: Erase f: Erase m
+            For q = nL To 1 Step -1
+                If sL(q) >= 0 Then
+                    NodeSprings p, q, st, dd, sp, kt
+                    For i = 0 To 2: f(i) = f(i) + sp(i): sm(i) = sm(i) + sp(i): Next i
+                    S(0, 0) = S(0, 0) + kt(2): S(1, 1) = S(1, 1) + kt(1): S(2, 2) = S(2, 2) + kt(0)
+                End If
+                L = zL(q) - zL(q - 1)
+                ' force of the part below on the lower end, in the axes of the pile (x down, y = Y, z = X)
+                FJ(0) = -f(2): FJ(1) = f(1): FJ(2) = f(0): FJ(3) = -m(2): FJ(4) = m(1): FJ(5) = m(0)
+                m(0) = m(0) + L * f(1): m(1) = m(1) - L * f(0)
+                mUp(0) = -m(2): mUp(1) = m(1): mUp(2) = m(0)
+                lay = IIf(hL(q) > 0, hL(q), nSec)
+                tb = SecTab(lay, -FJ(0))
+                mm = Sqr(mUp(1) ^ 2 + mUp(2) ^ 2): x = Sqr(FJ(4) ^ 2 + FJ(5) ^ 2)
+                If hL(q) > 0 Then
+                    If x > mm Then mm = x
+                    ov = HingeK(tb, L, FJ, kh, thS)
+                    rc = Sqr((kU(3, st, q, p) - kU(3, st, q - 1, p)) ^ 2 + (kU(4, st, q, p) - kU(4, st, q - 1, p)) ^ 2)
+                    ro = Sqr(thS(0) ^ 2 + thS(1) ^ 2)
+                    If rc > rcM Then rcM = rc
+                    If ro > roM Then roM = ro
+                    If rc > 0.0005 And Not ov And ovStep = 0 Then
+                        If Abs(rc - ro) / rc > rBad Then
+                            rBad = Abs(rc - ro) / rc
+                            rBadT = "pile " & pHead(p) & ", " & JN(zL(q - 1)) & " m, step " & st & ": Civil NX " & Format$(rc * 1000#, "0.00") & " mrad, own section " & Format$(ro * 1000#, "0.00") & " mrad"
+                        End If
+                    End If
+                    If mm > mH Then mH = mm
+                    If mm > mHa Then mHa = mm: mHt = "pile " & pHead(p) & ", " & JN(zL(q - 1)) & " m, step " & st
+                    If mm > tbY(tb) Then yld(p & "|" & q) = 1
+                    If ov Then
+                        ovN = ovN + 1
+                        If ovT = "" Then ovT = "pile " & pHead(p) & " at " & JN(zL(q - 1)) & "-" & JN(zL(q)) & " m, step " & st
+                    End If
+                Else
+                    ' check: force on the lower end from the Civil NX displacements against the springs below it
+                    LocalU p, q, st, ul
+                    For i = 0 To 5
+                        z = 0
+                        For j = 0 To 11: z = z + kEl(q, 6 + i, j) * ul(j): Next j
+                        z = Abs(z - FJ(i))
+                        If i < 3 Then
+                            If z > gF Then
+                                gF = z
+                                If z > gFa Then gT = "pile " & pHead(p) & ", " & JN(zL(q)) & " m, step " & st
+                            End If
+                        ElseIf z > gM Then
+                            gM = z
+                        End If
+                    Next i
+                    y = zL(q - 1)
+                    If x > mm Then mm = x: y = zL(q)
+                    r = mm / tbY(tb)
+                    If r > rStep Then rStep = r
+                    If r > 1 Then noH(p) = 1
+                    If r > rHi Then rHi = r: rT = "pile " & pHead(p) & ", " & JN(y) & " m, step " & st & ": moment " & Format$(mm, "0") & " kNm, first yield " & Format$(tbY(tb), "0") & " kNm (axial " & Format$(-FJ(0), "0") & " kN)"
+                    For i = 0 To 11: For j = 0 To 11: kh(i, j) = kEl(q, i, j): Next j: Next i
+                End If
+                If stable And ovStep = 0 Then stable = Condense(S, kh)
+            Next q
+            HeadForces p, f, m, hf, st
+            NodeSprings p, 0, st, dd, sp, kt
+            For i = 0 To 2: sm(i) = sm(i) + sp(i): Next i
+            S(0, 0) = S(0, 0) + kt(2): S(1, 1) = S(1, 1) + kt(1): S(2, 2) = S(2, 2) + kt(0)
+            If stable And ovStep = 0 Then AddToCap S, 0, pY(p) - cy, pX(p) - cx, SC
+        Next p
+        If ovN > 0 And ovStep = 0 Then ovStep = st
+        If ovStep = 0 And stable Then
+            If nP = 1 Then SC(3, 3) = SC(3, 3) + 1          ' nothing holds one pile against turning about its own axis
+            stable = Chol(SC)
+        End If
+        If ovStep = 0 And Not stable And badT = "" Then badT = CStr(st)
+        If gF > gFa Then gFa = gF
+        If gM > gMa Then gMa = gM
+        lf = IIf(st < nStep, st / nStep, 1)
+        x = Abs(sm(2) + SumP() * lf): If x > totV Then totV = x
+        x = Sqr(sm(0) ^ 2 + sm(1) ^ 2): If x > totL Then totL = x
+        kLog.Add dirn & ";" & st & ";" & JN(Round(gF, 4)) & ";" & JN(Round(gM, 4)) & ";" & JN(Round(sm(0), 4)) & ";" & JN(Round(sm(1), 4)) & ";" & JN(Round(sm(2) + SumP() * lf, 4)) & ";" & _
+                 IIf(ovStep > 0, "-", IIf(stable, "1", "0")) & ";" & ovN & ";" & JN(Round(mH, 3)) & ";" & JN(Round(rcM * 1000#, 5)) & ";" & JN(Round(roM * 1000#, 5)) & ";" & JN(Round(rStep, 5))
+    Next st
+    If gFa > CHK_TOL Then Err.Raise vbObjectError + 44, , UnitText(curU) & ", push " & dirn & ": a pile force worked out from the displacements is " & Format$(gFa, "0.0") & " kN off the springs below it (" & gT & "). The analysis did not converge or links were left out; nothing was written for this pier."
+    If totV > 0.005 * Abs(SumP()) + 1 Then Err.Raise vbObjectError + 44, , UnitText(curU) & ", push " & dirn & ": the vertical springs are up to " & Format$(totV, "0.0") & " kN off the head loads (" & Format$(-SumP(), "0.0") & " kN): not in balance, nothing was written for this pier."
+    ' results of the last step; the increment is last step - end of the head loads
+    Dim rw As Object, rr As Object, rf As Object
+    Set rw = CreateObject("Scripting.Dictionary"): Set rr = CreateObject("Scripting.Dictionary"): Set rf = CreateObject("Scripting.Dictionary")
     For p = 1 To nP
-        k = pElem(p, 0) & "|" & pHead(p)
-        If Not hvDL.Exists(k) Then Err.Raise vbObjectError + 43, , LC_DL & ": no beam force of element " & pElem(p, 0) & " at its head node " & pHead(p) & "."
+        For q = 0 To nL
+            If sL(q) >= 0 Then
+                w = kU(dd - 1, ns, q, p): k = eNode(p, q): c = ndC(q)
+                y = LawAt(pyY, pyP, c, pyNp(c), w) * PmOf(p, dd) * segL
+                totA = totA + LawAt(pyY, pyP, c, pyNp(c), ndG(q, dd) - w) * segL: totP = totP - y
+                rw(dirn & "|" & k) = w: rr(dirn & "|" & k) = -y
+                If Abs(w) > Abs(wm) Then wm = w
+            End If
+        Next q
+        v0 = HeadRow(hf, p, nStep): v1 = HeadRow(hf, p, ns)
+        rf(dirn & "|" & p) = Array(v1(0) - v0(0), v1(1) - v0(1), v1(2) - v0(2), v1(3) - v0(3), v1(4) - v0(4), v1(5) - v0(5), v0(0), IIf(eUp(p, 1), "J[", "I[") & pHead(p) & "]")
+        sN = sN + v1(0) - v0(0)
+    Next p
+    If totL > 0.005 * totA + CHK_TOL Then Err.Raise vbObjectError + 44, , UnitText(curU) & ", push " & dirn & ": the lateral springs of the group sum to " & Format$(totL, "0.0") & " kN, not 0: not in balance, nothing was written for this pier."
+    If badT <> "" Then Err.Raise vbObjectError + 45, , UnitText(curU) & ", push " & dirn & ": the state at step " & badT & " of " & ns & " is not stable (the piles could jump to another position): nothing was written for this pier."
+    For Each v0 In rw.Keys: resW(v0) = rw(v0): resR(v0) = rr(v0): Next v0
+    For Each v0 In rf.Keys: resF(v0) = rf(v0): Next v0
+    resW("max" & dirn) = JN(Round(wm * 1000#, 2)): resR("sum" & dirn) = Format$(totA, "0.0") & " / " & Format$(totP, "0.0")
+    If ovStep > 0 Then Warn UnitText(curU) & ", push " & dirn & ": a hinge passed its largest moment (" & ovT & "). The stability check is not valid from step " & ovStep & " on and was not done there."
+    If rHi > 1 Then Warn UnitText(curU) & ", push " & dirn & ": " & noH.Count & " piles have a moment over the first yield where there is no hinge; the highest: " & rT & "."
+    If rBad > 0.1 Then Warn UnitText(curU) & ", push " & dirn & ": the hinge rotation differs from the own section calculation by " & Format$(rBad * 100, "0") & " % (" & rBadT & ")."
+    ' larger increments between the steps (only said; the result stays the last step)
+    For st = nStep + 1 To ns
+        Erase inc
+        For p = 1 To nP
+            v0 = HeadRow(hf, p, nStep): v1 = HeadRow(hf, p, st)
+            x = Abs(v1(0) - v0(0)): If x > inc(0) Then inc(0) = x
+            x = Sqr((v1(1) - v0(1)) ^ 2 + (v1(2) - v0(2)) ^ 2): If x > inc(1) Then inc(1) = x
+            x = Sqr((v1(4) - v0(4)) ^ 2 + (v1(5) - v0(5)) ^ 2): If x > inc(2) Then inc(2) = x
+        Next p
+        For i = 0 To 2
+            If inc(i) > incM(i) Then incM(i) = inc(i): incS(i) = st
+            If st = ns Then incL(i) = inc(i)
+        Next i
+    Next st
+    For i = 0 To 2
+        If incM(i) > 1.01 * incL(i) + 1 Then Warn UnitText(curU) & ", push " & dirn & ": the largest pile-head " & Array("axial", "shear", "moment")(i) & " increment is " & Format$(incM(i), "0") & IIf(i = 2, " kNm", " kN") & " at step " & incS(i) & ", " & Format$(incL(i), "0") & " at the last step (the last step is used)."
+    Next i
+    EvalCase = dirn & ": " & ns & " steps, springs against pile forces within " & Format$(gFa, "0.00") & " kN, " & IIf(ovStep > 0, "stable to step " & ovStep - 1, "stable at every step") & "; largest pile displacement " & Format$(wm * 1000#, "0.00") & " mm; active / passive " & resR("sum" & dirn) & " kN" & vbCrLf & _
+               "     head increments: axial " & Format$(incL(0), "0.0") & " kN (sum " & Format$(sN, "0.0") & ", near 0 expected), shear " & Format$(incL(1), "0.0") & " kN, moment " & Format$(incL(2), "0.0") & " kNm" & vbCrLf & _
+               "     largest moment in a hinge " & Format$(mHa, "0") & " kNm (" & mHt & "); over first yield: " & IIf(yld.Count = 0, "no hinge", YieldText(yld)) & "; where there is no hinge up to " & Format$(rHi * 100, "0") & " % of first yield"
+End Function
+
+' places of the yielded hinges: depth range and pile count
+Private Function YieldText(yld As Object) As String
+    Dim q As Long, p As Long, n As Long
+    For q = 1 To nL
+        n = 0
+        For p = 1 To nP
+            If yld.Exists(p & "|" & q) Then n = n + 1
+        Next p
+        If n > 0 Then YieldText = YieldText & IIf(YieldText = "", "", ", ") & JN(zL(q - 1)) & "-" & JN(zL(q)) & " m in " & n & " piles"
+    Next q
+End Function
+
+Private Function HeadRow(hf() As Double, ByVal p As Long, ByVal st As Long) As Variant
+    HeadRow = Array(hf(p, st, 0), hf(p, st, 1), hf(p, st, 2), hf(p, st, 3), hf(p, st, 4), hf(p, st, 5))
+End Function
+
+' beam force of the head element at the head in MIDAS signs and element axes, from the springs below it (f, m about the head).
+' Rule measured 2026-12-20 on 2,880 rows: value = s (Fx, Fy, Fz, Mx, -My, Mz) of the force on the end, s = -1 at I, +1 at J
+Private Sub HeadForces(ByVal p As Long, f() As Double, m() As Double, hf() As Double, ByVal st As Long)
+    Dim u As Double, s As Double, b As Double, cb As Double, sb As Double, fy As Double, fz As Double, my As Double, mz As Double
+    ' force of the cap on the head = -(f, m); pile down: x = -Z, y = Y, z = X; pile up: x = Z, y = -Y, z = X
+    If eUp(p, 1) Then
+        u = -1: s = 1
+    Else
+        u = 1: s = -1
+    End If
+    If Not pierRoute Then b = sEl(pElem(p, 0))(2) * M_PI / 180#
+    cb = Cos(b): sb = Sin(b)
+    fy = -cb * u * f(1) - sb * f(0): fz = sb * u * f(1) - cb * f(0)
+    my = -cb * u * m(1) - sb * m(0): mz = sb * u * m(1) - cb * m(0)
+    hf(p, st, 0) = s * u * f(2): hf(p, st, 1) = s * fy: hf(p, st, 2) = s * fz
+    hf(p, st, 3) = s * u * m(2): hf(p, st, 4) = -s * my: hf(p, st, 5) = s * mz
+End Sub
+
+' front factor of the kinematic run: at most 0.90 (owner 2026-12-20: near 1 the softening curves can give an unstable state)
+Private Function PmUse(ByVal f As Double) As Double
+    PmUse = IIf(f > PM_MAX, PM_MAX, f)
+End Function
+
+Private Function PmOf(ByVal p As Long, ByVal dd As Long) As Double
+    If dd = 1 Then PmOf = PmUse(pmX(Min4(pRX(p)))) Else PmOf = PmUse(pmY(Min4(pRY(p))))
+End Function
+
+Private Sub PmNote()
+    Dim r As Long, t As String, a As Boolean, b As Boolean
+    For r = 1 To 4
+        a = (r <= UBound(rowX) + 1 And pmX(r) > PM_MAX): b = (r <= UBound(rowY) + 1 And pmY(r) > PM_MAX)
+        If a Then t = t & IIf(t = "", "", ", ") & "X row " & r & " " & Format$(pmX(r), "0.000")
+        If b Then t = t & IIf(t = "", "", ", ") & "Y row " & r & " " & Format$(pmY(r), "0.000")
+    Next r
+    If t <> "" Then Warn "Front soil factor: " & t & " on the sheet; 0.90 is used on the passive p-y springs of the kinematic run (near 1 the softening curves can give an unstable state). Step 3 with the typed y_EQ keeps the sheet value."
+End Sub
+
+' ground movement factor of a step: 0 in the first half, then up to 1
+Private Function PushF(ByVal st As Long) As Double
+    If st > nStep Then PushF = (st - nStep) / nStep
+End Function
+
+' spring forces on a pile node (global X, Y, Z) and their tangents at the displacements of a step
+Private Sub NodeSprings(ByVal p As Long, ByVal q As Long, ByVal st As Long, ByVal dd As Long, sp() As Double, kt() As Double)
+    Dim a As Long, c As Long, w As Double, g As Double, pm As Double, L As Long
+    c = ndC(q)
+    For a = 0 To 1
+        w = kU(a, st, q, p): g = 0: pm = PmOf(p, a + 1)
+        If a + 1 = dd Then g = ndG(q, dd) * PushF(st)
+        sp(a) = (LawAt(pyY, pyP, c, pyNp(c), g - w) - pm * LawAt(pyY, pyP, c, pyNp(c), w)) * segL
+        kt(a) = 0
+        If g = 0 And w = 0 Then
+            kt(a) = LawSlope(pyY, pyP, c, pyNp(c), 0) * IIf(pm < 1, pm, 1) * segL      ' at rest one of the two links takes any movement
+        Else
+            If g - w > 0 Then kt(a) = LawSlope(pyY, pyP, c, pyNp(c), g - w) * segL
+            If w > 0 Then kt(a) = kt(a) + pm * LawSlope(pyY, pyP, c, pyNp(c), w) * segL
+        End If
+    Next a
+    w = -kU(2, st, q, p): sp(2) = 0: kt(2) = 0
+    If tzN > 0 Then
+        L = ndT(q)
+        sp(2) = LawAt(tzZ, tzT, L, tzNp(L), Abs(w)) * segL * Sgn(w): kt(2) = LawSlope(tzZ, tzT, L, tzNp(L), Abs(w)) * segL
+    End If
+    If q = nL And w > 0 Then
+        sp(2) = sp(2) + LawAt(qzZ, qzQ, 1, qzNp, w): kt(2) = kt(2) + LawSlope(qzZ, qzQ, 1, qzNp, w)
+    End If
+End Sub
+
+' slope of curve row c at q >= 0 (as LawAt); 0 past the last point
+Private Function LawSlope(ys() As Double, ps() As Double, ByVal c As Long, ByVal np As Long, ByVal q As Double) As Double
+    Dim i As Long, y0 As Double, p0 As Double
+    For i = 1 To np
+        If ys(c, i) > 0 Then
+            If q < ys(c, i) Then LawSlope = (ps(c, i) - p0) / (ys(c, i) - y0): Exit Function
+            y0 = ys(c, i): p0 = ps(c, i)
+        End If
+    Next i
+End Function
+
+' displacements of piece q of a pile in the pile axes: upper end 0-5, lower end 6-11
+Private Sub LocalU(ByVal p As Long, ByVal q As Long, ByVal st As Long, ul() As Double)
+    Dim e As Long, k As Long
+    For e = 0 To 1
+        k = q - 1 + e
+        ul(6 * e) = -kU(2, st, k, p): ul(6 * e + 1) = kU(1, st, k, p): ul(6 * e + 2) = kU(0, st, k, p)
+        ul(6 * e + 3) = -kU(5, st, k, p): ul(6 * e + 4) = kU(4, st, k, p): ul(6 * e + 5) = kU(3, st, k, p)
+    Next e
+End Sub
+
+' elastic pile piece with shear deformation (E of the sheet, EI factor both ways)
+Private Sub BeamK(ByVal L As Double, k() As Double)
+    Dim g As Double, a As Double, ei As Double, gj As Double, sh As Double, ph As Double, c As Double, q As Long, s As Double, v As Long, r As Long, i As Long, j As Long
+    For i = 0 To 11: For j = 0 To 11: k(i, j) = 0: Next j: Next i
+    g = gE / 2.4: a = M_PI * gD ^ 2 / 4: ei = gEI * gE * M_PI * gD ^ 4 / 64: gj = g * M_PI * gD ^ 4 / 32: sh = g * 0.9 * a
+    ph = 12 * ei / (sh * L * L): c = ei / (1 + ph) / L ^ 3
+    k(0, 0) = gE * a / L: k(6, 6) = k(0, 0): k(0, 6) = -k(0, 0): k(6, 0) = -k(0, 0)
+    k(3, 3) = gj / L: k(9, 9) = k(3, 3): k(3, 9) = -k(3, 3): k(9, 3) = -k(3, 3)
+    For q = 0 To 1
+        v = 1 + q: r = 5 - q: s = 1 - 2 * q
+        k(v, v) = 12 * c: k(v + 6, v + 6) = 12 * c: k(v, v + 6) = -12 * c: k(v + 6, v) = -12 * c
+        k(v, r) = 6 * L * s * c: k(r, v) = k(v, r): k(v, r + 6) = k(v, r): k(r + 6, v) = k(v, r)
+        k(v + 6, r) = -k(v, r): k(r, v + 6) = -k(v, r): k(v + 6, r + 6) = -k(v, r): k(r + 6, v + 6) = -k(v, r)
+        k(r, r) = (4 + ph) * L * L * c: k(r + 6, r + 6) = k(r, r): k(r, r + 6) = (2 - ph) * L * L * c: k(r + 6, r) = k(r, r + 6)
+    Next q
+End Sub
+
+' hinge piece: stiffness from the section flexibility at 5 points (Gauss-Lobatto, as SECTION_NUM 5) at the force FJ of its lower
+' end; th = rotation over the piece by the own section; True = a section is past its largest moment (table tb)
+Private Function HingeK(ByVal tb As Long, ByVal L As Double, FJ() As Double, k() As Double, th() As Double) As Boolean
+    Dim ip As Long, x As Double, wt As Double, d As Double, s4 As Double, s5 As Double, m As Double, i As Long, j As Long, j1 As Long, r As Double, ea As Double, es As Double, ei As Double, kp As Double, de As Double
+    Dim c0 As Double, c1 As Double, c2 As Double, sec As Double, c As Double, s As Double, g As Double, ga As Double, f(0 To 5, 0 To 5) As Double, b(0 To 5, 0 To 5) As Double, gg(0 To 5, 0 To 5) As Double, h(0 To 5, 0 To 5) As Double
+    Dim n As Long, inv(0 To 5, 0 To 5) As Double, v As Double
+    g = gE / 2.4: ga = 1 / (g * 0.9 * M_PI * gD ^ 2 / 4)
+    th(0) = 0: th(1) = 0: n = tbLm(tb)
+    For ip = 1 To 5
+        x = (1 + Choose(ip, -1, -0.654653670707977, 0, 0.654653670707977, 1)) / 2 * L
+        wt = Choose(ip, 0.1, 49 / 90, 32 / 45, 49 / 90, 0.1) / 2 * L
+        d = L - x
+        s4 = FJ(4) - d * FJ(2): s5 = FJ(5) + d * FJ(1): m = Sqr(s4 * s4 + s5 * s5)
+        If m > 0.000000001 Then
+            c = s4 / m: s = s5 / m
+        Else
+            c = 1: s = 0
+        End If
+        ' curvature and tangents at the moment, on the table of this axial force
+        If m > tbM(n, tb) Then HingeK = True
+        If n = 0 Or m <= tbM(0, tb) Then
+            j = 0: r = 0
+        ElseIf m >= tbM(n, tb) Then
+            j = n - 1: r = 1
+        Else
+            j = 0: j1 = n
+            Do While j1 - j > 1
+                i = (j + j1) \ 2
+                If tbM(i, tb) <= m Then j = i Else j1 = i
+            Loop
+            r = (m - tbM(j, tb)) / (tbM(j + 1, tb) - tbM(j, tb))
+        End If
+        j1 = IIf(n = 0, 0, j + 1)
+        kp = KappaG(j) + r * (KappaG(j1) - KappaG(j))
+        ea = tbEA(j, tb) + r * (tbEA(j1, tb) - tbEA(j, tb)): es = tbES(j, tb) + r * (tbES(j1, tb) - tbES(j, tb)): ei = tbEI(j, tb) + r * (tbEI(j1, tb) - tbEI(j, tb))
+        de = ea * ei - es * es
+        If de = 0 Then HingeK = True: de = 1
+        c0 = ei / de: c1 = -es / de: c2 = ea / de
+        If m > 1 Then sec = kp / m Else sec = c2
+        Erase gg: Erase b
+        gg(0, 0) = c0: gg(0, 4) = -c1 * c: gg(4, 0) = gg(0, 4): gg(0, 5) = -c1 * s: gg(5, 0) = gg(0, 5)
+        gg(4, 4) = c2 * c * c + sec * s * s: gg(5, 5) = c2 * s * s + sec * c * c: gg(4, 5) = (c2 - sec) * c * s: gg(5, 4) = gg(4, 5)
+        gg(1, 1) = ga: gg(2, 2) = ga: gg(3, 3) = 1 / (g * M_PI * gD ^ 4 / 32)
+        For i = 0 To 5: b(i, i) = 1: Next i
+        b(4, 2) = -d: b(5, 1) = d
+        Mul6 gg, b, False, h
+        Mul6 b, h, True, gg
+        For i = 0 To 5: For j = 0 To 5: f(i, j) = f(i, j) + wt * gg(i, j): Next j: Next i
+        th(0) = th(0) + wt * kp * c: th(1) = th(1) + wt * kp * s
+    Next ip
+    If Not Inv6(f, inv) Then HingeK = True
+    Erase b
+    For i = 0 To 5: b(i, i) = 1: Next i
+    b(4, 2) = -L: b(5, 1) = L
+    Mul6 b, inv, False, h                 ' shift to the upper end
+    For i = 0 To 5
+        For j = 0 To 5
+            k(6 + i, 6 + j) = inv(i, j): k(i, 6 + j) = -h(i, j): k(6 + j, i) = -h(i, j)
+            v = 0
+            For n = 0 To 5: v = v + h(i, n) * b(j, n): Next n
+            k(i, j) = v
+        Next j
+    Next i
+End Function
+
+' c = a b, or a' b
+Private Sub Mul6(a() As Double, b() As Double, ByVal trans As Boolean, c() As Double)
+    Dim i As Long, j As Long, n As Long, v As Double
+    For i = 0 To 5
+        For j = 0 To 5
+            v = 0
+            If trans Then
+                For n = 0 To 5: v = v + a(n, i) * b(n, j): Next n
+            Else
+                For n = 0 To 5: v = v + a(i, n) * b(n, j): Next n
+            End If
+            c(i, j) = v
+        Next j
+    Next i
+End Sub
+
+Private Function Inv6(a() As Double, o() As Double) As Boolean
+    Dim m(0 To 5, 0 To 11) As Double, i As Long, j As Long, n As Long, b As Long, v As Double
+    For i = 0 To 5
+        For j = 0 To 5: m(i, j) = a(i, j): Next j
+        m(i, 6 + i) = 1
+    Next i
+    For i = 0 To 5
+        b = i
+        For n = i + 1 To 5
+            If Abs(m(n, i)) > Abs(m(b, i)) Then b = n
+        Next n
+        If m(b, i) = 0 Then Exit Function
+        If b <> i Then
+            For j = 0 To 11: v = m(i, j): m(i, j) = m(b, j): m(b, j) = v: Next j
+        End If
+        v = 1 / m(i, i)
+        For j = 0 To 11: m(i, j) = m(i, j) * v: Next j
+        For n = 0 To 5
+            v = m(n, i)
+            If n <> i And v <> 0 Then
+                For j = 0 To 11: m(n, j) = m(n, j) - v * m(i, j): Next j
+            End If
+        Next n
+    Next i
+    For i = 0 To 5: For j = 0 To 5: o(i, j) = m(i, 6 + j): Next j: Next i
+    Inv6 = True
+End Function
+
+' Cholesky in the lower half of a; False = not positive definite (not stable)
+Private Function Chol(a() As Double) As Boolean
+    Dim i As Long, j As Long, n As Long, v As Double
+    For j = 0 To 5
+        v = a(j, j)
+        For n = 0 To j - 1: v = v - a(j, n) * a(j, n): Next n
+        If v <= 0 Then Exit Function
+        a(j, j) = Sqr(v)
+        For i = j + 1 To 5
+            v = a(i, j)
+            For n = 0 To j - 1: v = v - a(i, n) * a(j, n): Next n
+            a(i, j) = v / a(j, j)
+        Next i
+    Next j
+    Chol = True
+End Function
+
+' S = stiffness below (with the springs) at the lower node of a piece k; out: at its upper node
+Private Function Condense(S() As Double, k() As Double) As Boolean
+    Dim i As Long, j As Long, n As Long, v As Double, x(0 To 5, 0 To 5) As Double
+    For i = 0 To 5: For j = 0 To 5: S(i, j) = S(i, j) + k(6 + i, 6 + j): Next j: Next i
+    If Not Chol(S) Then Exit Function
+    For j = 0 To 5
+        For i = 0 To 5
+            v = k(6 + i, j)
+            For n = 0 To i - 1: v = v - S(i, n) * x(n, j): Next n
+            x(i, j) = v / S(i, i)
+        Next i
+    Next j
+    For i = 0 To 5
+        For j = 0 To 5
+            v = k(i, j)
+            For n = 0 To 5: v = v - x(n, i) * x(n, j): Next n
+            S(i, j) = v
+        Next j
+    Next i
+    Condense = True
+End Function
+
+' stiffness of a pile head moved to the middle of the rigid cap; (x, y, z) = place of the head in the pile axes
+Private Sub AddToCap(S() As Double, ByVal x As Double, ByVal y As Double, ByVal z As Double, SC() As Double)
+    Dim t(0 To 5, 0 To 5) As Double, h(0 To 5, 0 To 5) As Double, o(0 To 5, 0 To 5) As Double, i As Long, j As Long
+    For i = 0 To 5: t(i, i) = 1: Next i
+    ' head displacement = cap displacement + cap rotation x place
+    t(0, 4) = z: t(0, 5) = -y: t(1, 3) = -z: t(1, 5) = x: t(2, 3) = y: t(2, 4) = -x
+    Mul6 S, t, False, h
+    Mul6 t, h, True, o
+    For i = 0 To 5: For j = 0 To 5: SC(i, j) = SC(i, j) + o(i, j): Next j: Next i
+End Sub
+
+' solver log of a time history case: of this analysis and without an ERROR line (doc/ANAL answers the same text either way)
+Private Sub LogCheck(ByVal fn As String, ByVal t0 As Date, ByVal live As Boolean)
+    Dim s As String, p As Long, e As Long
+    If Len(Dir$(fn)) = 0 Then Err.Raise vbObjectError + 45, , UnitText(curU) & ": no solver log " & fn & " (did the analysis run?). Nothing was written for this pier."
+    If live Then
+        If FileDateTime(fn) < t0 Then Err.Raise vbObjectError + 45, , UnitText(curU) & ": " & fn & " is older than this analysis. Nothing was written for this pier."
+    End If
+    s = ReadUtf8(fn)
+    p = InStr(1, s, "ERROR [", vbTextCompare)
+    If p = 0 Then Exit Sub
+    e = InStr(p, s, vbLf): If e = 0 Or e > p + 300 Then e = p + 300
+    Err.Raise vbObjectError + 45, , UnitText(curU) & ": the solver stopped: " & Trim$(Replace(Mid$(s, p, e - p), vbCr, "")) & " (" & fn & "). Nothing was written for this pier."
+End Sub
+
+' displacements of the pile nodes at every step from the .krnl file of NX-MEC (layout measured 2026-12-20,
+' tools/kinematic/measure/nx_files.py): 64-bit offsets at byte 4; node list at h(2), values at h(24), the steps of one
+' degree of freedom side by side
+Private Sub ReadKrnl(ByVal fn As String, ByVal dd As Long, ByVal t0 As Date, ByVal live As Boolean)
+    Dim ff As Integer, h() As Long, a As Long, u As Long, n As Long, c(0 To 1) As Long, ids() As Long, ofs() As Long, rec(0 To 7) As Long, v() As Double, ix As Object
+    Dim i As Long, p As Long, q As Long, d As Long, st As Long, ns As Long, x As Double, nd As Long, sz As Double, em As String
+    ns = 2 * nStep
+    stage = "ReadKrnl"
+    If Len(Dir$(fn)) = 0 Then Err.Raise vbObjectError + 45, , UnitText(curU) & ": no result file " & fn & ". Nothing was written for this pier."
+    If live Then
+        If FileDateTime(fn) < t0 Then Err.Raise vbObjectError + 45, , UnitText(curU) & ": " & fn & " is older than this analysis. Nothing was written for this pier."
+    End If
+    ReDim ndC(0 To nL): ReDim ndT(0 To nL): ReDim ndG(0 To nL, 1 To 2)
+    For q = 0 To nL
+        If sL(q) >= 0 Then
+            ndC(q) = NearestCurve(zL(q)): ndG(q, 1) = ProfileAt(zL(q), 1): ndG(q, 2) = ProfileAt(zL(q), 2)
+            If tzN > 0 Then ndT(q) = TzLayer(zL(q))
+        End If
+    Next q
+    ff = FreeFile
+    Open fn For Binary Access Read Shared As #ff
+    On Error GoTo Fail
+    sz = LOF(ff)
+    ReDim h(0 To 49)
+    Get #ff, 5, h
+    a = Off64(h, 2, sz): u = Off64(h, 24, sz)
+    Get #ff, a + 5, n
+    Get #ff, u + 5, c
+    nd = c(1)
+    If c(0) <> ns Then Err.Raise vbObjectError + 45, , "it holds " & c(0) & " steps, " & ns & " expected (" & nStep & " head loads + " & nStep & " ground push)"
+    If n < 1 Or nd < 1 Or a + 12 + 12# * n > sz Or u + 12 + 8# * ns * nd > sz Then Err.Raise vbObjectError + 45, , "its layout is not the known one (" & n & " nodes, " & nd & " values per step)"
+    ReDim ids(0 To n - 1): ReDim ofs(0 To 2 * n - 1): ReDim v(1 To ns)
+    Get #ff, a + 13, ids
+    Get #ff, a + 13 + 4 * n, ofs
+    Set ix = CreateObject("Scripting.Dictionary")
+    For i = 0 To n - 1: ix(ids(i)) = i: Next i
+    If ix.Count <> tbl("NODE").Count Then Err.Raise vbObjectError + 45, , "it holds " & ix.Count & " nodes, the model has " & tbl("NODE").Count
+    ReDim kU(0 To 5, 1 To ns, 0 To nL, 1 To nP)
+    For p = 1 To nP
+        For q = 0 To nL
+            If Not ix.Exists(eNode(p, q)) Then Err.Raise vbObjectError + 45, , "pile node " & eNode(p, q) & " is not in it"
+            Get #ff, Off64(ofs, ix(eNode(p, q)), sz) + 1, rec
+            For d = 0 To 5
+                If rec(2 + d) < 0 Or rec(2 + d) >= nd Then Err.Raise vbObjectError + 45, , "node " & eNode(p, q) & " has no place in the value list"
+                Get #ff, u + 13 + 8 * ns * rec(2 + d), v
+                For st = 1 To ns: kU(d, st, q, p) = v(st): Next st
+            Next d
+            ' ground node of the push: the profile in the second half, nothing in the first
+            If sL(q) >= 0 Then
+                i = eNode(p, q) + IIf(dd = 1, SER_AX, SER_AY)
+                If Not ix.Exists(i) Then Err.Raise vbObjectError + 45, , "ground node " & i & " is not in it"
+                Get #ff, Off64(ofs, ix(i), sz) + 1, rec
+                If rec(1 + dd) < 0 Or rec(1 + dd) >= nd Then Err.Raise vbObjectError + 45, , "ground node " & i & " has no place in the value list"
+                Get #ff, u + 13 + 8 * ns * rec(1 + dd), v
+                For st = 1 To ns
+                    x = ndG(q, dd) * PushF(st)
+                    If Abs(v(st) - x) > 0.000001 + 0.00001 * Abs(x) Then Err.Raise vbObjectError + 45, , "ground node " & i & " moves " & JN(v(st)) & " m at step " & st & ", the profile of the sheet gives " & JN(x) & " m"
+                Next st
+            End If
+        Next q
+    Next p
+    Close #ff
+    Exit Sub
+Fail:
+    em = Err.Description
+    Close #ff
+    On Error GoTo 0
+    Err.Raise vbObjectError + 45, , UnitText(curU) & ": the result file " & fn & " does not fit the model: " & em & ". Nothing was written for this pier."
+End Sub
+
+' entry i of a list of 64-bit offsets, read as pairs of Longs
+Private Function Off64(h() As Long, ByVal i As Long, ByVal sz As Double) As Long
+    If h(2 * i + 1) <> 0 Or h(2 * i) < 0 Or h(2 * i) > sz Then Err.Raise vbObjectError + 45, , "an offset lies outside the file"
+    Off64 = h(2 * i)
+End Function
+
+' the same displacements over the API at three pile heads, every step: the file read is the one of the open model
+Private Sub HeadCheck(ByVal th As String)
+    Dim body As String, resp As String, dat As Variant, nr As Long, i As Long, p As Long, st As Long, n As Long, want As Long, pp As Object, q As Variant, d As Long, x As Double
+    stage = "HeadCheck " & th
+    Set pp = CreateObject("Scripting.Dictionary")
+    For Each q In Array(1, (nP + 1) \ 2, nP)
+        pp(pHead(q)) = q
+    Next q
+    body = "{""Argument"":{""TEXT_TYPE"":""TH_DISP"",""UNIT"":{""FORCE"":""KN"",""DIST"":""M""},""STYLES"":{""FORMAT"":""Scientific"",""PLACE"":10},""NODE_ELEMS"":{""KEYS"":[" & Join(pp.Keys, ",") & "]},""TH_CASE_NAME"":[""" & th & """],""STEP"":{""FROM"":1,""TO"":" & 2 * nStep + 1 & ",""STEPS"":1}}}"
+    If Not PostTable(body, resp, "post/TEXT") Then Err.Raise vbObjectError + 42, , "post/TEXT TH_DISP " & th & ": " & Left$(resp, 300)
+    resp = Compact(resp)
+    dat = TableData(resp, Array("Node", "Time/Step", "Dx", "Dy", "Dz"), nr)
+    want = pp.Count * 2 * nStep
+    For i = 1 To nr
+        st = CLng(Val(dat(i, 1)))
+        If pp.Exists(CLng(Val(dat(i, 0)))) And st >= 1 And st <= 2 * nStep Then
+            n = n + 1: p = pp(CLng(Val(dat(i, 0))))
+            For d = 0 To 2
+                x = kU(d, st, 0, p)
+                If Abs(Val(dat(i, 2 + d)) - x) > 0.000001 + 0.0001 * Abs(x) Then Err.Raise vbObjectError + 45, , UnitText(curU) & ", " & th & ": head " & dat(i, 0) & " at step " & st & " is " & JN(x) & " m in the result file and " & dat(i, 2 + d) & " m over the API. Nothing was written for this pier."
+            Next d
+        End If
+    Next i
+    If n <> want Then Err.Raise vbObjectError + 45, , UnitText(curU) & ", " & th & ": post/TEXT TH_DISP gave " & n & " of " & want & " head rows to compare. Nothing was written for this pier."
+End Sub
+
+' axial force of the head elements under the head loads against the inertial model
+Private Function DeadCheck() As String
+    Dim p As Long, d As String, a As Double, w As Double, wp As Long
+    d = IIf(pushX, "X|", "Y|")
+    For p = 1 To nP
         If dlN(p) <> 0 Then
-            a = Abs(hvDL(k)(0) / dlN(p) - 1)
+            a = Abs(resF(d & p)(6) / dlN(p) - 1)
             If a > w Then w = a: wp = p
         End If
     Next p
-    If wp > 0 Then ReadDead = ReadDead & "; pile head axials within " & Format$(w * 100, "0.0") & " % of the inertial model"
-    If w > 0.1 Then Warn UnitText(curU) & ": DL axial of pile element " & pElem(wp, 0) & " is " & Format$(-hvDL(pElem(wp, 0) & "|" & pHead(wp))(0), "0.0") & " kN, " & Format$(-dlN(wp), "0.0") & " in the inertial model (the largest of the differences over 10 %)."
+    DeadCheck = "Head loads " & Format$(-SumP(), "0.0") & " kN; pile head axials within " & Format$(w * 100, "0.0") & " % of the inertial model"
+    If w > 0.1 Then Warn UnitText(curU) & ": DL axial of pile element " & pElem(wp, 0) & " is " & Format$(-resF(d & wp)(6), "0.0") & " kN, " & Format$(-dlN(wp), "0.0") & " in the inertial model (the largest of the differences over 10 %)."
 End Function
 
-' p-y links of one case in a direction without a profile (case DL: both, a push: across it): on their laws. The DL state and
-' the cross direction go into the pile-head increments, so a link that did not converge there counts too
-Private Sub CheckLateral(ByVal lcN As String, ByVal dirn As String)
-    Dim w As Object, rP As Object, rA As Object, p As Long, s As Long, ns As Long, k As Long, c As Long, n As Long, m As Variant, lc As String, sP As Long, sA As Long
-    lc = lcN & "(ST)"
-    sP = IIf(dirn = "X", SER_PX, SER_PY): sA = IIf(dirn = "X", SER_AX, SER_AY)
-    Set w = TabVals("DISPLACEMENTG", "D" & dirn, 0, lc, 0)
-    Set rP = TabVals("REACTIONG", "F" & dirn, sP, lc, 0)
-    Set rA = TabVals("REACTIONG", "F" & dirn, sA, lc, 0)
-    NeedAll w, nPN, lcN, "pile displacements D" & dirn
-    NeedAll rP, nPN, lcN, "passive reactions F" & dirn
-    NeedAll rA, nPN, lcN, "active reactions F" & dirn
-    LawReset
-    ns = nPN \ nP - 1
-    For p = 1 To nP
-        For s = 0 To ns
-            n = n + 1: m = gnMeta(n): k = pNode(p, s): c = m(2)
-            LawTest Abs(rP(sP + k)), LawAt(pyY, pyP, c, pyNp(c), w(k)) * m(IIf(dirn = "X", 3, 4)) * segL, Peak(pyP, c, pyNp(c)) * segL, "passive p-y node " & k & " (" & dirn & ")"
-            LawTest Abs(rA(sA + k)), LawAt(pyY, pyP, c, pyNp(c), -w(k)) * segL, Peak(pyP, c, pyNp(c)) * segL, "active p-y node " & k & " (" & dirn & ")"
-        Next s
-    Next p
-    LawStop lcN
+' size and place of the large result files; the macro never deletes them (owner 2026-12-20)
+Private Function BigFiles(ByVal base As String) As String
+    Dim c As Variant, fs As Object, f As String, t As Double, n As Long
+    Set fs = CreateObject("Scripting.FileSystemObject")
+    For Each c In Array(TH_X, TH_Y)
+        f = base & "_Nonlinear Time History_" & c & ".nfxp"
+        If fs.FileExists(f) Then t = t + fs.GetFile(f).Size: n = n + 1
+    Next c
+    If n > 0 Then BigFiles = "  Result files: " & n & " .nfxp, " & Format$(t / 1073741824#, "0.00") & " GB in " & fs.GetParentFolderName(base) & " (the macro does not delete them)." & vbCrLf
+End Function
+
+Private Function NoMcb(ByVal f As String) As String
+    NoMcb = f
+    If LCase$(Right$(f, 4)) = ".mcb" Then NoMcb = Left$(f, Len(f) - 4)
+End Function
+
+' the fiber key of a hinge property is the number Civil NX gave the fiber section: read it back, correct the records before they go out
+Private Sub FixFiberKeys()
+    Dim resp As String, o As Object, k As Variant, d As Object, t As Long, c As Collection
+    If Not Api("GET", "db/FIBR", "", resp) Then Err.Raise vbObjectError + 39, , "db/FIBR could not be read back. " & Left$(resp, 200)
+    Set o = ParseJson(resp): Set d = CreateObject("Scripting.Dictionary"): Set c = New Collection
+    If o.Exists("FIBR") Then
+        For Each k In o("FIBR").Keys: d(CStr(o("FIBR")(k)("NAME"))) = CStr(k): Next k
+    End If
+    For t = 1 To nSec
+        If Not d.Exists("PILE" & SecTag(t)) Then Err.Raise vbObjectError + 39, , "Civil NX did not keep the fiber section PILE" & SecTag(t) & " (db/FIBR)."
+        c.Add Replace(CStr(tbl("IEHP")(t)), """FIBER_KEY"":" & t & ",", """FIBER_KEY"":" & d("PILE" & SecTag(t)) & ",")
+    Next t
+    Set tbl("IEHP") = c
 End Sub
 
-' t-z and Q-z reactions of one case: in balance with the head loads (0.5 %) and on their laws
-Private Function CheckVertical(ByVal lcN As String) As String
-    Dim dz As Object, rt As Object, rq As Object, p As Long, s As Long, ns As Long, k As Long, L As Long, w As Double, st As Double, sq As Double, tip As Long, f As Double
-    Set dz = TabVals("DISPLACEMENTG", "DZ", 0, lcN & "(ST)", 0)
-    NeedAll dz, nPN, lcN, "displacements DZ"
-    If tzN > 0 Then
-        Set rt = TabVals("REACTIONG", "FZ", SER_TZ, lcN & "(ST)", 0)
-        NeedAll rt, nPN, lcN, "t-z reactions"
-    End If
-    Set rq = TabVals("REACTIONG", "FZ", SER_QZ, lcN & "(ST)", 2)
-    NeedAll rq, nP, lcN, "Q-z reactions"
-    LawReset
-    ns = nPN \ nP - 1
-    For p = 1 To nP
-        For s = 0 To ns
-            k = pNode(p, s): w = -dz(k)
-            If tzN > 0 Then
-                L = TzLayer(pDep(p, s))
-                f = LawAt(tzZ, tzT, L, tzNp(L), Abs(w)) * segL * Sgn(w)
-                LawTest rt(SER_TZ + k), f, Peak(tzT, L, tzNp(L)) * segL, "t-z node " & k
-                st = st + rt(SER_TZ + k)
+' values of the hinge and time history tables against what was sent
+Private Function ReadBackValues() As String
+    Dim t As Variant, resp As String, w As Object, g As Object, k As Variant, bad As String, n As Long, s As String
+    If Not Api("GET", "db/UNIT", "", resp) Then resp = ""
+    If JsonStr(resp, "FORCE") <> "KN" Or JsonStr(resp, "DIST") <> "M" Then bad = " UNIT is not KN, M;"
+    For Each t In Split("FIMP,FIBR,IEHP,IEHG,THGC-M1,THFC,THIS-M1,THSL", ",")
+        Set w = ById(ParseJson("{""A"":{" & JoinCol(tbl(t), 1, tbl(t).Count) & "}}")("A"), CStr(t))
+        If Not Api("GET", "db/" & t, "", resp) Then
+            bad = bad & " " & t & " (no answer);"
+        Else
+            Set g = ParseJson(resp)
+            If Not g.Exists(CStr(t)) Then
+                bad = bad & " " & t & " is empty;"
+            Else
+                Set g = ById(g(CStr(t)), CStr(t))
+                For Each k In w.Keys
+                    If Not g.Exists(k) Then s = "missing" Else s = JsonDiff(w(k), g(k), "", n)
+                    If s <> "" Then bad = bad & " " & t & " " & k & ": " & s & ";": Exit For
+                Next k
+                If g.Count <> w.Count Then bad = bad & " " & t & " holds " & g.Count & " records, " & w.Count & " sent;"
             End If
-        Next s
-        tip = pNode(p, ns)
-        LawTest rq(SER_QZ + tip), LawAt(qzZ, qzQ, 1, qzNp, -dz(tip)), Peak(qzQ, 1, qzNp), "Q-z node " & tip
-        sq = sq + rq(SER_QZ + tip)
-    Next p
-    LawStop lcN
-    If Abs(st + sq + SumP()) > 0.005 * Abs(SumP()) + 1 Then Err.Raise vbObjectError + 44, , UnitText(curU) & ", " & lcN & ": t-z + Q-z reactions " & Format$(st + sq, "0.0") & " kN against " & Format$(-SumP(), "0.0") & " kN of head loads: not in balance, nothing was written for it."
-    CheckVertical = lcN & ": t-z " & Format$(st, "0.0") & " + Q-z " & Format$(sq, "0.0") & " = " & Format$(st + sq, "0.0") & " kN (head loads " & Format$(-SumP(), "0.0") & ")"
+        End If
+    Next t
+    If bad = "" Then ReadBackValues = "Hinges and cases read back: " & n & " values as sent." & vbCrLf Else ReadBackValues = "FAIL: Civil NX did not keep what was sent:" & bad & vbCrLf
 End Function
 
-Private Sub NeedAll(d As Object, ByVal n As Long, ByVal lcN As String, ByVal what As String)
-    If d.Count <> n Then Err.Raise vbObjectError + 41, , UnitText(curU) & ", " & lcN & ": " & d.Count & " of " & n & " " & what & " (analysis without results?)."
-End Sub
+' records by name where Civil NX may give its own numbers
+Private Function ById(o As Object, ByVal t As String) As Object
+    Dim k As Variant, key As String, d As Object
+    Set d = CreateObject("Scripting.Dictionary")
+    For Each k In o.Keys
+        Select Case t
+            Case "THSL": key = o(k)("THIS_LCNAME") & " + " & o(k)("SLOAD")
+            Case "IEHG", "THGC-M1": key = CStr(k)
+            Case Else: key = o(k)("NAME")
+        End Select
+        Set d(key) = o(k)
+    Next k
+    Set ById = d
+End Function
 
-' link forces against their laws at the solved displacements: a run that did not converge shows here
-Private Sub LawReset()
-    lawN = 0: lawBad = 0: lawW = 0: lawT = ""
-End Sub
-
-Private Sub LawTest(ByVal got As Double, ByVal want As Double, ByVal pk As Double, ByVal what As String)
-    Dim e As Double
-    lawN = lawN + 1
-    e = Abs(got - want)
-    If e > LAW_TOL * pk + 1 Then
-        lawBad = lawBad + 1
-        If e > lawW Then lawW = e: lawT = what & " " & Format$(got, "0.0") & " kN, its law gives " & Format$(want, "0.0") & " kN"
+' first difference of two parsed JSON values; n counts the values compared. A value whose user flag (OPT_...) is off is the program's own
+Private Function JsonDiff(w As Variant, g As Variant, ByVal path As String, ByRef n As Long) As String
+    Dim k As Variant, i As Long, skip As Boolean, s As String
+    If IsObject(w) Then
+        If Not IsObject(g) Then JsonDiff = path & " is missing": Exit Function
+        For Each k In w.Keys
+            skip = InStr(1, ",ACC,AE,RHO_S,EPSILON_T,FIELD_2,FIMP_COLOR,FIBR_BASE_KEY,MONITORED_FIBER,DESC,ALL_PROP,ALL_SUBPROP,USEIEHCLOCATION,LOCATION,", "," & k & ",", vbBinaryCompare) > 0
+            If w.Exists("OPT_" & k) Then If w("OPT_" & k) = False Then skip = True
+            If Not skip Then
+                If Not g.Exists(k) Then
+                    If Not IsEmpty(w(k)) Then JsonDiff = path & "/" & k & " is missing": Exit Function
+                Else
+                    s = JsonDiff(w(k), g(k), path & "/" & k, n)
+                    If s <> "" Then JsonDiff = s: Exit Function
+                End If
+            End If
+        Next k
+    ElseIf IsArray(w) Then
+        If Not IsArray(g) Then JsonDiff = path & " is no list": Exit Function
+        If UBound(g) <> UBound(w) Then JsonDiff = path & " has " & UBound(g) & " entries, " & UBound(w) & " sent": Exit Function
+        For i = 1 To UBound(w)
+            s = JsonDiff(w(i), g(i), path & "(" & i & ")", n)
+            If s <> "" Then JsonDiff = s: Exit Function
+        Next i
+    ElseIf IsEmpty(w) Then
+        If Not IsEmpty(g) Then JsonDiff = path & " is not empty"
+    ElseIf IsObject(g) Or IsArray(g) Or IsNull(g) Or IsEmpty(g) Then
+        JsonDiff = path & " is another kind of value"
+    Else
+        n = n + 1
+        If VarType(w) = vbDouble Then
+            If Not IsNumeric(g) Then
+                JsonDiff = path & " is " & CStr(g) & ", " & JN(CDbl(w)) & " sent"
+            ElseIf Abs(CDbl(g) - CDbl(w)) > 0.00001 * Abs(CDbl(w)) + 0.0000000001 Then
+                JsonDiff = path & " is " & JN(CDbl(g)) & ", " & JN(CDbl(w)) & " sent"
+            End If
+        ElseIf CStr(g) <> CStr(w) Then
+            JsonDiff = path & " is " & CStr(g) & ", " & CStr(w) & " sent"
+        End If
     End If
-End Sub
-
-Private Sub LawStop(ByVal lcN As String)
-    If lawBad > 0 Then Err.Raise vbObjectError + 44, , UnitText(curU) & ", " & lcN & ": " & lawBad & " of " & lawN & " link forces are off their law (worst: " & lawT & "). The analysis did not converge; nothing was written for it."
-End Sub
-
-' displacements of the pile nodes and reactions of the ground nodes in the case DL + push
-Private Function ReadPush(ByVal dirn As String) As String
-    Dim lcN As String, lc As String, w As Object, rP As Object, rA As Object, sa As Double, sp As Double, wm As Double, ser As Long, serA As Long
-    Dim p As Long, s As Long, ns As Long, k As Long, c As Long, m As Variant, n As Long
-    stage = "ReadPush " & dirn
-    lcN = IIf(dirn = "X", LC_X, LC_Y)
-    lc = lcN & "(ST)"
-    ser = IIf(dirn = "X", SER_PX, SER_PY): serA = IIf(dirn = "X", SER_AX, SER_AY)
-    Set w = TabVals("DISPLACEMENTG", "D" & dirn, 0, lc, 0)
-    Set rP = TabVals("REACTIONG", "F" & dirn, ser, lc, 0)
-    Set rA = TabVals("REACTIONG", "F" & dirn, serA, lc, 0)
-    NeedAll w, nPN, lcN, "pile displacements"
-    NeedAll rP, nPN, lcN, "passive reactions"
-    NeedAll rA, nPN, lcN, "active reactions"
-    LawReset
-    ns = nPN \ nP - 1
-    For p = 1 To nP
-        For s = 0 To ns
-            n = n + 1: m = gnMeta(n): k = pNode(p, s): c = m(2)
-            sa = sa + rA(serA + k): sp = sp + rP(ser + k)
-            LawTest Abs(rP(ser + k)), LawAt(pyY, pyP, c, pyNp(c), w(k)) * m(IIf(dirn = "X", 3, 4)) * segL, Peak(pyP, c, pyNp(c)) * segL, "passive p-y node " & k
-            LawTest Abs(rA(serA + k)), LawAt(pyY, pyP, c, pyNp(c), m(IIf(dirn = "X", 5, 6)) - w(k)) * segL, Peak(pyP, c, pyNp(c)) * segL, "active p-y node " & k
-            resR(dirn & "|" & k) = rP(ser + k)
-            resW(dirn & "|" & k) = w(k)
-            If Abs(w(k)) > Abs(wm) Then wm = w(k)
-        Next s
-    Next p
-    LawStop lcN
-    If Abs(sa + sp) > 0.005 * Abs(sa) + 1 Then Err.Raise vbObjectError + 44, , UnitText(curU) & ", " & lcN & ": active and passive reactions " & Format$(sa, "0.0") & " / " & Format$(sp, "0.0") & " kN do not cancel: not in balance, nothing was written for it."
-    resW("max" & dirn) = JN(Round(wm * 1000#, 2)): resR("sum" & dirn) = Format$(sa, "0.0") & " / " & Format$(sp, "0.0")
-    CheckLateral lcN, IIf(dirn = "X", "Y", "X")      ' no profile across the push
-    ReadPush = CheckVertical(lcN) & "; largest pile displacement " & Format$(wm * 1000#, "0.00") & " mm, active / passive reactions " & _
-               Format$(sa, "0.0") & " / " & Format$(sp, "0.0") & " kN"
 End Function
 
-' pile-head forces of one push: case DL + push minus case DL (owner 2026-12-18: the 7.4.3 combination takes the increment)
-Private Function ReadHead(ByVal dirn As String) As String
-    Dim p As Long, pu As Object, k As String, a As Variant, b As Variant, sN As Double, sAbs As Double, lcN As String
-    stage = "ReadHead " & dirn
-    lcN = IIf(dirn = "X", LC_X, LC_Y)
-    Set pu = HeadVals(lcN & "(ST)")
-    For p = 1 To nP
-        k = pElem(p, 0) & "|" & pHead(p)
-        If Not pu.Exists(k) Then Err.Raise vbObjectError + 43, , lcN & ": no beam force of element " & pElem(p, 0) & " at its head node " & pHead(p) & "."
-        a = pu(k): b = hvDL(k)
-        resF(dirn & "|" & p) = Array(a(0) - b(0), a(1) - b(1), a(2) - b(2), a(3) - b(3), a(4) - b(4), a(5) - b(5), b(0), a(6))
-        sN = sN + a(0) - b(0): sAbs = sAbs + Abs(a(0) - b(0))
-    Next p
-    If Abs(sN) > 0.01 * sAbs + 1 Then Warn UnitText(curU) & ", push " & dirn & ": the head axial increments sum to " & Format$(sN, "0.0") & " kN, not near 0 (a push adds no vertical load; the t-z of the head nodes takes a small part)."
-    ReadHead = "head axial increments: sum " & Format$(sN, "0.0") & " kN (near 0 expected)"
-End Function
-
-' beam forces of the head elements of the selected pier for one static case (kinematic model: the last load step):
+' beam forces of the head elements of the selected pier for one static case of the inertial model:
 ' "elem|node" (node of the Part text I[n] / J[n]) -> Array(N, Vy, Vz, T, My, Mz, Part text)
 Private Function HeadVals(ByVal lc As String) As Object
     Dim d As Object, body As String, resp As String, dat As Variant, nr As Long, i As Long, k As String, q As Long, keys As String, p As Long
@@ -2106,28 +3199,20 @@ Private Function HeadVals(ByVal lc As String) As Object
     Next p
     Set d = CreateObject("Scripting.Dictionary")
     body = "{""Argument"":{""TABLE_NAME"":""F"",""TABLE_TYPE"":""BEAMFORCE"",""UNIT"":{""FORCE"":""KN"",""DIST"":""M""}," & _
-           """STYLES"":{""FORMAT"":""Scientific"",""PLACE"":7},""COMPONENTS"":[""Elem"",""Load""," & IIf(stepped, """Step"",", "") & """Part"",""Axial"",""Shear-y"",""Shear-z"",""Torsion"",""Moment-y"",""Moment-z""]," & _
+           """STYLES"":{""FORMAT"":""Scientific"",""PLACE"":7},""COMPONENTS"":[""Elem"",""Load"",""Part"",""Axial"",""Shear-y"",""Shear-z"",""Torsion"",""Moment-y"",""Moment-z""]," & _
            """NODE_ELEMS"":{""KEYS"":[" & keys & "]},""LOAD_CASE_NAMES"":[" & QS(lc) & "],""PARTS"":[""PartI"",""PartJ""]}}"
     If Not PostTable(body, resp) Then Err.Raise vbObjectError + 42, , "post/TABLE BEAMFORCE " & lc & ": " & Left$(resp, 300) & " (is the model analysed, and is " & lc & " one of its static cases?)"
     resp = Compact(resp)
-    dat = TableData(resp, Array("Elem", IIf(stepped, "Step", "Load"), "Part", "Axial", "Shear-y", "Shear-z", "Torsion", "Moment-y", "Moment-z"), nr)
+    dat = TableData(resp, Array("Elem", "Load", "Part", "Axial", "Shear-y", "Shear-z", "Torsion", "Moment-y", "Moment-z"), nr)
     If nr = 0 Then Err.Raise vbObjectError + 42, , "post/TABLE BEAMFORCE " & lc & ": no rows (analysis not run, or the case has no results)."
     For i = 1 To nr
-        If Not LastStep(dat(i, 1)) Then GoTo NextRow
         q = InStr(1, dat(i, 2), "[", vbBinaryCompare)
         If q = 0 Then Err.Raise vbObjectError + 42, , "post/TABLE BEAMFORCE " & lc & ": Part '" & dat(i, 2) & "' has no node in brackets."
         k = CLng(Val(dat(i, 0))) & "|" & CLng(Val(Mid$(dat(i, 2), q + 1)))
-        If d.Exists(k) Then Err.Raise vbObjectError + 42, , "post/TABLE BEAMFORCE " & lc & ": element / node " & k & " twice (results with steps where none are expected, or the other way round)."
+        If d.Exists(k) Then Err.Raise vbObjectError + 42, , "post/TABLE BEAMFORCE " & lc & ": element / node " & k & " twice."
         d(k) = Array(Val(dat(i, 3)), Val(dat(i, 4)), Val(dat(i, 5)), Val(dat(i, 6)), Val(dat(i, 7)), Val(dat(i, 8)), dat(i, 2))
-NextRow:
     Next i
     Set HeadVals = d
-End Function
-
-' True for the row to read: the last load step nl_<nStep> of the kinematic model (not nl_max / nl_min), every row of a model without steps
-Private Function LastStep(ByVal s As String) As Boolean
-    LastStep = True
-    If stepped Then LastStep = (StrComp(Trim$(s), "nl_" & Format$(nStep, "000"), vbTextCompare) = 0)
 End Function
 
 ' kuvvet_<group>.csv: stamp line, header, one row per pier, pile and push; MIDAS signs (axial + = tension); forces = increment
@@ -2152,7 +3237,7 @@ Private Function WriteHeads(ByVal u As Long) As String
     Next dd
     For uu = 1 To u: s = s & IIf(uu = 1, "", ",") & uName(uu): Next uu
     t = "# model=" & snapName & "; kin=" & unitMcbF & "; date=" & Format$(Now, "yyyy-mm-ddThh:nn:ss") & "; route=" & IIf(geoGrid, "grid", "model") & _
-        "; DL first=yes; steps=" & nStep & "; piers=" & s & "; of=" & nU & "; axes=" & IIf(pierRoute, "pier", "model") & "; profile=" & prLabel & "; module=" & SCRIPT_ID & " " & SCRIPT_VERSION & vbLf & KUV_HEAD & vbLf
+        "; DL first=yes; steps=" & nStep & "+" & nStep & "; hinges=" & hzTxt & "; piers=" & s & "; of=" & nU & "; axes=" & IIf(pierRoute, "pier", "model") & "; profile=" & prLabel & "; module=" & SCRIPT_ID & " " & SCRIPT_VERSION & vbLf & KUV_HEAD & vbLf
     For Each c In kuvL: t = t & c & vbLf: Next c
     fn = SnapFolder() & "\kuvvet_" & SafeName(grpName) & ".csv"
     WriteUtf8NoBom fn, t
@@ -2173,15 +3258,15 @@ Private Function TabVals(ByVal tt As String, ByVal comp As String, ByVal ser As 
             cnt = cnt + 1
             If cnt = 2000 Or (p = nP And s = s1) Then
                 body = "{""Argument"":{""TABLE_NAME"":""T"",""TABLE_TYPE"":" & QS(tt) & ",""UNIT"":{""FORCE"":""KN"",""DIST"":""M""}," & _
-                       """STYLES"":{""FORMAT"":""Scientific"",""PLACE"":7},""COMPONENTS"":[""Node"",""Load""," & IIf(stepped, """Step"",", "") & QS(comp) & "]," & _
+                       """STYLES"":{""FORMAT"":""Scientific"",""PLACE"":7},""COMPONENTS"":[""Node"",""Load""," & QS(comp) & "]," & _
                        """NODE_ELEMS"":{""KEYS"":[" & keys & "]},""LOAD_CASE_NAMES"":[" & QS(lc) & "]}}"
                 If Not PostTable(body, resp) Then Err.Raise vbObjectError + 42, , "post/TABLE " & tt & " " & lc & ": " & Left$(resp, 300)
                 resp = Compact(resp)
-                dat = TableData(resp, Array("Node", IIf(stepped, "Step", "Load"), comp), nr)
+                dat = TableData(resp, Array("Node", "Load", comp), nr)
                 For i = 1 To nr
-                    If IsNumeric(dat(i, 0)) And LastStep(dat(i, 1)) Then
+                    If IsNumeric(dat(i, 0)) Then
                         k = CLng(Val(dat(i, 0)))
-                        If d.Exists(k) Then Err.Raise vbObjectError + 42, , "post/TABLE " & tt & " " & lc & ": node " & k & " twice (results with steps where none are expected, or the other way round)."
+                        If d.Exists(k) Then Err.Raise vbObjectError + 42, , "post/TABLE " & tt & " " & lc & ": node " & k & " twice."
                         d(k) = Val(dat(i, 2))
                     End If
                 Next i
@@ -2195,7 +3280,7 @@ End Function
 ' files of the selected pier: sonuc_<tag>.csv (the results list of the sheet, shown by ShowUnit) and the k_eq file (plan section 9)
 Private Function WriteResults() As String
     Dim p As Long, s As Long, n As Long, m As Variant, k As Long, c As Long, w As Double, f As Double, ns As Long, i As Long, a As Variant, t1 As String
-    Dim kq(1 To 2) As Double, ww(1 To 2) As Double, ff(1 To 2) As Double, dd As Variant, t As Long, note As String, nInit As Long
+    Dim kq(1 To 2) As Double, ww(1 To 2) As Double, ff(1 To 2) As Double, dd As Variant, t As Long, note As String, nInit As Long, nBack As Long
     Dim lines() As String, ln2() As String, fn As String
     stage = "WriteResults"
     ns = nPN \ nP - 1
@@ -2217,7 +3302,13 @@ Private Function WriteResults() As String
                     If w > zTol And f > 0 Then
                         kq(t) = f / segL / w
                     Else
-                        kq(t) = m(2 + t) * CurveInitial(c): note = note & dd & ": y ~ 0, initial x Pm. ": nInit = nInit + 1
+                        ' no k_eq of its own: the starting stiffness x the Pm of the sheet (the 0.90 is for the kinematic run only)
+                        kq(t) = IIf(t = 1, pmX(Min4(pRX(p))), pmY(Min4(pRY(p)))) * CurveInitial(c)
+                        If w < -zTol Then
+                            note = note & dd & ": backwards, initial x Pm. ": nBack = nBack + 1
+                        Else
+                            note = note & dd & ": y ~ 0, initial x Pm. ": nInit = nInit + 1
+                        End If
                     End If
                 Else
                     ww(t) = 0: ff(t) = 0: kq(t) = 0
@@ -2236,7 +3327,7 @@ Private Function WriteResults() As String
     WriteUtf8NoBom SonucFile(UnitTag(curU)), Join(ln2, vbLf) & vbLf
     fn = SnapFolder() & "\keq_" & UnitTag(curU) & ".csv"
     WriteUtf8NoBom fn, Join(lines, vbLf) & vbLf
-    WriteResults = "Results: " & nPN & " rows, " & nInit & " node directions with y ~ 0 (initial x Pm); k_eq file " & fn & "." & vbCrLf
+    WriteResults = "Results: " & nPN & " rows, " & nInit & " node directions with y ~ 0 and " & nBack & " that move backwards (initial x Pm); k_eq file " & fn & "." & vbCrLf
 End Function
 
 Private Function SonucFile(ByVal tag As String) As String
