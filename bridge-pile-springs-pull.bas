@@ -22,7 +22,8 @@ Option Explicit
 '    the group (band key in the row of EK-2 M_PY_GRUP = its No), its 11 columns as values at columns 11(k-1)+1 .. 11k,
 '    the header-row cell = the 8'8 group number (so MIDAS_KOPRU reads part 1 as before). A group without an EK-2 row or
 '    band: band column 0, warned. The 8'8 PY sheet is not read. Geometry check (Q6): block A D / sX / sY of each band
-'    must equal the 8'8 pile diameter (first pier of the group) and T_KAZIK_ARALIK_X / _Y, else the pull stops.
+'    must equal the 8'8 pile diameter (first pier of the group) and T_KAZIK_ARALIK_X / _Y, else the pull stops; a band
+'    without a p-y curve is not checked, only warned (since 2026-12-21f; a p-y build stops on it in MIDAS_KOPRU).
 '    EK-2 = the EK2_GEN_*.xlsm next to this workbook (a dialog in the window when there is none or more than one).
 '  Part 3 columns: A group, B group name (T_GRUP_TABLO column 2), C:D T_KAZIK_ADET_X / _Y, E:F T_KAZIK_ARALIK_X / _Y,
 '    G T_KAZIK_BOY, H T_KAZIK_ELEMAN, I pile tip kv, J T_AG_BOYU, K T_RIJITLIK_KAZIK, L T_DOLGU_YUKSEKLIK,
@@ -50,8 +51,8 @@ Option Explicit
 ' ============================================================================
 
 Private Const SCRIPT_ID As String = "bridge-pile-springs-pull"
-Private Const SCRIPT_VERSION As String = "2026-12-21e"
-Private Const SCRIPT_CHANGELOG As String = "Up to 16 kh layers per EK-2 spring group. Run from the project input app, the app gives the file (the Excel file window stays for every other start). 2026-12-18a: Part 4 column E: the pier's own pile length (8'8 T_KAZIK_BOY_AYAK, empty = the group's T_KAZIK_BOY; an 8'8 file without the name gives all empty); M_TY_AYAK A:E. 2026-12-14a: Pile tip kv and the kh layers (part 3 I, N:Y) from the EK-2 spring group of each 8'8 group (KIN_YAY_GRUBU -> YAY_GRUP), no longer from 8'8 T_KAZIK_UC_KV / T_ZEMIN_TABAKA; missing map or block, more than 6 kh layers, or no EK-2 row for a group a pier uses, stops the pull. 2026-12-11a: PY bands from the EK-2 workbook next to this file (KIN_GRUP_TABLO Kaynak 8'8 rows, placed at the 8'8 group order), stop when a band's D / sX / sY differ from 8'8; EK-2 stamp in row 1321."
+Private Const SCRIPT_VERSION As String = "2026-12-21f"
+Private Const SCRIPT_CHANGELOG As String = "A PY band without a p-y curve no longer stops the pull on D / sX / sY (bridges with linear springs only). 2026-12-21e: Up to 16 kh layers per EK-2 spring group. Run from the project input app, the app gives the file (the Excel file window stays for every other start). 2026-12-18a: Part 4 column E: the pier's own pile length (8'8 T_KAZIK_BOY_AYAK, empty = the group's T_KAZIK_BOY; an 8'8 file without the name gives all empty); M_TY_AYAK A:E. 2026-12-14a: Pile tip kv and the kh layers (part 3 I, N:Y) from the EK-2 spring group of each 8'8 group (KIN_YAY_GRUBU -> YAY_GRUP), no longer from 8'8 T_KAZIK_UC_KV / T_ZEMIN_TABAKA; missing map or block, more than 6 kh layers, or no EK-2 row for a group a pier uses, stops the pull. 2026-12-11a: PY bands from the EK-2 workbook next to this file (KIN_GRUP_TABLO Kaynak 8'8 rows, placed at the 8'8 group order), stop when a band's D / sX / sY differ from 8'8; EK-2 stamp in row 1321."
 ' macro-window row(s) of this module (PANEL reads them): order|group|title|macro|sheet|text|fields[|modules]
 '@TOOL 59|MIDAS modelleri|Temel yaylar\u0131 (EK-2 ve 8'8'den \u00E7ek)|TEMEL_YAY_CEK_AC||Yaylar EK-2'den: her temel grubunun yay grubundan (EK-2 INPUT 'Yay grubu', YAY_GRUP sayfas\u0131) kh tabakalar\u0131 ve kaz\u0131k ucu kv, PY sayfas\u0131ndan PY bantlar\u0131. 8'8 temel dosyas\u0131ndan grup geometrisi ve y\u00FCk katsay\u0131lar\u0131 (T_ adlar\u0131) ve ayak tablosu. Hepsi gizli TEMEL_YAY sayfas\u0131na \u00E7ekilir (dosyalar salt okunur a\u00E7\u0131l\u0131r, kaydedilmeden kapat\u0131l\u0131r); K\u00F6pr\u00FC genel modelinin kaz\u0131k grubu se\u00E7ene\u011Fi bunlar\u0131 okur. Dosyalar sorulur, varsay\u0131lan bu dosyan\u0131n yan\u0131ndaki 8'8 ve EK-2.|
 
@@ -374,7 +375,7 @@ End Sub
 
 ' owner Q6: block A D / sX / sY of every band = the 8'8 pile diameter (first pier of the group) and T_KAZIK_ARALIK_X / _Y
 Private Sub GeoCheck(pyV As Variant, gOut() As Variant, ByVal nG As Long, aOut() As Variant, ByVal nA As Long, ByVal ek2Name As String)
-    Dim k As Long, i As Long, bc As Long, m As Long, mine(0 To 2) As Double, x As Double, v As Variant, lab As Variant, diff As String, one As String
+    Dim k As Long, i As Long, bc As Long, m As Long, mine(0 To 2) As Double, x As Double, v As Variant, lab As Variant, diff As String, one As String, skipped As String
     lab = Array("D", "sX", "sY")
     For k = 1 To nG
         bc = CLng(gOut(k, GC_BAND))
@@ -397,9 +398,13 @@ Private Sub GeoCheck(pyV As Variant, gOut() As Variant, ByVal nG As Long, aOut()
                 If IsNum(v) Then x = CDbl(v) Else If CellTxt(v) = "" And Not IsError(v) Then x = 0 Else x = -1
                 If x < 0 Or Abs(x - mine(m)) > GEO_TOL Then one = one & IIf(one = "", "", ", ") & lab(m) & " " & IIf(x < 0, "'" & CellTxt(v) & "'", JNum(x)) & " (8'8 " & JNum(mine(m)) & ")"
             Next m
+            If one <> "" And Not BandHasPy(pyV, bc) Then
+                skipped = skipped & IIf(skipped = "", "", ", ") & JNum(CDbl(gOut(k, 1))): one = ""
+            End If
             If one <> "" Then diff = diff & IIf(diff = "", "", "; ") & "group " & JNum(CDbl(gOut(k, 1))) & ": " & one
         End If
     Next k
+    If skipped <> "" Then AddWarn "PY band without a p-y curve, its D / sX / sY not checked: group(s) " & skipped & ". Lineer kh does not need the band; Yay tipi p-y will stop on it."
     If diff <> "" Then Err.Raise vbObjectError + 15, , "EK-2 (" & ek2Name & ") band geometry differs from 8'8: " & diff & ". Run 'Geometriyi kaynaktan cek' in EK-2, save it and pull again."
 End Sub
 
@@ -650,6 +655,18 @@ Private Function BandColumn(pyV As Variant, ByVal pyCols As Long, ByVal gNo As D
                 End If
         End Select
     Next c
+End Function
+
+' True = the band at column c holds a p-y curve (depth or a point, as BandInfo counts it)
+Private Function BandHasPy(pyV As Variant, ByVal c As Long) As Boolean
+    Dim n As Long, r As Long, i As Long
+    For n = 1 To PY_NC
+        r = PY_B0 + 1 + (n - 1) * PY_CR
+        If Filled(pyV(r + 1, c + 1)) Then BandHasPy = True: Exit Function
+        For i = 0 To PY_NPT - 1
+            If Filled(pyV(r + 3 + i, c + 1)) Or Filled(pyV(r + 3 + i, c + 2)) Then BandHasPy = True: Exit Function
+        Next i
+    Next n
 End Function
 
 ' summary of a band: curves / layers / tip curve filled (as MIDAS_TEMEL ReadPY counts a curve: depth or a point)

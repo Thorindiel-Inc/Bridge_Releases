@@ -15,15 +15,19 @@ Option Explicit
 '  Hayir) -> this update -> KKZE_GRUP sheets (late-bound, skipped when the module is absent), stops at the first
 '  FAIL / STOPPED; questions as in the single runs. EK2_YAY_GUNCELLE / EK2_YAY_RUN stay for scripts, without a row.
 '  EK2_YAY_TABLODAN_RUN reportFile [, geo, folder, clearWithData]: the same, no question (as the _RUN entries: kept bands, removed groups' KKZE sheets deleted).
+'  EK2_YAY_NL_TEMIZLE (window, owner 2026-12-21: bridges with linear springs only) / EK2_YAY_NL_TEMIZLE_RUN reportFile (no
+'  question): KKZE sheets of HAYIR rows deleted (KKZE_GRUP_TXT), PY bands cleared, p-y / t-z / Q-z points of YAY_GRUP emptied.
+'  A filled row whose Kinematik is not HAYIR stops it. kh layers, tip kv, shallow kv / kh and the map are not touched.
 '  EK2_YAY_TOHUM_RUN reportFile, folder: one-off seed. Empty column V filled by equal soil: 8'8 rows first in No
 '  order, then KA rows; spring group numbers in that order; kh layers / tip kv from 8'8 T_ZEMIN_TABAKA /
 '  T_KAZIK_UC_KV, KA_ZEMIN_TABAKA / KA_KAZIK_UC_KV; shallow kv / kh from KA_TEMEL_KV / _KH; then the update.
 ' ============================================================================
 Private Const SCRIPT_ID As String = "ek2-yay"
-Private Const SCRIPT_VERSION As String = "2026-12-21e"
-Private Const SCRIPT_CHANGELOG As String = "Up to 16 kh layers per EK-2 spring group. One window row 'Tablodan guncelle' runs PY bands, the optional geometry pull, the spring groups and the KKZE sheets in turn and stops at the first stop (owner 2026-12-14; the single rows of EK2_PY, EK2_YAY and KKZE_GRUP removed). 2026-12-14b: Labels rewritten on every run (ASCII-safe text), map column found next to KIN_GRUP_TABLO. 2026-12-14a: New: spring groups in EK-2 (sheet YAY_GRUP, map INPUT V 'Yay grubu', PY soil cells linked to their spring group)"
+Private Const SCRIPT_VERSION As String = "2026-12-21f"
+Private Const SCRIPT_CHANGELOG As String = "New row: clear the nonlinear springs (p-y / t-z / Q-z points, PY bands, KKZE sheets of groups with Kinematik HAYIR); kh layers and tip kv stay (owner 2026-12-21). 2026-12-21e: Up to 16 kh layers per EK-2 spring group. One window row 'Tablodan guncelle' runs PY bands, the optional geometry pull, the spring groups and the KKZE sheets in turn and stops at the first stop (owner 2026-12-14; the single rows of EK2_PY, EK2_YAY and KKZE_GRUP removed). 2026-12-14b: Labels rewritten on every run (ASCII-safe text), map column found next to KIN_GRUP_TABLO. 2026-12-14a: New: spring groups in EK-2 (sheet YAY_GRUP, map INPUT V 'Yay grubu', PY soil cells linked to their spring group)"
 Private Const MSG_TITLE As String = "EK2_YAY"
 '@TOOL 38|Girdiler|Tablodan g\u00FCncelle|EK2_YAY.EK2_YAY_TABLODAN||INPUT'taki KKZE Gruplar\u0131 tablosu ve 'Yay grubu' s\u00FCtunu de\u011Fi\u015Ftikten sonra \u00E7al\u0131\u015Ft\u0131r\u0131n. S\u0131rayla: PY bantlar\u0131n\u0131 g\u00FCnceller (tablodan \u00E7\u0131kan bir No'nun band\u0131nda yaz\u0131lm\u0131\u015F de\u011Fer varsa \u00F6nce sorar), istenirse bantlar\u0131n kaz\u0131k \u00E7ap\u0131 D ve aral\u0131klar\u0131n\u0131 sX / sY 8'8 / KA dosyalar\u0131ndan \u00E7eker, yay gruplar\u0131n\u0131 kurup bantlar\u0131 ba\u011Flar, KKZE veri ve EK-2 rapor sayfalar\u0131n\u0131 kurar (kald\u0131r\u0131lan grubun sayfalar\u0131n\u0131 sorup siler) ve rapor sayfalar\u0131n\u0131 g\u00FCnceller. Bir ad\u0131m durursa sonrakiler \u00E7al\u0131\u015Fmaz.|geo~Geometriyi de \u00E7ek (8'8 / KA)~c~Hay\u0131r/Evet
+'@TOOL 46|Girdiler|Do\u011Frusal olmayan yaylar\u0131 temizle|EK2_YAY.EK2_YAY_NL_TEMIZLE||Yaln\u0131z do\u011Frusal yay kullan\u0131lan k\u00F6pr\u00FCler i\u00E7in. Yay gruplar\u0131n\u0131n p-y, t-z ve Q-z noktalar\u0131n\u0131 bo\u015Falt\u0131r, PY sayfas\u0131ndaki bantlar\u0131 temizler, Kinematik'i HAYIR olan gruplar\u0131n KKZE ve EK-2 rapor sayfalar\u0131n\u0131 siler. Silmeden \u00F6nce sorar. kh tabakalar\u0131, kaz\u0131k ucu kv ve 'Yay grubu' s\u00FCtunu de\u011Fi\u015Fmez. Kinematik'i HAYIR olmayan bir grup varsa durur.
 ' ---- PY band layout: copy of tools/foundation_build/PY_SAYFA.bas (THE ONE PLACE); change them together ----
 Private Const BW As Long = 11
 Private Const R_HDR As Long = 2
@@ -158,6 +162,138 @@ Fail:
     Application.Calculation = calc
     Application.ScreenUpdating = True
     RunTop = "STOPPED: " & Err.Description & vbLf & lg
+End Function
+
+' ---------------------------------------------------------------- clear the nonlinear springs (owner 2026-12-21)
+Public Sub EK2_YAY_NL_TEMIZLE()
+    askUser = True
+    ShowMsg ClearTop()
+End Sub
+
+Public Sub EK2_YAY_NL_TEMIZLE_RUN(ByVal reportFile As String)
+    askUser = False
+    WriteReport reportFile, ClearTop()
+End Sub
+
+Private Function ClearTop() As String
+    Dim tb As Range, py As Worksheet, yg As Worksheet, ws As Worksheet, cells As Collection, p As Variant, v As Variant, x As Variant
+    Dim i As Long, c As Long, n As Long, nPt As Long, nBand As Long, last As Long, lastR As Long, calc As Long
+    Dim bad As String, shs As String, q As String, r As String, rg As Range, bands As Collection
+    lg = ""
+    calc = Application.Calculation
+    On Error GoTo Fail
+    Set tb = ThisWorkbook.Names(N_TABLE).RefersToRange
+    Set py = ThisWorkbook.Worksheets(SH_PY)
+    Set yg = ThisWorkbook.Worksheets(SH_YG)
+    ' a group with a kinematic run needs its springs
+    For i = 1 To tb.Rows.Count
+        If Len(Trim$(CStr(tb.Cells(i, 2).Value))) > 0 Then
+            If UCase$(Trim$(CStr(tb.Cells(i, 6).Value))) <> "HAYIR" Then bad = bad & IIf(bad = "", "", ", ") & CStr(tb.Cells(i, 2).Value)
+        End If
+    Next i
+    If bad <> "" Then Err.Raise vbObjectError + 20, , U("Kinematik s\u00FCtunu HAYIR olmayan grup var: ") & bad & U(". Bu gruplar\u0131n KKZE hesab\u0131 bu yaylar\u0131 kullan\u0131r. \u00D6nce HAYIR yaz\u0131n. Hi\u00E7bir \u015Fey silinmedi.")
+    ' what is there
+    Set cells = SoilCells()
+    last = LastCol(yg)
+    v = yg.Range(yg.Cells(1, 1), yg.Cells(D0 + 3 + NQZ, last + BW)).Value
+    For c = 1 To last Step BW
+        If IsNum(v(R_HDR, c)) Then
+            n = 0
+            For Each p In cells
+                If Not IsEmptyCell(v(p(0), c + p(1))) Then n = n + 1
+            Next p
+            nPt = nPt + n
+            If n > 0 Then Note "spring group " & v(R_HDR, c) & ": " & n & " p-y / t-z / Q-z cells"
+        End If
+    Next c
+    Set bands = New Collection
+    For c = 1 To LastCol(py) Step BW
+        If IsNum(py.Cells(R_HDR, c).Value) Then bands.Add c: nBand = nBand + 1
+    Next c
+    For Each ws In ThisWorkbook.Worksheets
+        If KinSheet(ws) Then shs = shs & IIf(shs = "", "", ", ") & ws.Name
+    Next ws
+    If nPt = 0 And nBand = 0 And shs = "" Then ClearTop = "OK" & vbLf & "No nonlinear spring in this workbook, nothing changed.": Exit Function
+    If askUser Then
+        If AskYes(U("Do\u011Frusal olmayan yaylar silinecek:") & vbLf & "  p-y / t-z / Q-z: " & nPt & U(" h\u00FCcre (YAY_GRUP)") & vbLf & "  PY: " & nBand & " bant" & vbLf & _
+            U("  Sayfalar: ") & IIf(shs = "", "-", shs) & vbLf & U("kh tabakalar\u0131 ve kaz\u0131k ucu kv kal\u0131r. Geri al\u0131namaz; dosyay\u0131 kaydetmeden kapat\u0131rsan\u0131z eski hali kal\u0131r. Silinsin mi?")) <> vbYes Then
+            ClearTop = "STOPPED: not confirmed, nothing changed.": Exit Function
+        End If
+    End If
+    ' sheets first: they read the PY bands
+    If shs <> "" Then
+        q = "'" & Replace(ThisWorkbook.Name, "'", "''") & "'!"
+        If Not CallStep(q & "KKZE_GRUP.KKZE_GRUP_TXT", False, Empty, r) Then Err.Raise vbObjectError + 21, , "KKZE_GRUP missing (" & r & "), nothing changed."
+        If IsStop(r) Then Err.Raise vbObjectError + 22, , "KKZE sheets: " & r
+        bad = ""
+        For Each ws In ThisWorkbook.Worksheets
+            If KinSheet(ws) Then bad = bad & IIf(bad = "", "", ", ") & ws.Name
+        Next ws
+        If bad <> "" Then Err.Raise vbObjectError + 23, , "sheets still there: " & bad & ". Springs not cleared."
+        Note "sheets deleted: " & shs
+    End If
+    Application.ScreenUpdating = False
+    Application.Calculation = xlCalculationManual
+    With py.UsedRange
+        lastR = .Row + .Rows.Count - 1
+    End With
+    If lastR < D0 + 3 + NQZ Then lastR = D0 + 3 + NQZ
+    For Each x In bands
+        Set rg = py.Range(py.Cells(R_HDR, CLng(x)), py.Cells(lastR, CLng(x) + BW - 1))
+        rg.Clear
+        rg.Font.Name = py.Cells(R_HDR + 1, py.Columns.Count).Font.Name
+        rg.Font.Size = py.Cells(R_HDR + 1, py.Columns.Count).Font.Size
+        rg.VerticalAlignment = xlCenter
+    Next x
+    For c = 1 To last Step BW
+        If IsNum(yg.Cells(R_HDR, c).Value) Then ClearPoints yg, c
+    Next c
+    Application.Calculation = calc
+    Application.ScreenUpdating = True
+    ClearTop = "OK" & vbLf & lg & nPt & " cells emptied, " & nBand & " PY bands cleared; kh layers and tip kv kept. Save the workbook, then pull again (TEMEL_YAY_CEK, KA_YAY_CEK)."
+    Exit Function
+Fail:
+    ClearTop = "STOPPED: " & Err.Description & vbLf & lg
+    On Error Resume Next
+    Application.Calculation = calc
+    Application.ScreenUpdating = True
+End Function
+
+' the soil cells of SoilCells() in one block, as ranges
+Private Sub ClearPoints(ws As Worksheet, ByVal c As Long)
+    Dim n As Long, r As Long
+    For n = 1 To NCURVE
+        r = B0 + 1 + (n - 1) * CR
+        ws.Cells(r + 1, c + 1).ClearContents
+        ws.Range(ws.Cells(r + 3, c + 1), ws.Cells(r + 2 + NPT, c + 2)).ClearContents
+    Next n
+    For n = 1 To NLAY
+        r = C0 + 1 + (n - 1) * LR
+        ws.Range(ws.Cells(r + 1, c + 1), ws.Cells(r + 1, c + 2)).ClearContents
+        ws.Range(ws.Cells(r + 3, c + 1), ws.Cells(r + 2 + NTZ, c + 2)).ClearContents
+    Next n
+    r = D0 + 1
+    ws.Range(ws.Cells(r + 3, c + 1), ws.Cells(r + 2 + NQZ, c + 2)).ClearContents
+End Sub
+
+' a KKZE data / EK-2 report sheet of a group (sheet-level name M_KIN_NO / M_EK2_NO); the templates have none
+Private Function KinSheet(ws As Worksheet) As Boolean
+    Dim x As Name
+    For Each x In ws.Names
+        If Right$(x.Name, 9) = "!M_KIN_NO" Or Right$(x.Name, 9) = "!M_EK2_NO" Then KinSheet = True: Exit Function
+    Next x
+End Function
+
+' window question (PANEL.UiMsg, else MsgBox)
+Private Function AskYes(ByVal msg As String) As Long
+    Dim r As Variant
+    On Error Resume Next
+    r = Application.Run("'" & Replace(ThisWorkbook.Name, "'", "''") & "'!PANEL.UiMsg", msg, vbYesNo + vbExclamation + vbDefaultButton2, MSG_TITLE)
+    If Err.Number <> 0 Then
+        Err.Clear
+        r = MsgBox(msg, vbYesNo + vbExclamation + vbDefaultButton2, MSG_TITLE)
+    End If
+    AskYes = CLng(r)
 End Function
 
 ' ---------------------------------------------------------------- map column

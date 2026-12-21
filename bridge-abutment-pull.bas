@@ -23,7 +23,8 @@ Option Explicit
 '      band layout of tools/foundation_build/PY_SAYFA.bas, so MIDAS_KOPRU ReadBand reads it as it reads TEMEL_YAY);
 '      since 2026-12-11a from EK-2: the band of the KIN_GRUP_TABLO row whose Kaynak is the type (KAn), found by its No in
 '      the EK-2 M_PY_GRUP row; its block A D / sX / sY must equal the KA file's KA_KAZIK_CAP / KA_KAZIK_ARALIK_BOYUNA /
-'      _ENINE (KAZIKLI only; else stop: run 'Geometriyi kaynaktan cek' in EK-2). The header-row cell of a band holds
+'      _ENINE (KAZIKLI only; else stop: run 'Geometriyi kaynaktan cek' in EK-2;
+'      since 2026-12-21f a band without a p-y curve is not checked). The header-row cell of a band holds
 '      the end number (1 = A1, 2 = A2), the next cell 'Kenar ayak A1 / A2'. No EK-2 row or band: the band stays empty.
 '    part 2 rows 1320-1321 (M_KY_DAMGA): A end, B KA file full path, C its saved time, D pull time, E tool + version,
 '      F state (KAZIKLI / YUZEYSEL = KA_TEMEL_TIPI, YOK = no file: that end stays fixed, Q4), G the band summary,
@@ -53,8 +54,8 @@ Option Explicit
 ' ============================================================================
 
 Private Const SCRIPT_ID As String = "bridge-abutment-pull"
-Private Const SCRIPT_VERSION As String = "2026-12-21e"
-Private Const SCRIPT_CHANGELOG As String = "Up to 16 kh layers per EK-2 spring group. Run from the project input app, the app gives the file (the Excel file window stays for every other start). 2026-12-17a: Earth pressures of the abutment walls (KA_P_EHA, KA_P_EQX, KA_P_EQY, KA_P_EQ_EGIM) pulled too, after the older keys, for the EH of MIDAS_KOPRU 2026-12-17a. 2026-12-14a: Pile tip kv and the kh layers (keys KA_KAZIK_UC_KV, KA_ZEMIN_TABAKA r.c) from the EK-2 spring group of each end's type (KIN_YAY_GRUBU -> YAY_GRUP), no longer from the KA file; missing map or block stops the pull. 2026-12-11a: Abutment types: each end takes the KA file of its type in G_KA_TIPI (KA1-KA4, a type at both ends fills both from one file, design end = KA_SECIM); PY bands from the EK-2 workbook (KIN_GRUP_TABLO Kaynak KAn), stop when their D / sX / sY differ from the KA file; EK-2 path, time and type in the stamp."
+Private Const SCRIPT_VERSION As String = "2026-12-21f"
+Private Const SCRIPT_CHANGELOG As String = "A PY band without a p-y curve no longer stops the pull on D / sX / sY (bridges with linear springs only). 2026-12-21e: Up to 16 kh layers per EK-2 spring group. Run from the project input app, the app gives the file (the Excel file window stays for every other start). 2026-12-17a: Earth pressures of the abutment walls (KA_P_EHA, KA_P_EQX, KA_P_EQY, KA_P_EQ_EGIM) pulled too, after the older keys, for the EH of MIDAS_KOPRU 2026-12-17a. 2026-12-14a: Pile tip kv and the kh layers (keys KA_KAZIK_UC_KV, KA_ZEMIN_TABAKA r.c) from the EK-2 spring group of each end's type (KIN_YAY_GRUBU -> YAY_GRUP), no longer from the KA file; missing map or block stops the pull. 2026-12-11a: Abutment types: each end takes the KA file of its type in G_KA_TIPI (KA1-KA4, a type at both ends fills both from one file, design end = KA_SECIM); PY bands from the EK-2 workbook (KIN_GRUP_TABLO Kaynak KAn), stop when their D / sX / sY differ from the KA file; EK-2 path, time and type in the stamp."
 ' macro-window row(s) of this module (PANEL reads them): order|group|title|macro|sheet|text|fields[|modules]
 '@TOOL 58|MIDAS modelleri|Kenar ayak yaylar\u0131 (EK-2 ve KA'dan \u00E7ek)|KA_YAY_CEK_AC||Her k\u00F6pr\u00FC ucunun kenar ayak tipine g\u00F6re (G_KA_TIPI: KA1-KA4) kenar ayak dosyas\u0131ndan (salt okunur a\u00E7\u0131l\u0131r, kaydedilmeden kapat\u0131l\u0131r) kenar ayak geometrisini ve kaz\u0131k girdilerini (KA_ adlar\u0131), EK-2 dosyas\u0131ndan da tipin yay grubundaki (EK-2 INPUT 'Yay grubu', YAY_GRUP sayfas\u0131) kh tabakalar\u0131n\u0131 ve kaz\u0131k ucu kv'yi ve PY sayfas\u0131ndaki PY band\u0131n\u0131 gizli KA_YAY sayfas\u0131na \u00E7eker; K\u00F6pr\u00FC genel modelinin kenar ayak se\u00E7ene\u011Fi bunlar\u0131 okur. Her tip i\u00E7in dosya sorulur (iki u\u00E7ta ayn\u0131 tip = tek dosya); iptal = o u\u00E7 oldu\u011Fu gibi kal\u0131r.|
 
@@ -304,7 +305,7 @@ Private Function Pull(ByVal a1Path As String, ByVal a2Path As String, ByVal sile
                     "': a type used at one end is designed at that end; choose the " & kaT(i) & " file of A" & i & " or set its " & N_SEL & " to A" & i & "."
             End If
             BandFromEk2 eV, eCols, tb, eSh, kaT(i), i, pyV(i), pyN(i), ek2Txt(i)
-            If pyN(i) And UCase$(typ(i)) = "KAZIKLI" Then GeoCheck i, kaT(i), pyV(i), kv(i), Mid$(ek2Full, InStrRev(ek2Full, "\") + 1)
+            If UCase$(typ(i)) = "KAZIKLI" And BandHasPy(pyV(i), pyN(i)) Then GeoCheck i, kaT(i), pyV(i), kv(i), Mid$(ek2Full, InStrRev(ek2Full, "\") + 1)
             bandTxt(i) = BandInfo(pyV(i), pyN(i))
             If UCase$(typ(i)) = "KAZIKLI" And Not BandHasPy(pyV(i), pyN(i)) Then AddWarn "A" & i & ": KA_TEMEL_TIPI is KAZIKLI but the EK-2 PY band of " & kaT(i) & " holds no p-y curve: Yay tipi p-y (initial / secant) will stop on it; Lineer kh does not need the band."
             Compare i, kv(i), mainV
@@ -859,8 +860,9 @@ Private Function BandHasPy(pyV As Variant, ByVal has As Boolean) As Boolean
     If Not has Then Exit Function
     For n = 1 To PY_NC
         r = PY_B0 + 1 + (n - 1) * PY_CR
+        If Filled(pyV(r + 1, 2)) Then BandHasPy = True: Exit Function
         For i = 0 To PY_NPT - 1
-            If Filled(pyV(r + 3 + i, 2)) Then BandHasPy = True: Exit Function
+            If Filled(pyV(r + 3 + i, 2)) Or Filled(pyV(r + 3 + i, 3)) Then BandHasPy = True: Exit Function
         Next i
     Next n
 End Function
