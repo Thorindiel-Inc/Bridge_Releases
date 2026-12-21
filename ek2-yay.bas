@@ -20,8 +20,8 @@ Option Explicit
 '  T_KAZIK_UC_KV, KA_ZEMIN_TABAKA / KA_KAZIK_UC_KV; shallow kv / kh from KA_TEMEL_KV / _KH; then the update.
 ' ============================================================================
 Private Const SCRIPT_ID As String = "ek2-yay"
-Private Const SCRIPT_VERSION As String = "2026-12-14c"
-Private Const SCRIPT_CHANGELOG As String = "One window row 'Tablodan guncelle' runs PY bands, the optional geometry pull, the spring groups and the KKZE sheets in turn and stops at the first stop (owner 2026-12-14; the single rows of EK2_PY, EK2_YAY and KKZE_GRUP removed). 2026-12-14b: Labels rewritten on every run (ASCII-safe text), map column found next to KIN_GRUP_TABLO. 2026-12-14a: New: spring groups in EK-2 (sheet YAY_GRUP, map INPUT V 'Yay grubu', PY soil cells linked to their spring group)"
+Private Const SCRIPT_VERSION As String = "2026-12-21e"
+Private Const SCRIPT_CHANGELOG As String = "Up to 16 kh layers per EK-2 spring group. One window row 'Tablodan guncelle' runs PY bands, the optional geometry pull, the spring groups and the KKZE sheets in turn and stops at the first stop (owner 2026-12-14; the single rows of EK2_PY, EK2_YAY and KKZE_GRUP removed). 2026-12-14b: Labels rewritten on every run (ASCII-safe text), map column found next to KIN_GRUP_TABLO. 2026-12-14a: New: spring groups in EK-2 (sheet YAY_GRUP, map INPUT V 'Yay grubu', PY soil cells linked to their spring group)"
 Private Const MSG_TITLE As String = "EK2_YAY"
 '@TOOL 38|Girdiler|Tablodan g\u00FCncelle|EK2_YAY.EK2_YAY_TABLODAN||INPUT'taki KKZE Gruplar\u0131 tablosu ve 'Yay grubu' s\u00FCtunu de\u011Fi\u015Ftikten sonra \u00E7al\u0131\u015Ft\u0131r\u0131n. S\u0131rayla: PY bantlar\u0131n\u0131 g\u00FCnceller (tablodan \u00E7\u0131kan bir No'nun band\u0131nda yaz\u0131lm\u0131\u015F de\u011Fer varsa \u00F6nce sorar), istenirse bantlar\u0131n kaz\u0131k \u00E7ap\u0131 D ve aral\u0131klar\u0131n\u0131 sX / sY 8'8 / KA dosyalar\u0131ndan \u00E7eker, yay gruplar\u0131n\u0131 kurup bantlar\u0131 ba\u011Flar, KKZE veri ve EK-2 rapor sayfalar\u0131n\u0131 kurar (kald\u0131r\u0131lan grubun sayfalar\u0131n\u0131 sorup siler) ve rapor sayfalar\u0131n\u0131 g\u00FCnceller. Bir ad\u0131m durursa sonrakiler \u00E7al\u0131\u015Fmaz.|geo~Geometriyi de \u00E7ek (8'8 / KA)~c~Hay\u0131r/Evet
 ' ---- PY band layout: copy of tools/foundation_build/PY_SAYFA.bas (THE ONE PLACE); change them together ----
@@ -40,7 +40,7 @@ Private Const NQZ As Long = 12
 ' ---- linear block in YAY_GRUP ----
 Private Const L_HDR As Long = 5
 Private Const L_R1 As Long = 6
-Private Const NKH As Long = 8
+Private Const NKH As Long = 8                  ' layer rows; layers 9 .. 16 in the same rows, columns +8 .. +10
 Private Const R_KV As Long = 6
 Private Const R_SKV As Long = 7
 Private Const R_SKH As Long = 8
@@ -330,7 +330,10 @@ Private Sub WriteLabels(ws As Worksheet, ByVal c As Long)
     ws.Cells(L_HDR, c).Value = "Tabaka": ws.Cells(L_HDR, c + 1).Value = "Alt (m)": ws.Cells(L_HDR, c + 2).Value = U("kh (kN/m\u00B3)")
     For n = 1 To NKH
         ws.Cells(L_R1 + n - 1, c).Value = n
+        ws.Cells(L_R1 + n - 1, c + 8).Value = NKH + n
     Next n
+    ws.Cells(L_HDR, c + 8).Value = "Tabaka": ws.Cells(L_HDR, c + 9).Value = "Alt (m)": ws.Cells(L_HDR, c + 10).Value = U("kh (kN/m\u00B3)")
+    Typed ws.Range(ws.Cells(L_R1, c + 9), ws.Cells(L_R1 + NKH - 1, c + 10))
     Typed ws.Range(ws.Cells(L_R1, c + 1), ws.Cells(L_R1 + NKH - 1, c + 2))
     ws.Cells(R_KV, c + 4).Value = U("Kaz\u0131k ucu kv (kN/m)")
     ws.Cells(R_SKV, c + 4).Value = U("Y\u00FCzeysel temel kv (kN/m\u00B3)")

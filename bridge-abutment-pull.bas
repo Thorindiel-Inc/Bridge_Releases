@@ -53,8 +53,8 @@ Option Explicit
 ' ============================================================================
 
 Private Const SCRIPT_ID As String = "bridge-abutment-pull"
-Private Const SCRIPT_VERSION As String = "2026-12-19a"
-Private Const SCRIPT_CHANGELOG As String = "Run from the project input app, the app gives the file (the Excel file window stays for every other start). 2026-12-17a: Earth pressures of the abutment walls (KA_P_EHA, KA_P_EQX, KA_P_EQY, KA_P_EQ_EGIM) pulled too, after the older keys, for the EH of MIDAS_KOPRU 2026-12-17a. 2026-12-14a: Pile tip kv and the kh layers (keys KA_KAZIK_UC_KV, KA_ZEMIN_TABAKA r.c) from the EK-2 spring group of each end's type (KIN_YAY_GRUBU -> YAY_GRUP), no longer from the KA file; missing map or block stops the pull. 2026-12-11a: Abutment types: each end takes the KA file of its type in G_KA_TIPI (KA1-KA4, a type at both ends fills both from one file, design end = KA_SECIM); PY bands from the EK-2 workbook (KIN_GRUP_TABLO Kaynak KAn), stop when their D / sX / sY differ from the KA file; EK-2 path, time and type in the stamp."
+Private Const SCRIPT_VERSION As String = "2026-12-21e"
+Private Const SCRIPT_CHANGELOG As String = "Up to 16 kh layers per EK-2 spring group. Run from the project input app, the app gives the file (the Excel file window stays for every other start). 2026-12-17a: Earth pressures of the abutment walls (KA_P_EHA, KA_P_EQX, KA_P_EQY, KA_P_EQ_EGIM) pulled too, after the older keys, for the EH of MIDAS_KOPRU 2026-12-17a. 2026-12-14a: Pile tip kv and the kh layers (keys KA_KAZIK_UC_KV, KA_ZEMIN_TABAKA r.c) from the EK-2 spring group of each end's type (KIN_YAY_GRUBU -> YAY_GRUP), no longer from the KA file; missing map or block stops the pull. 2026-12-11a: Abutment types: each end takes the KA file of its type in G_KA_TIPI (KA1-KA4, a type at both ends fills both from one file, design end = KA_SECIM); PY bands from the EK-2 workbook (KIN_GRUP_TABLO Kaynak KAn), stop when their D / sX / sY differ from the KA file; EK-2 path, time and type in the stamp."
 ' macro-window row(s) of this module (PANEL reads them): order|group|title|macro|sheet|text|fields[|modules]
 '@TOOL 58|MIDAS modelleri|Kenar ayak yaylar\u0131 (EK-2 ve KA'dan \u00E7ek)|KA_YAY_CEK_AC||Her k\u00F6pr\u00FC ucunun kenar ayak tipine g\u00F6re (G_KA_TIPI: KA1-KA4) kenar ayak dosyas\u0131ndan (salt okunur a\u00E7\u0131l\u0131r, kaydedilmeden kapat\u0131l\u0131r) kenar ayak geometrisini ve kaz\u0131k girdilerini (KA_ adlar\u0131), EK-2 dosyas\u0131ndan da tipin yay grubundaki (EK-2 INPUT 'Yay grubu', YAY_GRUP sayfas\u0131) kh tabakalar\u0131n\u0131 ve kaz\u0131k ucu kv'yi ve PY sayfas\u0131ndaki PY band\u0131n\u0131 gizli KA_YAY sayfas\u0131na \u00E7eker; K\u00F6pr\u00FC genel modelinin kenar ayak se\u00E7ene\u011Fi bunlar\u0131 okur. Her tip i\u00E7in dosya sorulur (iki u\u00E7ta ayn\u0131 tip = tek dosya); iptal = o u\u00E7 oldu\u011Fu gibi kal\u0131r.|
 
@@ -70,7 +70,7 @@ Private Const NCOL_STAMP As Long = 10           ' 8-10 since 2026-12-11a: EK-2 p
 Private Const ROW_K_HDR As Long = 1323         ' part 3 header
 Private Const ROW_K0 As Long = 1324            ' part 3 first key row
 Private Const NCOL_K As Long = 4
-Private Const ROW_END As Long = 1399           ' part 3 must end before this row
+Private Const ROW_END As Long = 1450           ' part 3 must end before this row
 ' ---- KA file names ----
 Private Const N_PY As String = "M_PY_GRUP"
 Private Const N_SEL As String = "KA_SECIM"
@@ -91,7 +91,7 @@ Private Const GEO_TOL As Double = 0.0000005
 Private Const N_EK2_MAP As String = "KIN_YAY_GRUBU"    ' INPUT V20:V43, same rows as KIN_GRUP_TABLO
 Private Const N_EK2_KEY As String = "M_YAY_GRUP"       ' YAY_GRUP row 2: spring group number at the block's first column
 Private Const YG_R1 As Long = 6                ' kh layer rows 6 .. 13 (Alt in block column +1, kh in +2)
-Private Const YG_NKH As Long = 8
+Private Const YG_NKH As Long = 16              ' layers 9 .. 16: same rows, Alt in block column +9, kh in +10
 Private Const YG_KV_ROW As Long = 6            ' pile tip kv: row 6, block column +7
 Private Const YG_KV_COL As Long = 7
 Private Const N_TIPKV As String = "KA_KAZIK_UC_KV"     ' key filled from EK-2 ('!' in KA_LIST = not read from the KA file)
@@ -462,6 +462,11 @@ Private Sub BuildKeys()
     For i = 0 To UBound(p)
         nKeys = nKeys + 1: keys(nKeys) = CStr(p(i))
     Next i
+    For r = N_LAY_ROWS + 1 To YG_NKH            ' layers 9 .. 16 last: the older key rows keep their place
+        For c = 1 To N_LAY_COLS
+            nKeys = nKeys + 1: keys(nKeys) = N_LAYERS & " " & r & "." & c
+        Next c
+    Next r
     ReDim Preserve keys(1 To nKeys)
     If ROW_K0 + nKeys - 1 >= ROW_END Then Err.Raise vbObjectError + 9, , "Internal: " & nKeys & " keys do not fit before row " & ROW_END & "."
 End Sub
@@ -506,6 +511,11 @@ Private Sub ReadKA(wb As Workbook, ByVal slot As Long, ByRef kv As Variant, ByRe
         For cc = 1 To N_LAY_COLS
             j = j + 1
             If rr <= UBound(spKh, 1) And cc <= UBound(spKh, 2) Then v(j) = spKh(rr, cc) Else v(j) = Empty
+        Next cc
+    Next rr
+    For rr = N_LAY_ROWS + 1 To YG_NKH
+        For cc = 1 To N_LAY_COLS
+            v(KeyIx(N_LAYERS & " " & rr & "." & cc)) = spKh(rr, cc)
         Next cc
     Next rr
     Set r = SrcCell(wb, N_GAB, True)
@@ -691,12 +701,12 @@ Private Sub Ek2Spring(wbE As Workbook, ByVal src As String, ByVal grp As Double,
     Next j
     If c = 0 Then Err.Raise vbObjectError + 87, , who & ": " & rowTxt & U(" yay grubu ") & JNum(sg) & U(" diyor ama EK-2 ") & ws.Name & U(" sayfas\u0131nda bu grubun blo\u011Fu yok (sat\u0131r ") & kR.Row & _
         U("): EK-2'de 'Yay gruplar\u0131n\u0131 g\u00FCncelle' \u00E7al\u0131\u015Ft\u0131r\u0131n ya da yay grubunu d\u00FCzeltin.")
-    blk = ws.Range(ws.Cells(1, c), ws.Cells(YG_R1 + YG_NKH - 1, c + YG_KV_COL)).Value
+    blk = ws.Range(ws.Cells(1, c), ws.Cells(YG_R1 + 7, c + 10)).Value
     ReDim a(1 To YG_NKH, 1 To 2)
     nLay = 0
     For n = 1 To YG_NKH
-        a(n, 1) = blk(YG_R1 + n - 1, 2)
-        a(n, 2) = blk(YG_R1 + n - 1, 3)
+        a(n, 1) = blk(YG_R1 + (n - 1) Mod 8, 2 + 8 * ((n - 1) \ 8))
+        a(n, 2) = blk(YG_R1 + (n - 1) Mod 8, 3 + 8 * ((n - 1) \ 8))
         If Filled(a(n, 1)) Or Filled(a(n, 2)) Then nLay = n
     Next n
     kh = a

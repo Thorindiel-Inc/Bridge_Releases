@@ -50,8 +50,8 @@ Option Explicit
 ' ============================================================================
 
 Private Const SCRIPT_ID As String = "bridge-pile-springs-pull"
-Private Const SCRIPT_VERSION As String = "2026-12-19a"
-Private Const SCRIPT_CHANGELOG As String = "Run from the project input app, the app gives the file (the Excel file window stays for every other start). 2026-12-18a: Part 4 column E: the pier's own pile length (8'8 T_KAZIK_BOY_AYAK, empty = the group's T_KAZIK_BOY; an 8'8 file without the name gives all empty); M_TY_AYAK A:E. 2026-12-14a: Pile tip kv and the kh layers (part 3 I, N:Y) from the EK-2 spring group of each 8'8 group (KIN_YAY_GRUBU -> YAY_GRUP), no longer from 8'8 T_KAZIK_UC_KV / T_ZEMIN_TABAKA; missing map or block, more than 6 kh layers, or no EK-2 row for a group a pier uses, stops the pull. 2026-12-11a: PY bands from the EK-2 workbook next to this file (KIN_GRUP_TABLO Kaynak 8'8 rows, placed at the 8'8 group order), stop when a band's D / sX / sY differ from 8'8; EK-2 stamp in row 1321."
+Private Const SCRIPT_VERSION As String = "2026-12-21e"
+Private Const SCRIPT_CHANGELOG As String = "Up to 16 kh layers per EK-2 spring group. Run from the project input app, the app gives the file (the Excel file window stays for every other start). 2026-12-18a: Part 4 column E: the pier's own pile length (8'8 T_KAZIK_BOY_AYAK, empty = the group's T_KAZIK_BOY; an 8'8 file without the name gives all empty); M_TY_AYAK A:E. 2026-12-14a: Pile tip kv and the kh layers (part 3 I, N:Y) from the EK-2 spring group of each 8'8 group (KIN_YAY_GRUBU -> YAY_GRUP), no longer from 8'8 T_KAZIK_UC_KV / T_ZEMIN_TABAKA; missing map or block, more than 6 kh layers, or no EK-2 row for a group a pier uses, stops the pull. 2026-12-11a: PY bands from the EK-2 workbook next to this file (KIN_GRUP_TABLO Kaynak 8'8 rows, placed at the 8'8 group order), stop when a band's D / sX / sY differ from 8'8; EK-2 stamp in row 1321."
 ' macro-window row(s) of this module (PANEL reads them): order|group|title|macro|sheet|text|fields[|modules]
 '@TOOL 59|MIDAS modelleri|Temel yaylar\u0131 (EK-2 ve 8'8'den \u00E7ek)|TEMEL_YAY_CEK_AC||Yaylar EK-2'den: her temel grubunun yay grubundan (EK-2 INPUT 'Yay grubu', YAY_GRUP sayfas\u0131) kh tabakalar\u0131 ve kaz\u0131k ucu kv, PY sayfas\u0131ndan PY bantlar\u0131. 8'8 temel dosyas\u0131ndan grup geometrisi ve y\u00FCk katsay\u0131lar\u0131 (T_ adlar\u0131) ve ayak tablosu. Hepsi gizli TEMEL_YAY sayfas\u0131na \u00E7ekilir (dosyalar salt okunur a\u00E7\u0131l\u0131r, kaydedilmeden kapat\u0131l\u0131r); K\u00F6pr\u00FC genel modelinin kaz\u0131k grubu se\u00E7ene\u011Fi bunlar\u0131 okur. Dosyalar sorulur, varsay\u0131lan bu dosyan\u0131n yan\u0131ndaki 8'8 ve EK-2.|
 
@@ -68,7 +68,7 @@ Private Const GEO_TOL As Double = 0.0000005
 Private Const N_EK2_MAP As String = "KIN_YAY_GRUBU"    ' INPUT V20:V43, same rows as KIN_GRUP_TABLO
 Private Const N_EK2_KEY As String = "M_YAY_GRUP"       ' YAY_GRUP row 2: spring group number at the block's first column
 Private Const YG_R1 As Long = 6                ' kh layer rows 6 .. 13 (Alt in block column +1, kh in +2)
-Private Const YG_NKH As Long = 8
+Private Const YG_NKH As Long = 16              ' layers 9 .. 16: same rows, Alt in block column +9, kh in +10
 Private Const YG_KV_ROW As Long = 6            ' pile tip kv: row 6, block column +7
 Private Const YG_KV_COL As Long = 7
 Private Const FD_PICKER As Long = 3            ' msoFileDialogFilePicker
@@ -80,7 +80,7 @@ Private Const NCOL_STAMP As Long = 5
 Private Const ROW_G_HDR As Long = 1322         ' part 3 header
 Private Const ROW_G0 As Long = 1323            ' part 3 first data row
 Private Const MAX_GROUPS As Long = 20
-Private Const NCOL_G As Long = 38              ' part 3 columns A .. AL
+Private Const NCOL_G As Long = 58              ' part 3 columns A .. BF
 Private Const ROW_A_HDR As Long = 1346         ' part 4 header
 Private Const ROW_A0 As Long = 1347            ' part 4 first data row
 Private Const NCOL_A As Long = 5               ' part 4 columns A .. E
@@ -91,6 +91,7 @@ Private Const GC_ROW0 As Long = 3              ' C .. L = the names of GRP_NAMES
 Private Const GC_GAMMA As Long = 13            ' M
 Private Const GC_LAY0 As Long = 14             ' N .. Y
 Private Const N_PAIRS As Long = 6
+Private Const GC_LAY7 As Long = 39             ' AM .. BF: layers 7 .. 16
 Private Const GC_EV0 As Long = 26              ' Z .. AE
 Private Const GC_DC0 As Long = 32              ' AF .. AK
 Private Const GC_BAND As Long = 38             ' AL
@@ -248,7 +249,7 @@ Private Function Pull(ByVal srcPath As String, ByVal ek2Path As String, ByVal si
     hdr = HeaderRow(U("Grup|Grup ad\u0131|nPx|nPy|sPx (m)|sPy (m)|Kaz\u0131k boyu (m)|Eleman boyu (m)|U\u00E7 kv|Temel a\u011F boyu (m)|Kaz\u0131k EQ katsay\u0131s\u0131|" & _
         "Dolgu y\u00FCksekli\u011Fi (m)|Dolgu birim a\u011F\u0131rl\u0131\u011F\u0131 (kN/m3)|" & _
         "Tabaka 1 alt (m)|Tabaka 1 kh|Tabaka 2 alt (m)|Tabaka 2 kh|Tabaka 3 alt (m)|Tabaka 3 kh|Tabaka 4 alt (m)|Tabaka 4 kh|Tabaka 5 alt (m)|Tabaka 5 kh|Tabaka 6 alt (m)|Tabaka 6 kh|" & _
-        "EV Servis|EV STR Maks|EV STR-4 Maks|EV STR Min|EV TKDY|EV H-TKDY|DC Servis|DC STR Maks|DC STR-4 Maks|DC STR Min|DC TKDY|DC H-TKDY|PY bant s\u00FCtunu"), NCOL_G)
+        "EV Servis|EV STR Maks|EV STR-4 Maks|EV STR Min|EV TKDY|EV H-TKDY|DC Servis|DC STR Maks|DC STR-4 Maks|DC STR Min|DC TKDY|DC H-TKDY|PY bant s\u00FCtunu") & LayHdr(), NCOL_G)
     ws.Range(ws.Cells(ROW_G_HDR, 1), ws.Cells(ROW_G_HDR, NCOL_G)).Value = hdr
     ws.Range(ws.Cells(ROW_G_HDR, 1), ws.Cells(ROW_G_HDR, NCOL_G)).Font.Bold = True
     ws.Range(ws.Cells(ROW_G0, 1), ws.Cells(ROW_G0 + nG - 1, NCOL_G)).Value = Textified(gOut)
@@ -453,7 +454,7 @@ Private Sub ReadGroups(wb As Workbook, pyV As Variant, ByVal pyCols As Long, ByR
     Next k
 End Sub
 
-' part 3 I and N:Y from EK-2 (2026-12-14a, plan 3.7): the spring group of each 8'8 group; more than 6 kh rows stops.
+' part 3 I and N:Y from EK-2 (2026-12-14a, plan 3.7): the spring group of each 8'8 group; layers 7 .. 16 in AM:BF.
 ' A group without a KIN_GRUP_TABLO row stops only when a pier of the 8'8 pier table uses it; else its springs stay
 ' empty (the numbered spare rows of T_GRUP_TABLO, as the PY band of such a group)
 Private Sub ReadSprings(wbE As Workbook, gOut() As Variant, ByVal nG As Long, aOut() As Variant, ByVal nA As Long, ByRef sprTxt As String)
@@ -472,12 +473,14 @@ Private Sub ReadSprings(wbE As Workbook, gOut() As Variant, ByVal nG As Long, aO
             sprTxt = sprTxt & vbLf & "    group " & JNum(CDbl(gOut(k, 1))) & ": no EK-2 row, no pier uses it: springs empty"
             GoTo NextK
         End If
-        If nLay > N_PAIRS Then Err.Raise vbObjectError + 25, , who & ": " & txt & U(" ") & nLay & U(" dolu kh tabakas\u0131 tutuyor; TEMEL_YAY'da ") & N_PAIRS & _
-            U(" tabaka yeri var. EK-2 YAY_GRUP'ta bu yay grubunun tabakalar\u0131n\u0131 ") & N_PAIRS & U("'ya indirin ya da bu gruba ba\u015Fka bir yay grubu verin.")
         gOut(k, GC_KV) = kv
         For n = 1 To N_PAIRS
             gOut(k, GC_LAY0 + 2 * (n - 1)) = kh(n, 1)
             gOut(k, GC_LAY0 + 2 * (n - 1) + 1) = kh(n, 2)
+        Next n
+        For n = N_PAIRS + 1 To YG_NKH
+            gOut(k, GC_LAY7 + 2 * (n - N_PAIRS - 1)) = kh(n, 1)
+            gOut(k, GC_LAY7 + 2 * (n - N_PAIRS - 1) + 1) = kh(n, 2)
         Next n
         sprTxt = sprTxt & vbLf & "    group " & JNum(CDbl(gOut(k, 1))) & " <- " & txt & ", " & nLay & " kh layer(s)"
 NextK:
@@ -558,18 +561,26 @@ Private Sub Ek2Spring(wbE As Workbook, ByVal src As String, ByVal grp As Double,
     Next j
     If c = 0 Then Err.Raise vbObjectError + 87, , who & ": " & rowTxt & U(" yay grubu ") & JNum(sg) & U(" diyor ama EK-2 ") & ws.Name & U(" sayfas\u0131nda bu grubun blo\u011Fu yok (sat\u0131r ") & kR.Row & _
         U("): EK-2'de 'Yay gruplar\u0131n\u0131 g\u00FCncelle' \u00E7al\u0131\u015Ft\u0131r\u0131n ya da yay grubunu d\u00FCzeltin.")
-    blk = ws.Range(ws.Cells(1, c), ws.Cells(YG_R1 + YG_NKH - 1, c + YG_KV_COL)).Value
+    blk = ws.Range(ws.Cells(1, c), ws.Cells(YG_R1 + 7, c + 10)).Value
     ReDim a(1 To YG_NKH, 1 To 2)
     nLay = 0
     For n = 1 To YG_NKH
-        a(n, 1) = blk(YG_R1 + n - 1, 2)
-        a(n, 2) = blk(YG_R1 + n - 1, 3)
+        a(n, 1) = blk(YG_R1 + (n - 1) Mod 8, 2 + 8 * ((n - 1) \ 8))
+        a(n, 2) = blk(YG_R1 + (n - 1) Mod 8, 3 + 8 * ((n - 1) \ 8))
         If Filled(a(n, 1)) Or Filled(a(n, 2)) Then nLay = n
     Next n
     kh = a
     kv = blk(YG_KV_ROW, 1 + YG_KV_COL)
     txt = "EK-2 No " & JNum(CDbl(tb(hit, 1))) & ", " & U("yay grubu ") & JNum(sg) & " (" & ws.Name & " column " & c & ")"
 End Sub
+
+' part 3 headers of layers 7 .. 16
+Private Function LayHdr() As String
+    Dim n As Long
+    For n = N_PAIRS + 1 To YG_NKH
+        LayHdr = LayHdr & "|Tabaka " & n & " alt (m)|Tabaka " & n & " kh"
+    Next n
+End Function
 
 ' part 4: one row per labelled row of the pier table
 Private Sub ReadPiers(wb As Workbook, ByRef aOut() As Variant, ByRef nA As Long, ByRef nAgrp As Long, ByRef nAlen As Long)

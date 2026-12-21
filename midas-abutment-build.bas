@@ -80,8 +80,8 @@ Option Explicit
 ' ============================================================================
 
 Private Const SCRIPT_ID As String = "midas-abutment-build"
-Private Const SCRIPT_VERSION As String = "2026-12-14a"
-Private Const SCRIPT_CHANGELOG As String = "Soil springs (kh layers, pile tip kv, shallow kv / kh) read from EK-2 next to this workbook (spring group of row Kaynak KAn); Front fill: KA_P_EV_ON on the toe (in front of the stem, full width) inside load case EV; Model picked in the window: Karma (default, as before), Statik (no TKDY rows, nothing cracked) or Deprem (TKDY rows only, everything cracked); Load setup picked in the window: factored load cases (as before, default) or load cases + combinations as the KA1 template (unfactored component cases, one combination per LC row, envelopes over them; a question then sets the cracked boundary: EQ / PEQ cases cracked, or all uncracked); Confirm box: Yes builds, No stops (the payload-only choice is gone); Wind on the train: load case WL (its own KA_KOMBINASYON column after WS) with the seat load KA_Y_WL across the bridge; centrifugal seat load KA_Y_CF applied across the bridge (0 = none)"
+Private Const SCRIPT_VERSION As String = "2026-12-21e"
+Private Const SCRIPT_CHANGELOG As String = "Up to 16 kh layers per EK-2 spring group. Soil springs (kh layers, pile tip kv, shallow kv / kh) read from EK-2 next to this workbook (spring group of row Kaynak KAn); Front fill: KA_P_EV_ON on the toe (in front of the stem, full width) inside load case EV; Model picked in the window: Karma (default, as before), Statik (no TKDY rows, nothing cracked) or Deprem (TKDY rows only, everything cracked); Load setup picked in the window: factored load cases (as before, default) or load cases + combinations as the KA1 template (unfactored component cases, one combination per LC row, envelopes over them; a question then sets the cracked boundary: EQ / PEQ cases cracked, or all uncracked); Confirm box: Yes builds, No stops (the payload-only choice is gone); Wind on the train: load case WL (its own KA_KOMBINASYON column after WS) with the seat load KA_Y_WL across the bridge; centrifugal seat load KA_Y_CF applied across the bridge (0 = none)"
 Private Const EK2_PAT As String = "EK2_GEN_*.xlsm"   ' the springs workbook (EK-2), next to this workbook
 Private Const SCRIPT_NEEDS As String = "midas-core"   ' UPDATE adds this module when the workbook lacks it
 ' macro-window row(s) of this module (PANEL reads them): order|group|title|macro|sheet|text|fields[|modules]
@@ -1918,12 +1918,14 @@ Private Sub ReadEk2Block(wb As Workbook)
     what = ws.Name & Tu(" yay grubu ") & g
     If piled Then
         nLay = 0
-        ReDim layD(1 To 8): ReDim layK(1 To 8)
-        For i = 1 To 8
-            If NumOr0(ws.Cells(r0 + 3 + i, gc + 1).Value) > 0 And NumOr0(ws.Cells(r0 + 3 + i, gc + 2).Value) > 0 Then
-                nLay = nLay + 1: layD(nLay) = CDbl(ws.Cells(r0 + 3 + i, gc + 1).Value): layK(nLay) = CDbl(ws.Cells(r0 + 3 + i, gc + 2).Value)
+        Dim lr As Long, lc As Long                 ' layers 9 .. 16: same rows, columns +9 / +10
+        ReDim layD(1 To 16): ReDim layK(1 To 16)
+        For i = 1 To 16
+            lr = r0 + 4 + (i - 1) Mod 8: lc = gc + 1 + 8 * ((i - 1) \ 8)
+            If NumOr0(ws.Cells(lr, lc).Value) > 0 And NumOr0(ws.Cells(lr, lc + 1).Value) > 0 Then
+                nLay = nLay + 1: layD(nLay) = CDbl(ws.Cells(lr, lc).Value): layK(nLay) = CDbl(ws.Cells(lr, lc + 1).Value)
                 If nLay > 1 Then
-                    If layD(nLay) <= layD(nLay - 1) Then Err.Raise vbObjectError + 37, , Tu("EK-2 ") & what & Tu(": tabaka alt derinlikleri artmal\u0131 (") & ws.Cells(r0 + 3 + i, gc + 1).Address(False, False) & ")."
+                    If layD(nLay) <= layD(nLay - 1) Then Err.Raise vbObjectError + 37, , Tu("EK-2 ") & what & Tu(": tabaka alt derinlikleri artmal\u0131 (") & ws.Cells(lr, lc).Address(False, False) & ")."
                 End If
             End If
         Next i

@@ -81,8 +81,8 @@ Option Explicit
 ' ============================================================================
 
 Private Const SCRIPT_ID As String = "midas-bridge-build"
-Private Const SCRIPT_VERSION As String = "2026-12-21d"
-Private Const SCRIPT_CHANGELOG As String = "Second phase column stiffness (owner 2026-12-21): Sismik with DD1 takes the bending stiffness of every column from moment-curvature (TKDY 5.4.3.2, EK 5B: 8'7 steel, dead load axial, N-M window, pulled by KOLON_RIJITLIK_CEK), one factor along and one across the bridge, as element stiffness factors (db/ESSF, sections unchanged); window field Kolon rijitligi Moment-egrilik / 0.5 (sabit). A missing or stale factor stops the build. Every other model unchanged. " & _
+Private Const SCRIPT_VERSION As String = "2026-12-21f"
+Private Const SCRIPT_CHANGELOG As String = "Up to 16 kh layers per EK-2 spring group. Second phase column stiffness (owner 2026-12-21): Sismik with DD1 takes the bending stiffness of every column from moment-curvature (TKDY 5.4.3.2, EK 5B: 8'7 steel, dead load axial, N-M window, pulled by KOLON_RIJITLIK_CEK), one factor along and one across the bridge, as element stiffness factors (db/ESSF, sections unchanged); window field Kolon rijitligi Moment-egrilik / 0.5 (sabit). A missing or stale factor stops the build. Every other model unchanged. " & _
     "2026-12-21c: OVAL piers on pile footings (owner 2026-12-21): with Temel = Kazik grubu an OVAL pier no longer stops the build; solid oval, round ends on the longer side, every footing node inside it linked to the column base, footing mesh lines also at the 45-degree points of the round ends, as MIDAS_TEMEL. An OVAL pier with Boy >= En stops before Civil NX, which refuses that section. Every other pier type unchanged. " & _
     "2026-12-19a: Structure groups per pier (owner 2026-12-18): with Temel = Kazik grubu every KAZIKLI pier also gets SG_KAZIK_P<n> (its piles) and SG_TEMEL_P<n> (its footing plates) after the existing groups, for MIDAS_KINEMATIK; SG_KAZIK / SG_TEMEL and every other table unchanged. " & _
     "2026-12-18d: RTI build by one MCT (owner 2026-12-18): linear RTI writes the whole model as one MCT and imports it in one call (52 spans 204 s against 4685 s by API); PJCF, STCT, DYNF and colours by API after it; an unknown record form falls back to the API path; the dry run writes 00_RTI_whole.mct. " & _
@@ -3583,7 +3583,7 @@ Private Sub TgAlloc(ByVal m As Long)
     ReDim tgNo(1 To m): ReDim tgRow(1 To m): ReDim tgName(1 To m): ReDim tgPiers(1 To m): ReDim tgNpx(1 To m): ReDim tgNpy(1 To m)
     ReDim tgSpx(1 To m): ReDim tgSpy(1 To m): ReDim tgL(1 To m): ReDim tgDz(1 To m): ReDim tgKv(1 To m): ReDim tgMesh(1 To m)
     ReDim tgFp(1 To m): ReDim tgHf(1 To m): ReDim tgGf(1 To m): ReDim tgEv(1 To m, 1 To 6): ReDim tgBand(1 To m)
-    ReDim tgLayN(1 To m): ReDim tgLayD(1 To m, 1 To 8): ReDim tgLayK(1 To m, 1 To 8)
+    ReDim tgLayN(1 To m): ReDim tgLayD(1 To m, 1 To 16): ReDim tgLayK(1 To m, 1 To 16)
     ReDim tgPyN(1 To m): ReDim tgPyD(1 To m, 1 To PY_NC): ReDim tgPyK(1 To m, 1 To PY_NC)
     ReDim tgTzN(1 To m): ReDim tgTzBot(1 To m, 1 To PY_NL): ReDim tgTzK(1 To m, 1 To PY_NL): ReDim tgQzK(1 To m)
     ReDim tgPmX(1 To m, 1 To 4): ReDim tgPmY(1 To m, 1 To 4): ReDim tgPmAX(1 To m): ReDim tgPmAY(1 To m)
@@ -3706,8 +3706,10 @@ End Sub
 Private Function ReadLayersG(ByVal gi As Long, rG As Range, ByVal strict As Boolean) As Boolean
     Dim i As Long, d As Variant, k As Variant, n As Long, msg As String, w As String
     w = TY_SHEET & " group " & tgNo(gi) & " soil layers (kh layers of its EK-2 spring group)"
-    For i = 1 To 6
-        d = rG.Cells(tgRow(gi), 12 + 2 * i).Value: k = rG.Cells(tgRow(gi), 13 + 2 * i).Value
+    Dim c As Long                                  ' layers 1 .. 6 in N:Y, 7 .. 16 in AM:BF (TEMEL_YAY_CEK 2026-12-21, 58 columns)
+    For i = 1 To IIf(rG.Columns.Count >= 58, 16, 6)
+        c = IIf(i <= 6, 12 + 2 * i, 25 + 2 * i)
+        d = rG.Cells(tgRow(gi), c).Value: k = rG.Cells(tgRow(gi), c + 1).Value
         If FdTxt(d) = "" And FdTxt(k) = "" Then
             ' empty pair = no layer
         ElseIf NumOr0(d) > 0 And NumOr0(k) > 0 Then
@@ -4896,7 +4898,7 @@ Private Sub KaReadSide(ByVal side As Long, ByVal gi As Long, wb As Workbook)
     ' soil layers KA_ZEMIN_TABAKA (8 x 2: bottom depth, kh; a row with both > 0 is a layer, as MIDAS_KENARAYAK): Lineer kh
     ' needs them, the other spring types read them for the spring ratio check only
     n = 0: msg = ""
-    For i = 1 To 8
+    For i = 1 To IIf(kaV(side).Exists("KA_ZEMIN_TABAKA 16.2"), 16, 8)    ' 9 .. 16 since KA_YAY_CEK 2026-12-21
         d = KaVal(side, "KA_ZEMIN_TABAKA " & i & ".1"): kv = KaVal(side, "KA_ZEMIN_TABAKA " & i & ".2")
         If NumOr0(d) > 0 And NumOr0(kv) > 0 Then
             n = n + 1: tgLayD(gi, n) = CDbl(d): tgLayK(gi, n) = CDbl(kv)

@@ -8,8 +8,8 @@ Option Explicit
 ' ============================================================================
 
 Private Const SCRIPT_ID As String = "manuals"
-Private Const SCRIPT_VERSION As String = "2026-12-21e"
-Private Const SCRIPT_CHANGELOG As String = "2026-12-21e: MIDAS_KOPRU 2026-12-21d: window field Kolon rijitligi, column bending stiffness from moment-curvature in the second phase (DD1) model. 2026-12-21d: new page MIDAS_OA_SEKIL (pier figures from Civil NX). 2026-12-21c: MIDAS_KOPRU 2026-12-21c: OVAL piers on pile footings; an OVAL needs En larger than Boy. 2026-12-21b: MIDAS_TEMEL: OVAL columns tested live in Civil NX. 2026-12-21a: MIDAS_TEMEL 2026-12-21a: OVAL columns, column types listed. 2026-12-19a: UPDATE takes the new macros from this PC, the Bridge Inputs app fetches them; 2026-12-18c: MIDAS_KOPRU 2026-12-18c: stop when two decks overlap at a pier joint, warning under 25 mm. 2026-12-18b: Pile length per pier: MIDAS_KOPRU 10b and MIDAS_TEMEL take the own pile length of a pier (foundation workbook INPUT column O, T_KAZIK_BOY_AYAK; empty = the group T_KAZIK_BOY). 2026-12-18a: MIDAS_DYN 2026-12-18a: deck mass per metre (kg/m) into M_DYN_KUTLE (Z231) for Annex F Table F1 / F2."
+Private Const SCRIPT_VERSION As String = "2026-12-21f"
+Private Const SCRIPT_CHANGELOG As String = "2026-12-21f: EK2 page: up to 16 kh layers per spring group. 2026-12-21e: MIDAS_KOPRU 2026-12-21d: window field Kolon rijitligi, column bending stiffness from moment-curvature in the second phase (DD1) model. 2026-12-21d: new page MIDAS_OA_SEKIL (pier figures from Civil NX). 2026-12-21c: MIDAS_KOPRU 2026-12-21c: OVAL piers on pile footings; an OVAL needs En larger than Boy. 2026-12-21b: MIDAS_TEMEL: OVAL columns tested live in Civil NX. 2026-12-21a: MIDAS_TEMEL 2026-12-21a: OVAL columns, column types listed. 2026-12-19a: UPDATE takes the new macros from this PC, the Bridge Inputs app fetches them; 2026-12-18c: MIDAS_KOPRU 2026-12-18c: stop when two decks overlap at a pier joint, warning under 25 mm. 2026-12-18b: Pile length per pier: MIDAS_KOPRU 10b and MIDAS_TEMEL take the own pile length of a pier (foundation workbook INPUT column O, T_KAZIK_BOY_AYAK; empty = the group T_KAZIK_BOY)."
 
 Public Sub KILAVUZ_AC()
     Dim d As String
@@ -112,7 +112,7 @@ Private Function P1_1() As String
     s = s & "<li><a href=""#after-the-import"">After the import</a></li>" & vbLf
     s = s & "</ul>" & vbLf
     s = s & "</li>" & vbLf
-    s = s & "<li><a href=""#6-yay-gruplar-ek2_yay-2026-12-14c"">6. Yay gruplar&#305; (EK2_YAY, 2026-12-14c)</a></li>" & vbLf
+    s = s & "<li><a href=""#6-yay-gruplar-ek2_yay-2026-12-21e"">6. Yay gruplar&#305; (EK2_YAY, 2026-12-21e)</a></li>" & vbLf
     s = s & "<li><a href=""#7-ek-2-report-template"">7. EK-2 report template</a></li>" & vbLf
     s = s & "</ul>" & vbLf
     s = s & "</nav>" & vbLf
@@ -421,14 +421,17 @@ End Function
 
 Private Function P1_3() As String
     Dim s As String
-    s = s & "<h2 id=""6-yay-gruplar-ek2_yay-2026-12-14c"">6. Yay gruplar&#305; (EK2_YAY, 2026-12-14c)</h2>" & vbLf
-    s = s & "<p>EK-2 is the springs workbook. Sheet <code>YAY_GRUP</code> holds one block per spring group: kh layers (8 rows, bottom" & vbLf
-    s = s & "depth from the pile head and kh), pile tip kv, shallow footing kv / kh, and the p-y / t-z / Q-z points." & vbLf
+    s = s & "<h2 id=""6-yay-gruplar-ek2_yay-2026-12-21e"">6. Yay gruplar&#305; (EK2_YAY, 2026-12-21e)</h2>" & vbLf
+    s = s & "<p>EK-2 is the springs workbook. Sheet <code>YAY_GRUP</code> holds one block per spring group: up to 16 kh layers (bottom" & vbLf
+    s = s & "depth from the pile head and kh; layers 1-8 at the left of the block, 9-16 beside them at its right end), pile tip kv, shallow footing kv / kh, and the p-y / t-z / Q-z points." & vbLf
     s = s & "INPUT column V 'Yay grubu' (<code>KIN_YAY_GRUBU</code>) gives each row of the KKZE group table its spring group;" & vbLf
     s = s & "several foundations may share one. Step 3 of 'Tablodan g&#252;ncelle' builds the blocks and links the soil cells of" & vbLf
     s = s & "every PY band to its group (Pm, D / sX / sY and y / z stay typed per foundation in PY). Run 'Tablodan g&#252;ncelle' again after" & vbLf
     s = s & "adding a point in <code>YAY_GRUP</code> or changing the map. <code>MIDAS_TEMEL</code>, <code>MIDAS_KENARAYAK</code>, <code>TEMEL_YAY_CEK</code> and" & vbLf
     s = s & "<code>KA_YAY_CEK</code> (2026-12-14a) read the springs here; the old 8'8 / KA spring cells are gone.</p>" & vbLf
+    s = s & "<p>More than 6 layers need the 2026-12-21 versions in every workbook: UPDATE EK-2, the main workbook, 8'8 and the KA" & vbLf
+    s = s & "files together, press 'Tablodan g&#252;ncelle' in EK-2 once (it writes the labels of layers 9-16), then pull again. An" & vbLf
+    s = s & "older <code>MIDAS_KOPRU</code> (before 2026-12-21f) reads only the first 6 pier layers and gives no message.</p>" & vbLf
     s = s & "<p>Before UPDATE brings these readers to another copy, install <code>EK2_YAY</code> in its EK-2 by hand and run the" & vbLf
     s = s & "one-off fill <code>EK2_YAY_TOHUM_RUN</code> (or type the map and the groups): the readers stop without them.</p>" & vbLf
     s = s & "<h2 id=""7-ek-2-report-template"">7. EK-2 report template</h2>" & vbLf
@@ -1469,7 +1472,7 @@ Private Function P5_1() As String
     s = s & "<p>Macro <code>scripts/midas/MIDAS_KOPRU.bas</code>, version <strong>2026-12-21d</strong> (SCRIPT_ID <code>midas-bridge-build</code>)." & vbLf
     s = s & "It builds the whole-bridge model (deck, bearings, caps, piers) in <strong>MIDAS Civil NX</strong> through the" & vbLf
     s = s & "MAPI REST API. You run it from the MAKROLAR window of <code>global/1-7_YHT_XXXXX_INT-LDS-DYN-RTI-KDME.xlsm</code>. The layout follows" & vbLf
-    s = s & "<code>models/ALTYAPI.mct</code>, but every value comes from the workbooks, not from that file.</p>" & vbLf
+    s = s & "<code>models/MCT/ALTYAPI.mct</code>, but every value comes from the workbooks, not from that file.</p>" & vbLf
     s = s & "<p>This page explains what the macro builds and where each value comes from. When this page and the" & vbLf
     s = s & "code disagree, the code is right.</p>" & vbLf
     s = s & "<hr />" & vbLf

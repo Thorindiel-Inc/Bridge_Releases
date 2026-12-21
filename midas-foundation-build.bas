@@ -91,8 +91,8 @@ Option Explicit
 ' ============================================================================
 
 Private Const SCRIPT_ID As String = "midas-foundation-build"
-Private Const SCRIPT_VERSION As String = "2026-12-21a"
-Private Const SCRIPT_CHANGELOG As String = "OVAL columns (owner 2026-12-21): solid, round ends on the longer side, footing mesh lines also at the 45-degree points of the round ends; the other shapes unchanged. " & _
+Private Const SCRIPT_VERSION As String = "2026-12-21e"
+Private Const SCRIPT_CHANGELOG As String = "Up to 16 kh layers per EK-2 spring group. OVAL columns (owner 2026-12-21): solid, round ends on the longer side, footing mesh lines also at the 45-degree points of the round ends; the other shapes unchanged. " & _
     "2026-12-19a: Run from the project input app, the app gives the file (the Excel file window stays for every other start). 2026-12-18a: Pile length per pier (owner 2026-12-18): T_KAZIK_BOY_AYAK beside T_GRUP_NO, empty = the group's T_KAZIK_BOY; setup 3 builds the picked pier's own length, setups 1 / 2 ask which length when the piers differ (scripted: last argument pileLen, else a stop); payloads as 2026-12-14a when all are empty. 2026-12-14a: kh layers and pile tip kv from the EK-2 spring group of this foundation group (KIN_YAY_GRUBU map, sheet YAY_GRUP); T_ZEMIN_TABAKA / T_KAZIK_UC_KV no longer read; stop when EK-2, the Yay grubu or its block is missing. " & _
     "2026-12-11a: p-y bands from the EK-2 file next to this one (its Kaynak 8'8 row), stop when D / sX / sY differ; 8'8 PY not read. 2026-12-03b: Zemin yaylari 4 = p-y initial (p1 / y1 of the first point with y > 0 of each p-y, t-z and Q-z curve, one set for every model, as MIDAS_KOPRU Yay tipi 1; no y / z needed). 2026-12-03a: Window: Pm shows only where a p-y spring set uses it (PANEL 2026-12-03a). 2026-12-01a: Pm choice (owner 2026-12-01): window field Pm (Kazik), 1 Satir (gercek) = the row factors from the front as before, 2 Ortalama = one typed Pm X / Pm Y of the PY band (block A, Ort.) on every pile; p-y springs: window field Zemin yaylari (1 Dogrusal = 2026-11-30a, 2 p-y: static kh + EQ secant, 3 p-y: static and EQ secant) from the PY sheet: nearest curve, row factors from the front, t-z shaft, Q-z tip; Karma with two spring sets YAY_ST / YAY_EQ (measured live on scratch models)"
 Private Const SCRIPT_NEEDS As String = "midas-core"   ' UPDATE adds this module when the workbook lacks it
@@ -174,7 +174,7 @@ Private Const EK2_MAP As String = "KIN_YAY_GRUBU"   ' INPUT V20:V43 beside KIN_G
 Private Const N_YG As String = "M_YAY_GRUP"         ' YAY_GRUP!$2:$2, block keys
 Private Const YG_BW As Long = 11                    ' block width, first block in column A
 Private Const YG_L1 As Long = 6                     ' first kh layer row (Alt in +1, kh in +2)
-Private Const YG_NKH As Long = 8                    ' kh layer rows
+Private Const YG_NKH As Long = 16                   ' kh layers: 1 .. 8 in +1 / +2, 9 .. 16 in the same rows in +9 / +10
 Private Const YG_KV_ROW As Long = 6                 ' pile tip kv: row 6, block column +7
 Private Const YG_KV_COL As Long = 7
 Private Const GEO_TOL As Double = 0.0000005     ' m: EK-2 band D / sX / sY against this group's
@@ -636,20 +636,20 @@ Private Sub ReadSpringGroup(ek As Workbook)
     ' kh layers
     ReDim layD(1 To YG_NKH): ReDim layK(1 To YG_NKH)
     For i = 1 To YG_NKH
-        d = ws.Cells(YG_L1 + i - 1, ygCol + 1).Value: k = ws.Cells(YG_L1 + i - 1, ygCol + 2).Value
-        If IsError(d) Or IsError(k) Then Err.Raise vbObjectError + 38, , wh & " kh layer " & i & " (row " & YG_L1 + i - 1 & "): error value."
+        d = ws.Cells(YG_L1 + (i - 1) Mod 8, ygCol + 1 + 8 * ((i - 1) \ 8)).Value: k = ws.Cells(YG_L1 + (i - 1) Mod 8, ygCol + 2 + 8 * ((i - 1) \ 8)).Value
+        If IsError(d) Or IsError(k) Then Err.Raise vbObjectError + 38, , wh & " kh layer " & i & " (row " & YG_L1 + (i - 1) Mod 8 & "): error value."
         If CellTxt(d) = "" And CellTxt(k) = "" Then
             ' empty row = no layer
         ElseIf NumOr0(d) > 0 And NumOr0(k) > 0 Then
             nLay = nLay + 1: layD(nLay) = CDbl(d): layK(nLay) = CDbl(k)
             If nLay > 1 Then
-                If layD(nLay) <= layD(nLay - 1) Then Err.Raise vbObjectError + 38, , wh & ": kh layer bottoms (Alt) must increase (layer " & i & ", row " & YG_L1 + i - 1 & ")."
+                If layD(nLay) <= layD(nLay - 1) Then Err.Raise vbObjectError + 38, , wh & ": kh layer bottoms (Alt) must increase (layer " & i & ", row " & YG_L1 + (i - 1) Mod 8 & ")."
             End If
         Else
-            Err.Raise vbObjectError + 38, , wh & " kh layer " & i & " (row " & YG_L1 + i - 1 & "): Alt and kh must both be numbers > 0 (or both empty); found '" & CellTxt(d) & "' / '" & CellTxt(k) & "'."
+            Err.Raise vbObjectError + 38, , wh & " kh layer " & i & " (row " & YG_L1 + (i - 1) Mod 8 & "): Alt and kh must both be numbers > 0 (or both empty); found '" & CellTxt(d) & "' / '" & CellTxt(k) & "'."
         End If
     Next i
-    If nLay = 0 Then Err.Raise vbObjectError + 38, , wh & " holds no kh layer (rows " & YG_L1 & "-" & YG_L1 + YG_NKH - 1 & ": Alt and kh > 0)."
+    If nLay = 0 Then Err.Raise vbObjectError + 38, , wh & " holds no kh layer (rows " & YG_L1 & "-" & YG_L1 + 7 & ": Alt and kh > 0)."
     ' pile tip kv
     v = ws.Cells(YG_KV_ROW, ygCol + YG_KV_COL).Value
     kvTip = Num(v, wh & " pile tip kv (" & ws.Cells(YG_KV_ROW, ygCol + YG_KV_COL).Address(False, False) & ")")

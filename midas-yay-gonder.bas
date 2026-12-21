@@ -21,8 +21,8 @@ Option Explicit
 '  nothing and drops the results.
 ' ============================================================================
 Private Const SCRIPT_ID As String = "midas-yay-gonder"
-Private Const SCRIPT_VERSION As String = "2026-12-19a"
-Private Const SCRIPT_CHANGELOG As String = "Run from the project input app, the app gives the file (the Excel file window stays for every other start). 2026-12-15d: keq file: depth average of all piles on every pile (window default), or per pile as before. 2026-12-15c: New: sends / changes the linear pile springs of one ayak in the open Civil NX model (kh table, p-y, keq file, typed value or factor, backup)"
+Private Const SCRIPT_VERSION As String = "2026-12-21e"
+Private Const SCRIPT_CHANGELOG As String = "Up to 16 kh layers per EK-2 spring group. Run from the project input app, the app gives the file (the Excel file window stays for every other start). 2026-12-15d: keq file: depth average of all piles on every pile (window default), or per pile as before. 2026-12-15c: New: sends / changes the linear pile springs of one ayak in the open Civil NX model (kh table, p-y, keq file, typed value or factor, backup)"
 Private Const SCRIPT_NEEDS As String = "midas-core"
 Private Const MSG_TITLE As String = "MIDAS_YAY_GONDER"
 '@TOOL 76|MIDAS modelleri|Kaz\u0131k yaylar\u0131n\u0131 g\u00F6nder|MIDAS_YAY_GONDER.YAYG_AC||Civil NX'te a\u00E7\u0131k modelde se\u00E7ilen aya\u011F\u0131n kaz\u0131k yaylar\u0131n\u0131 yazar veya de\u011Fi\u015Ftirir. Yazmadan \u00F6nce eski ve yeni de\u011Ferleri g\u00F6sterir.|ayak~Ayak~w~MIDAS_YAY_GONDER.YAYG_AYAKLAR;model~Model~c~Otomatik/Global/Tek ayak;val~Yay de\u011Feri~c~kh tablosu/p-y/KKZE keq dosyas\u0131/Elle/Yedekten geri y\u00FCkle;py~p-y tipi~c~Ba\u015Flang\u0131\u00E7/Sekant statik/Sekant deprem~val=2;pm~Pm~c~Sat\u0131r (ger\u00E7ek)/Ortalama~val=2;kdag~k_eq da\u011F\u0131l\u0131m\u0131~c~Derinlik ortalamas\u0131 (y\u00F6n belirsiz)/Kaz\u0131k baz\u0131nda (+X, +Y itme)~val=3;elle~Elle giri\u015F~c~Katsay\u0131/kx, ky, kz~val=4;fak~Katsay\u0131~t~1~elle=1;kx~kx (kN/m)~t~~elle=2;ky~ky (kN/m)~t~~elle=2;kz~kz (kN/m)~t~~elle=2;d1~Derinlik \u00FCst (m)~t~0~val=4;d2~Derinlik alt (m)~t~~val=4
@@ -662,16 +662,17 @@ Private Sub NeedGeo(ByVal needD As Boolean)
 End Sub
 
 Private Sub ValKh()
-    Dim ws As Worksheet, g As Long, n As Long, i As Long, j As Long, la(1 To 8) As Double, lk(1 To 8) As Double, kv As Double, k As Double, ended As Boolean
+    Dim ws As Worksheet, g As Long, n As Long, i As Long, j As Long, la(1 To 16) As Double, lk(1 To 16) As Double, kv As Double, k As Double, ended As Boolean, r As Long, c As Long
     NeedGeo True
     Set ws = NmRange(ThisWorkbook, "M_YAY_GRUP").Worksheet
     g = KeyCol(ws, sGrp): If g = 0 Then Stop_ "YAY_GRUP has no block for spring group " & sGrp & "."
-    For i = 6 To 13
-        If CellTxt(ws.Cells(i, g + 1).Value) & CellTxt(ws.Cells(i, g + 2).Value) = "" Then
+    For i = 1 To 16                                ' layers 9 .. 16: same rows, columns +9 / +10
+        r = 6 + (i - 1) Mod 8: c = g + 1 + 8 * ((i - 1) \ 8)
+        If CellTxt(ws.Cells(r, c).Value) & CellTxt(ws.Cells(r, c + 1).Value) = "" Then
             ended = True
         Else
             If ended Then Stop_ "YAY_GRUP group " & sGrp & ": a kh layer follows an empty row."
-            n = n + 1: la(n) = PosC(ws.Cells(i, g + 1)): lk(n) = PosC(ws.Cells(i, g + 2))
+            n = n + 1: la(n) = PosC(ws.Cells(r, c)): lk(n) = PosC(ws.Cells(r, c + 1))
             If n > 1 Then
                 If la(n) <= la(n - 1) Then Stop_ "YAY_GRUP group " & sGrp & ": layer bottoms must increase."
             End If
