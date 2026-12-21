@@ -46,6 +46,9 @@ Option Explicit
 '   M_TESIR_BLOK at the column base (J end), into M_TEMEL_TESIR of the group's data sheet (pier, combination, element,
 '   end, Pu, My, Mz, Vy, Vz, T); rows not used are cleared; stamp file | saved | read in M_TEMEL_TESIR_DAMGA.
 '   TEMEL_GRUP_TESIR_SESSIZ [file] / TEMEL_GRUP_TESIR_RUN report [, file]: the same without dialogs.
+'   Second phase workbook (T_DEPREM_DUZEYI = DD1, owner 2026-12-21): the pull stops with a message before any file is looked
+'   for (the 8'7 forces are of the first phase; second phase base forces come from the pier pushover, 9'6); a group run
+'   with the pull makes its pages and names the reason, and the window does not ask about the pull.
 ' TEMEL_GRUP_SABLON_GOSTER: shows SABLON_TEMEL, SABLON_TEMEL_Y and the GEO block templates for editing (every gated row
 '   and picture open); the next press hides them again (GEO is rebuilt from its block templates on every run).
 ' TEMEL_GRUP_SABLON_UYGULA: carries a change made once on SABLON_TEMEL to every group sheet and on SABLON_TEMEL_Y to every
@@ -61,7 +64,7 @@ Option Explicit
 '   tool writes it and changes nothing. TEMEL_GRUP_SABLON_UYGULA_SESSIZ [doApply, force]: without questions.
 ' TEMEL_GRUP_VERI_SABLON_GOSTER / TEMEL_GRUP_VERI_SABLON_UYGULA: the same for SABLON_MIDAS and the MIDAS_ data sheets
 '   (baseline SABLON_MIDAS_IZ written at the first show; cells, formats and merged cells of the rectangle around the changed
-'   cells; the areas of the names M_TESIR_*, M_KAZIK_*, M_GSD_* and M_TEMEL_TESIR* are never compared; pictures are not
+'   cells; areas of M_TESIR_*, M_KAZIK_*, M_GSD_*, M_TEMEL_TESIR*, M_KIN_* are never compared; pictures are not
 '   copied). TEMEL_GRUP_VERI_SABLON_UYGULA_SESSIZ [doApply, force]: without questions.
 ' TEMEL_GRUP_SABLON_RESIM_IZ_SESSIZ [file]: install helper, picture lists of the last apply from this or another file.
 ' TEMEL_GRUP_TEST_RUN report [, steps, 8'7 file]: scripted test, several entries in a row without dialogs; steps separated
@@ -73,15 +76,15 @@ Option Explicit
 '   out by stage E.
 
 Private Const SCRIPT_ID As String = "foundation-sheets"
-Private Const SCRIPT_VERSION As String = "2026-12-19a"
-Private Const SCRIPT_CHANGELOG As String = "Run from the project input app, the app gives the file (the Excel file window stays for every other start). 2026-12-11a: PY egrilerini ice aktar and the PY band upkeep of the group run removed: the p-y bands live in the EK-2 workbook (EK2_PY), MIDAS_TEMEL reads them there. 2026-12-03b: PY egrilerini ice aktar also writes the depth of each p-y curve (P-Y row 2) and the top / bottom of each t-z layer (its 'a - b m arasi' text); y, z and Pm stay the owner's typing. 2026-12-03a: new tool PY egrilerini ice aktar (points of a file in the A1_Py-Tz-Qz layout into a group's PY band); the group run keeps the PY bands. 2026-11-27a: template apply no longer changes picture sizes. 2026-11-26a: one report sheet, _Y sheet and MIDAS_ data sheet per foundation group from the templates, per-pile pages, GEO blocks, base forces from 8'7, template tools"
+Private Const SCRIPT_VERSION As String = "2026-12-21a"
+Private Const SCRIPT_CHANGELOG As String = "Second phase (DD1) foundation workbook: the first phase base forces of 8'7 are not pulled and the window does not ask about them; new group sheets are linked faster. 2026-12-19a: Run from the project input app, the app gives the file (the Excel file window stays for every other start). 2026-12-11a: PY egrilerini ice aktar and the PY band upkeep of the group run removed: the p-y bands live in the EK-2 workbook (EK2_PY), MIDAS_TEMEL reads them there. 2026-12-03b: PY egrilerini ice aktar also writes the depth of each p-y curve (P-Y row 2) and the top / bottom of each t-z layer (its 'a - b m arasi' text); y, z and Pm stay the owner's typing. 2026-11-27a: template apply no longer changes picture sizes. 2026-11-26a: one report sheet, _Y sheet and MIDAS_ data sheet per foundation group from the templates, per-pile pages, GEO blocks, base forces from 8'7, template tools"
 ' macro-window row(s) of this module (PANEL reads them): order|group|title|macro|sheet|text|fields[|modules]
-'@TOOL 40|Girdiler|Temel grubu sayfalar\u0131|TEMEL_GRUP.TEMEL_GRUP_SAYFALARI||Ayak tablosundaki Grup No s\u00FCtununa (T_GRUP_NO) g\u00F6re her temel grubu i\u00E7in bir rapor sayfas\u0131, yatay sayfas\u0131 (_Y) ve veri sayfas\u0131 (MIDAS_) a\u00E7ar. Bir gruptaki ayaklar\u0131n temel tipi, kal\u0131nl\u0131\u011F\u0131, eni, boyu ve kaz\u0131k \u00E7ap\u0131 ayn\u0131 olmal\u0131. Sayfa ad\u0131 grup numaras\u0131 ve grubun ayaklar\u0131d\u0131r; ayaklar de\u011Fi\u015Fince ad da de\u011Fi\u015Fir, sayfadaki de\u011Ferlere dokunulmaz. Temel tipine g\u00F6re sayfalar\u0131 g\u00F6sterir / gizler, kaz\u0131k tablosunu kaz\u0131k say\u0131s\u0131na g\u00F6re b\u00FCy\u00FCt\u00FCr, GEO sayfas\u0131n\u0131, numaralar\u0131 ve listeleri yeniler. Temel tesirlerinin 8'7'den de \u00E7ekilip \u00E7ekilmeyece\u011Fini ba\u015Fta sorar.|
+'@TOOL 40|Girdiler|Temel grubu sayfalar\u0131|TEMEL_GRUP.TEMEL_GRUP_SAYFALARI||Ayak tablosundaki Grup No s\u00FCtununa (T_GRUP_NO) g\u00F6re her temel grubu i\u00E7in bir rapor sayfas\u0131, yatay sayfas\u0131 (_Y) ve veri sayfas\u0131 (MIDAS_) a\u00E7ar. Bir gruptaki ayaklar\u0131n temel tipi, kal\u0131nl\u0131\u011F\u0131, eni, boyu ve kaz\u0131k \u00E7ap\u0131 ayn\u0131 olmal\u0131. Sayfa ad\u0131 grup numaras\u0131 ve grubun ayaklar\u0131d\u0131r; ayaklar de\u011Fi\u015Fince ad da de\u011Fi\u015Fir, sayfadaki de\u011Ferlere dokunulmaz. Temel tipine g\u00F6re sayfalar\u0131 g\u00F6sterir / gizler, kaz\u0131k tablosunu kaz\u0131k say\u0131s\u0131na g\u00F6re b\u00FCy\u00FCt\u00FCr, GEO sayfas\u0131n\u0131, numaralar\u0131 ve listeleri yeniler. Temel tesirlerinin 8'7'den de \u00E7ekilip \u00E7ekilmeyece\u011Fini ba\u015Fta sorar (ikinci a\u015Fama DD1 dosyas\u0131nda sormaz).|
 '@TOOL 41|Girdiler|Temel \u015Fablonlar\u0131n\u0131 g\u00F6ster / gizle|TEMEL_GRUP.TEMEL_GRUP_SABLON_GOSTER||Gizli temel \u015Fablonlar\u0131n\u0131 (SABLON_TEMEL, SABLON_TEMEL_Y ve GEO bloklar\u0131) d\u00FCzenlemek i\u00E7in a\u00E7ar; tekrar bas\u0131l\u0131nca gizler. B\u00FCt\u00FCn grup sayfalar\u0131na gidecek bir d\u00FCzeltmeyi \u015Fablonda bir kez yap\u0131n, sonra 'Temel \u015Fablonlar\u0131n\u0131 grup sayfalar\u0131na uygula'. GEO sayfas\u0131 her \u00E7al\u0131\u015Fmada bloklar\u0131ndan yeniden kurulur.|
 '@TOOL 42|Girdiler|Temel \u015Fablonlar\u0131n\u0131 grup sayfalar\u0131na uygula|TEMEL_GRUP.TEMEL_GRUP_SABLON_UYGULA||SABLON_TEMEL'de ve SABLON_TEMEL_Y'de son uygulamadan beri de\u011Fi\u015Fen h\u00FCcreleri her grup sayfas\u0131na ve _Y sayfas\u0131na yazar; form\u00FCller grubun kendi sayfalar\u0131na ba\u011Flan\u0131r. Sayfada elle de\u011Fi\u015Ftirdi\u011Finiz h\u00FCcreler listelenir ve yaln\u0131z siz evet derseniz yaz\u0131l\u0131r. Yazmadan \u00F6nce sayfa ba\u015F\u0131na ka\u00E7 h\u00FCcre de\u011Fi\u015Fece\u011Fini g\u00F6sterir.|
 '@TOOL 43|Girdiler|Temel veri \u015Fablonunu g\u00F6ster / gizle|TEMEL_GRUP.TEMEL_GRUP_VERI_SABLON_GOSTER||Gizli veri \u015Fablonunu (SABLON_MIDAS: kaz\u0131k ba\u015F\u0131 y\u00FCkleri, GSD \u00E7\u0131kt\u0131s\u0131 ve temel tesirleri) d\u00FCzenlemek i\u00E7in a\u00E7ar; tekrar bas\u0131l\u0131nca gizler. B\u00FCt\u00FCn MIDAS_ veri sayfalar\u0131na gidecek bir d\u00FCzen de\u011Fi\u015Fikli\u011Fini burada bir kez yap\u0131n, sonra 'Temel veri \u015Fablonunu veri sayfalar\u0131na uygula'.|
 '@TOOL 44|Girdiler|Temel veri \u015Fablonunu veri sayfalar\u0131na uygula|TEMEL_GRUP.TEMEL_GRUP_VERI_SABLON_UYGULA||SABLON_MIDAS'ta son uygulamadan beri de\u011Fi\u015Fen h\u00FCcreleri, bi\u00E7imleri ve birle\u015Ftirilmi\u015F h\u00FCcreleri her MIDAS_ veri sayfas\u0131na ta\u015F\u0131r. Veri sayfas\u0131nda sizin de\u011Fi\u015Ftirdi\u011Finiz h\u00FCcreler listelenir ve yaln\u0131z siz evet derseniz yaz\u0131l\u0131r. Kaz\u0131k, GSD ve tesir bloklar\u0131na dokunulmaz. Yazmadan \u00F6nce sorar.|
-'@TOOL 45|Girdiler|Temel tesirleri (8'7)|TEMEL_GRUP.TEMEL_GRUP_TESIR||Bu dosyan\u0131n klas\u00F6r\u00FCndeki 8'7 orta ayak dosyas\u0131n\u0131 salt okunur a\u00E7ar ve her grubun ayaklar\u0131n\u0131n kolon taban\u0131 tesirlerini (8'7 veri sayfalar\u0131ndaki MIDAS_AYAK sat\u0131rlar\u0131) grubun MIDAS_ veri sayfas\u0131na yazar; dosyay\u0131 kaydetmeden kapat\u0131r. Klas\u00F6rde tek 8'7 dosyas\u0131 yoksa dosyay\u0131 sorar.|
+'@TOOL 45|Girdiler|Temel tesirleri (8'7)|TEMEL_GRUP.TEMEL_GRUP_TESIR||Bu dosyan\u0131n klas\u00F6r\u00FCndeki 8'7 orta ayak dosyas\u0131n\u0131 salt okunur a\u00E7ar ve her grubun ayaklar\u0131n\u0131n kolon taban\u0131 tesirlerini (8'7 veri sayfalar\u0131ndaki MIDAS_AYAK sat\u0131rlar\u0131) grubun MIDAS_ veri sayfas\u0131na yazar; dosyay\u0131 kaydetmeden kapat\u0131r. Klas\u00F6rde tek 8'7 dosyas\u0131 yoksa dosyay\u0131 sorar. \u0130kinci a\u015Fama (DD1) dosyas\u0131nda \u00E7ekmez, durur.|
 
 Private Const TPL_G As String = "SABLON_TEMEL"          ' very hidden portrait template of a group sheet
 Private Const TPL_Y As String = "SABLON_TEMEL_Y"        ' very hidden landscape template of a group's _Y sheet
@@ -107,6 +110,8 @@ Private Const N_GROUP As String = "T_GRUP_NO"
 Private Const N_GTAB As String = "T_GRUP_TABLO"
 Private Const N_PREV As String = "G_ONCEKI_NUMARA"
 Private Const N_LAST As String = "G_SON_NUMARA"
+Private Const N_LEVEL As String = "T_DEPREM_DUZEYI"     ' earthquake level of the workbook, DD1 = second phase
+Private Const LEVEL_2 As String = "DD1"
 Private Const COL_SEC As Long = 3                       ' pier table: section type (KA = abutment)
 Private Const COL_TYPE As Long = 7                      ' pier table: Temel Tip, then Kalinlik, En, Boy, Kazik Capi
 Private Const COL_PILE As Long = 11
@@ -126,7 +131,7 @@ Private Const M_PILES As String = "M_KAZIK_ADET"        ' data sheet: pile count
 Private Const M_GEO_ROWS As String = "M_KAZIK_GEO"      ' GEO block template: its per-pile rows
 Private Const M_BASE As String = "M_TEMEL_TESIR"        ' data sheet: base-force block (10 columns)
 Private Const M_BASE_STAMP As String = "M_TEMEL_TESIR_DAMGA"
-Private Const DATA_SKIP As String = "M_TESIR_*|M_KAZIK_*|M_GSD_*|M_TEMEL_TESIR*"   ' areas the data apply never compares
+Private Const DATA_SKIP As String = "M_TESIR_*|M_KAZIK_*|M_GSD_*|M_TEMEL_TESIR*|M_KIN_*"   ' areas the data apply never compares
 Private Const PILES_PER_PAGE As Long = 36
 Private Const MAX_PILES As Long = 1000
 Private Const OA_PATTERN As String = "8'7_*.xlsm"       ' the pier workbook in the same folder
@@ -145,7 +150,7 @@ Private lg As String
 Public Sub TEMEL_GRUP_SAYFALARI()
     Dim s As String, doPull As Boolean
     scripted = False
-    doPull = (Ask(U("Grup sayfalar\u0131ndan sonra temel tesirleri 8'7 orta ayak dosyas\u0131ndan da \u00E7ekilsin mi?") & vbLf & _
+    If Not IsSecondPhase(ThisWorkbook) Then doPull = (Ask(U("Grup sayfalar\u0131ndan sonra temel tesirleri 8'7 orta ayak dosyas\u0131ndan da \u00E7ekilsin mi?") & vbLf & _
         U("(Her grubun ayaklar\u0131n\u0131n kolon taban\u0131 tesirleri grubun MIDAS_ veri sayfas\u0131na yaz\u0131l\u0131r; 8'7 dosyas\u0131 salt okunur a\u00E7\u0131l\u0131r.)")) = vbYes)
     s = RunSync(doPull, "")
     If Left$(s, 5) = "FAIL:" Then ShowMsg Mid$(s, 6), vbExclamation Else ShowMsg s, vbInformation
@@ -931,7 +936,7 @@ End Function
 ' every formula of rg that names a template is written in the group's terms (quoted and plain sheet names, ReplaceSheetRef);
 ' geoName: references to the GEO block templates go to that sheet; returns the number of cells written
 Private Function RepointRange(rg As Range, gs As Worksheet, ys As Worksheet, ds As Worksheet, Optional ByVal geoName As String = "") As Long
-    Dim f As Variant, r As Long, c As Long, s As String, n As String, cl As Range, hit As Range
+    Dim f As Variant, r As Long, c As Long, s As String, n As String, cl As Range, hit As Range, colHit() As Boolean, c0 As Long, part As Range
     On Error Resume Next
     Set hit = rg.Find(What:=TPL_PFX, LookIn:=xlFormulas, LookAt:=xlPart, MatchCase:=False)
     On Error GoTo 0
@@ -948,14 +953,32 @@ Private Function RepointRange(rg As Range, gs As Worksheet, ys As Worksheet, ds 
         Next c
     Next r
     ' Excel's own replace first, one call per template name and form (quoted and plain): thousands of single-cell writes
-    ' took minutes on a group sheet; the template names are plain and no other sheet name ends with one of them
-    BulkReplace rg, TPL_Y, ys
-    BulkReplace rg, TPL_G, gs
-    BulkReplace rg, TPL_D, ds
-    If Len(geoName) > 0 Then
-        BulkReplace rg, TPL_GEO_K, Nothing, geoName
-        BulkReplace rg, TPL_GEO_Y, Nothing, geoName
-    End If
+    ' took minutes on a group sheet; the template names are plain and no other sheet name ends with one of them. Only the
+    ' runs of columns with such a formula are searched: a search of the 37,000 formulas of a second phase data sheet takes 9 s
+    ReDim colHit(0 To UBound(f, 2) + 1)
+    For c = 1 To UBound(f, 2)
+        For r = 1 To UBound(f, 1)
+            If VarType(f(r, c)) = vbString Then
+                If Left$(f(r, c), 1) = "=" Then
+                    If InStr(1, f(r, c), TPL_PFX, vbTextCompare) > 0 Then colHit(c) = True: Exit For
+                End If
+            End If
+        Next r
+    Next c
+    For c = 1 To UBound(f, 2)
+        If colHit(c) And Not colHit(c - 1) Then c0 = c
+        If colHit(c) And Not colHit(c + 1) Then
+            Set part = rg.Worksheet.Range(rg.Cells(1, c0), rg.Cells(UBound(f, 1), c))
+            If part.Cells.CountLarge = 1 Then Set part = rg          ' Replace on one cell searches the whole sheet
+            BulkReplace part, TPL_Y, ys
+            BulkReplace part, TPL_G, gs
+            BulkReplace part, TPL_D, ds
+            If Len(geoName) > 0 Then
+                BulkReplace part, TPL_GEO_K, Nothing, geoName
+                BulkReplace part, TPL_GEO_Y, Nothing, geoName
+            End If
+        End If
+    Next c
     ' what is left (array formulas, anything the replace did not reach) one cell at a time through ReplaceSheetRef
     Set hit = Nothing
     On Error Resume Next
@@ -1608,6 +1631,7 @@ Private Function PullForces(wb As Workbook, ByVal oaPath As String) As String
     Dim saved As String, fn As String, cnt As Long, rw As Variant, two As String, multi As String, eNo As Long, eTx As String
     Dim piers As Collection, src As String, arr As Variant, nDs As Long
     On Error GoTo Bad
+    If IsSecondPhase(wb) Then Err.Raise vbObjectError + 56, , U("Bu dosya ikinci a\u015Fama (DD1) temel dosyas\u0131: birinci a\u015Faman\u0131n (8'7) temel tesirleri buraya \u00E7ekilmez. \u0130kinci a\u015Fama temel tesirleri orta ayak itme analizinden (9'6) gelir.")
     p = FindOaFile(wb, oaPath)
     fn = Mid$(p, InStrRev(p, Application.PathSeparator) + 1)
     For Each w In Application.Workbooks
@@ -1717,6 +1741,16 @@ Bad:
     If Not ob Is Nothing And Not wasOpen Then ob.Close SaveChanges:=False
     On Error GoTo 0
     Err.Raise eNo, , eTx
+End Function
+
+' True for a second phase foundation workbook (T_DEPREM_DUZEYI = DD1)
+Private Function IsSecondPhase(wb As Workbook) As Boolean
+    Dim n As Name
+    Set n = WbName(wb, N_LEVEL)
+    If n Is Nothing Then Exit Function
+    On Error Resume Next
+    IsSecondPhase = (UCase$(Trim$(CellText(n.RefersToRange.Cells(1, 1).Value))) = LEVEL_2)
+    On Error GoTo 0
 End Function
 
 ' the 8'7 workbook: the given file, or the one 8'7_*.xlsm in this workbook's folder, else (window only) a file dialog
@@ -2240,7 +2274,7 @@ Private Sub MarkSkipArea(rg As Range, sk() As Boolean, ByVal nR As Long, ByVal n
     Next ar
 End Sub
 
-' the areas of the sheet-level names of ws that match DATA_SKIP (M_TESIR_*, M_KAZIK_*, M_GSD_*, M_TEMEL_TESIR*)
+' the areas of the sheet-level names of ws that match DATA_SKIP (M_TESIR_*, M_KAZIK_*, M_GSD_*, M_TEMEL_TESIR*, M_KIN_*)
 Private Sub MarkSkipNames(ws As Worksheet, sk() As Boolean, ByVal nR As Long, ByVal nC As Long)
     Dim n As Name, sn As String, pt As Variant, rg As Range
     For Each n In ws.Names

@@ -8,8 +8,8 @@ Option Explicit
 ' ============================================================================
 
 Private Const SCRIPT_ID As String = "manuals"
-Private Const SCRIPT_VERSION As String = "2026-12-21f"
-Private Const SCRIPT_CHANGELOG As String = "2026-12-21f: EK2 page: up to 16 kh layers per spring group. 2026-12-21e: MIDAS_KOPRU 2026-12-21d: window field Kolon rijitligi, column bending stiffness from moment-curvature in the second phase (DD1) model. 2026-12-21d: new page MIDAS_OA_SEKIL (pier figures from Civil NX). 2026-12-21c: MIDAS_KOPRU 2026-12-21c: OVAL piers on pile footings; an OVAL needs En larger than Boy. 2026-12-21b: MIDAS_TEMEL: OVAL columns tested live in Civil NX. 2026-12-21a: MIDAS_TEMEL 2026-12-21a: OVAL columns, column types listed. 2026-12-19a: UPDATE takes the new macros from this PC, the Bridge Inputs app fetches them; 2026-12-18c: MIDAS_KOPRU 2026-12-18c: stop when two decks overlap at a pier joint, warning under 25 mm. 2026-12-18b: Pile length per pier: MIDAS_KOPRU 10b and MIDAS_TEMEL take the own pile length of a pier (foundation workbook INPUT column O, T_KAZIK_BOY_AYAK; empty = the group T_KAZIK_BOY)."
+Private Const SCRIPT_VERSION As String = "2026-12-21g"
+Private Const SCRIPT_CHANGELOG As String = "2026-12-21g: MIDAS_KAZIK 2026-12-21c: kinematic pile forces read into the second phase (DD1) foundation workbook; TEMEL_GRUP 2026-12-21a: group sheets of that workbook. 2026-12-21f: EK2 page: up to 16 kh layers per spring group. 2026-12-21e: MIDAS_KOPRU 2026-12-21d: window field Kolon rijitligi, column bending stiffness from moment-curvature in the second phase (DD1) model. 2026-12-21d: new page MIDAS_OA_SEKIL (pier figures from Civil NX). 2026-12-21c: MIDAS_KOPRU 2026-12-21c: OVAL piers on pile footings; an OVAL needs En larger than Boy. 2026-12-21b: MIDAS_TEMEL: OVAL columns tested live in Civil NX."
 
 Public Sub KILAVUZ_AC()
     Dim d As String
@@ -1157,6 +1157,7 @@ Private Function P4_1() As String
     s = s & "<li><a href=""#3a-eylemsizlik-abutment-workbooks-section-867"">3a. Eylemsizlik (abutment workbooks, section 8.6.7)</a></li>" & vbLf
     s = s & "<li><a href=""#4-single-pier-mode-abutment-workbook"">4. Single-pier mode (abutment workbook)</a></li>" & vbLf
     s = s & "<li><a href=""#5-group-mode-88"">5. Group mode (8'8)</a></li>" & vbLf
+    s = s & "<li><a href=""#5a-kinematik-in-a-second-phase-foundation-workbook"">5a. Kinematik in a second phase foundation workbook</a></li>" & vbLf
     s = s & "<li><a href=""#6-whole-bridge-model-as-source-group-mode-only"">6. Whole-bridge model as source (group mode only)</a><ul>" & vbLf
     s = s & "<li><a href=""#bridge-deprem-stays"">Bridge Deprem stays</a></li>" & vbLf
     s = s & "</ul>" & vbLf
@@ -1168,7 +1169,7 @@ Private Function P4_1() As String
     s = s & "</nav>" & vbLf
     s = s & "<main>" & vbLf
     s = s & "<h1 id=""midas_kazik-reference-manual"">MIDAS_KAZIK - reference manual</h1>" & vbLf
-    s = s & "<p>Macro <code>scripts/midas/MIDAS_KAZIK.bas</code>, version <strong>2026-12-17a</strong> (SCRIPT_ID <code>midas-pile-loads</code>, needs <code>midas-core</code>)." & vbLf
+    s = s & "<p>Macro <code>scripts/midas/MIDAS_KAZIK.bas</code>, version <strong>2026-12-21c</strong> (SCRIPT_ID <code>midas-pile-loads</code>, needs <code>midas-core</code>)." & vbLf
     s = s & "It reads pile-head forces from the model open in <strong>MIDAS Civil NX</strong> through the MAPI REST API into the" & vbLf
     s = s & "workbook. It writes nothing to the model. Two window rows run it, both in the MAKROLAR window under" & vbLf
     s = s & "<strong>MIDAS sonu&#231;lar&#305;</strong>: <strong>Kaz&#305;k u&#231; y&#252;kleri</strong> (macro <code>MIDAS_KAZIK_OKU</code>) and <strong>Kaz&#305;k tesirleri (GSD)</strong>" & vbLf
@@ -1226,8 +1227,8 @@ Private Function P4_1() As String
     s = s & "<tr>" & vbLf
     s = s & "<td><strong>Okunacak tesir</strong></td>" & vbLf
     s = s & "<td>Kaz&#305;k u&#231; y&#252;kleri</td>" & vbLf
-    s = s & "<td>Kenar ayak modeli / Eylemsizlik (ENV_DEP_Y)</td>" & vbLf
-    s = s & "<td>Which model is open: the abutment model (default, &#167;3) or the one for section 8.6.7 (&#167;3a)</td>" & vbLf
+    s = s & "<td>Kenar ayak modeli / Eylemsizlik (ENV_DEP_Y) / Kinematik (KKZE dosyas&#305;)</td>" & vbLf
+    s = s & "<td>Which model is open: the abutment model (default, &#167;3) or the one for section 8.6.7 (&#167;3a). Kinematik reads a file, not a model: second phase workbooks only (&#167;5a for foundation groups)</td>" & vbLf
     s = s & "</tr>" & vbLf
     s = s & "<tr>" & vbLf
     s = s & "<td><strong>Elemanlar</strong></td>" & vbLf
@@ -1287,12 +1288,12 @@ Private Function P4_1() As String
     s = s & "  missing earthquake sign or a model without mass is warned. Whether the amount of mass is right stays your check.</li>" & vbLf
     s = s & "<li><strong>Where:</strong> <code>KAZIK_UC</code> columns Y:AP (names <code>M_KAZIK_EYL</code>, <code>_HAM</code>, <code>_DAMGA</code>, <code>_ADET</code>, <code>_KAYNAK</code>, <code>_DURUM</code>, <code>_OZET</code>). Section 8.6.7" & vbLf
     s = s & "  and the Eylem. column of GEO_KAZIK read it. The Deprem Min / Mak summaries take the worst of both models.</li>" & vbLf
-    s = s & "<li><strong>okunmad&#305;</strong> is shown until the first read, and again when the pile list, the element numbers or the pile positions of" & vbLf
     P4_1 = s
 End Function
 
 Private Function P4_2() As String
     Dim s As String
+    s = s & "<li><strong>okunmad&#305;</strong> is shown until the first read, and again when the pile list, the element numbers or the pile positions of" & vbLf
     s = s & "  <code>KAZIK_UC</code> change after the read: read Eylemsizlik again.</li>" & vbLf
     s = s & "</ul>" & vbLf
     s = s & "<hr />" & vbLf
@@ -1337,6 +1338,16 @@ Private Function P4_2() As String
     s = s & "  rows when it is not in the model. Stamps per pier in <code>M_TESIR_AYAK_DAMGA</code>. The capacity of <code>M_TESIR_BLOK</code>" & vbLf
     s = s & "  is checked before anything is read or written.</li>" & vbLf
     s = s & "</ul>" & vbLf
+    s = s & "<hr />" & vbLf
+    s = s & "<h2 id=""5a-kinematik-in-a-second-phase-foundation-workbook"">5a. Kinematik in a second phase foundation workbook</h2>" & vbLf
+    s = s & "<p>Only in a workbook with group sheets and <code>T_DEPREM_DUZEYI</code> = DD1. It reads the file <code>kuvvet_&lt;group&gt;.csv</code> that step 2 of" & vbLf
+    s = s & "<code>MIDAS_KINEMATIK</code> writes; Civil NX is not used. The chosen group's data sheet gets one row per pier and pile in" & vbLf
+    s = s & "<code>M_KIN_TABLO</code>: gravity axial force, then N, Vy, Vz, My, Mz of the X push and of the Y push. Axial forces are compression" & vbLf
+    s = s & "positive, shear and moment keep the MIDAS signs. The stamp is in <code>M_KIN_DAMGA</code>, the row count in <code>M_KIN_ADET</code>; the pages are" & vbLf
+    s = s & "refreshed afterwards.</p>" & vbLf
+    s = s & "<p>Piers and piles are matched by the file's pier name and pile number. Nothing is written when a pier or a pile is missing, extra" & vbLf
+    s = s & "or twice, when not every pier of the group is finished, when the piers have different pile counts, or when the gravity force of a" & vbLf
+    s = s & "pile differs between its two pushes. Scripted: <code>MIDAS_KAZIK_KIN_RUN</code> report file, csv, plan only, group number.</p>" & vbLf
     s = s & "<hr />" & vbLf
     s = s & "<h2 id=""6-whole-bridge-model-as-source-group-mode-only"">6. Whole-bridge model as source (group mode only)</h2>" & vbLf
     s = s & "<p>When the open model is the whole-bridge model of <code>MIDAS_KOPRU</code> built with pile groups (its project comment" & vbLf
@@ -4374,7 +4385,7 @@ Private Function P10_1() As String
     s = s & "</nav>" & vbLf
     s = s & "<main>" & vbLf
     s = s & "<h1 id=""temel_grup-reference-manual"">TEMEL_GRUP - reference manual</h1>" & vbLf
-    s = s & "<p>Macro <code>scripts/global_toc/TEMEL_GRUP.bas</code>, version <strong>2026-12-11a</strong> (SCRIPT_ID <code>foundation-sheets</code>)." & vbLf
+    s = s & "<p>Macro <code>scripts/global_toc/TEMEL_GRUP.bas</code>, version <strong>2026-12-21a</strong> (SCRIPT_ID <code>foundation-sheets</code>)." & vbLf
     s = s & "It makes and keeps the sheets of the foundation report, one set per foundation group. You run it from the MAKROLAR window of" & vbLf
     s = s & "<code>global/8'8_GEN_XXXXX_ALT_T_1AS.xlsm</code>. The foundation model macro (<code>MIDAS_TEMEL</code>, see" & vbLf
     s = s & "<code>midas-temel-manual.html</code>), the pile-load reader (<code>MIDAS_KAZIK</code>, see <code>midas-kazik-manual.html</code>) and the" & vbLf
@@ -4394,7 +4405,7 @@ Private Function P10_1() As String
     s = s & "<tbody>" & vbLf
     s = s & "<tr>" & vbLf
     s = s & "<td><strong>Temel grubu sayfalar&#305;</strong></td>" & vbLf
-    s = s & "<td>For every foundation group (column Grup No beside the pier table) makes a report sheet, a landscape sheet (<code>_Y</code>) and a data sheet (<code>MIDAS_</code>) from the very hidden templates, shows or hides the sheets by foundation type, grows the per-pile table with the pile count, rebuilds the GEO sheet, the numbers and the lists. Asks first whether the base forces are also pulled from 8'7.</td>" & vbLf
+    s = s & "<td>For every foundation group (column Grup No beside the pier table) makes a report sheet, a landscape sheet (<code>_Y</code>) and a data sheet (<code>MIDAS_</code>) from the very hidden templates, shows or hides the sheets by foundation type, grows the per-pile table with the pile count, rebuilds the GEO sheet, the numbers and the lists. Asks first whether the base forces are also pulled from 8'7 (not in a second phase workbook).</td>" & vbLf
     s = s & "</tr>" & vbLf
     s = s & "<tr>" & vbLf
     s = s & "<td><strong>Temel &#351;ablonlar&#305;n&#305; g&#246;ster / gizle</strong></td>" & vbLf
@@ -4414,7 +4425,7 @@ Private Function P10_1() As String
     s = s & "</tr>" & vbLf
     s = s & "<tr>" & vbLf
     s = s & "<td><strong>Temel tesirleri (8'7)</strong></td>" & vbLf
-    s = s & "<td>Opens the 8'7 pier workbook of the same folder read-only and writes the column-base forces of each group's piers into the group's data sheet; closes the file without saving. Asks for the file when the folder holds no single 8'7 file</td>" & vbLf
+    s = s & "<td>Opens the 8'7 pier workbook of the same folder read-only and writes the column-base forces of each group's piers into the group's data sheet; closes the file without saving. Asks for the file when the folder holds no single 8'7 file. In a second phase workbook (<code>T_DEPREM_DUZEYI</code> = DD1) it stops with a message: the 8'7 forces are of the first phase</td>" & vbLf
     s = s & "</tr>" & vbLf
     s = s & "</tbody>" & vbLf
     s = s & "</table></div>" & vbLf

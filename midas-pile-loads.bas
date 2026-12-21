@@ -114,14 +114,22 @@ Option Explicit
 '  _KAYNAK, _DURUM (OK while the rows belong to the pile table, else 'okunmadi'), _OZET. The normal read never writes it.
 '  Before the write the window shows the model, the match, the members of ENV_DEP_Y and, for an own model, its masses.
 '  Entries: MIDAS_KAZIK_EYL_RUN, _EYL_PLANYAZ <report file> [, 1 / 3, list, angle], MIDAS_KAZIK_EYL_TEST_YAZ (no model).
-'  Kinematik (owner 2026-12-18, docs/plans/abutment-second-phase-plan.md S11-S14), second phase abutment workbook only:
+'  Kinematik (owner 2026-12-18, docs/plans/abutment-second-phase-plan.md S11-S14), second phase abutment workbook
+'  (foundation workbook with group sheets: next paragraph):
 '  window field Okunacak tesir = Kinematik reads no model. It reads the file kuvvet_<group>.csv that step 2 of
 '  MIDAS_KINEMATIK writes beside its k_eq file (stamp line, header KIN_HEAD, since 2026-12-19a + pier;no; one row per pile and push:
 '  increments = last push step - DL state, MIDAS signs, and the DL + kinematic axial). Every pile of M_KAZIK_TABLO must
 '  be in the file for each push it holds, and no other pile, matched by element number (the open-model route of
 '  MIDAS_KINEMATIK keeps the model's numbers; a grid-route file stops). Written: KAZIK_UC_KIN M_KIN_TABLO (B3:K2016, name since 2026-12-18b; Elem, Load X / Y,
 '  Part, Axial, Shear-y, Shear-z, Torsion, Moment-y, Moment-z, Axial DL+K), stamp M_KIN_DAMGA (L1); its formulas
-'  (P = Y, Q = X, compression +) feed 3_KAZIK_ITME. Entries: MIDAS_KAZIK_KIN_RUN <report file>, <csv> [, plan only].
+'  (P = Y, Q = X, compression +) feed 3_KAZIK_ITME. Entries: MIDAS_KAZIK_KIN_RUN <report file>, <csv> [, plan only [, group]].
+'  Kinematik in group mode (owner 2026-12-21, docs/plans/foundation-second-phase-plan.md), only with T_DEPREM_DUZEYI = DD1 and
+'  the sheet-level name M_KIN_TABLO on the group's data sheet; every other group workbook is refused. The file is the
+'  kuvvet_<group>.csv of a pier group (17 columns, stamp axes=pier, route=model, every pier of the group finished); piers and
+'  piles are matched by the columns pier and no. Written: M_KIN_TABLO (15 columns, header row above it: Ayak, No, x, y, N_DL,
+'  push X: N, Vy, Vz, My, Mz, push Y: the same), one row per pier (pier-table order) and pile (No ascending); N and N_DL
+'  compression + (the file has tension +), V and M with the MIDAS signs; x, y in the pier's own axes; stamp M_KIN_DAMGA, row
+'  count M_KIN_ADET; then TEMEL_GRUP_YENILE_SESSIZ. A file that is not complete or not of this group writes nothing.
 '  MAPI key: read by MIDAS_CORE (G_MAPI_KEY, INPUT!T3, MIDAS_MAPI_KEY, asked; memory only).
 '  Test entries: MIDAS_KAZIK_RUN <report file> [, 1 / 2 / 3, list] (no questions), MIDAS_KAZIK_PLAN [1 / 2 / 3,
 '  list] (piles and envelopes of the open model; nothing is read from the result tables or written),
@@ -137,11 +145,11 @@ Option Explicit
 ' ============================================================================
 
 Private Const SCRIPT_ID As String = "midas-pile-loads"
-Private Const SCRIPT_VERSION As String = "2026-12-21b"
-Private Const SCRIPT_CHANGELOG As String = "EylPiles / EylPeaks: the pile match of the Eylemsizlik read and its moments for the pile diagrams of MIDAS_KA_SEKIL. 2026-12-21a: Abutment workbooks with the gate KA_KKZE_SAYFA = 0 (no KKZE in AKIS): the Eylemsizlik read stops and the 8.6.7 pages stay hidden when pages are added. 2026-12-19b: Run from the project input app, the app gives the file (the Excel file window stays for every other start). 2026-12-19a: Kinematik reads the pile-head force file of MIDAS_KINEMATIK 2026-12-19a (two more columns, pier and pile No; a file of a pier group is refused) as well as the older file. 2026-12-18b: Second phase abutment workbook: window field Okunacak tesir = Kinematik reads the pile-head forces of the kinematic pushes (file of MIDAS_KINEMATIK 2026-12-18a) into KAZIK_UC_KIN, X and Y; 2A_KAZIK without the 8.6.7 page is accepted."
+Private Const SCRIPT_VERSION As String = "2026-12-21c"
+Private Const SCRIPT_CHANGELOG As String = "Kinematik also in the second phase (DD1) foundation workbook with group sheets: the piers and piles of kuvvet_<group>.csv into M_KIN_TABLO of the group's data sheet, matched by pier and pile No. 2026-12-21b: EylPiles / EylPeaks: the pile match of the Eylemsizlik read and its moments for the pile diagrams of MIDAS_KA_SEKIL. 2026-12-21a: Abutment workbooks with the gate KA_KKZE_SAYFA = 0 (no KKZE in AKIS): the Eylemsizlik read stops and the 8.6.7 pages stay hidden when pages are added. 2026-12-19b: Run from the project input app, the app gives the file (the Excel file window stays for every other start). 2026-12-19a: Kinematik reads the pile-head force file of MIDAS_KINEMATIK 2026-12-19a (two more columns, pier and pile No) as well as the older file."
 Private Const SCRIPT_NEEDS As String = "midas-core"   ' UPDATE adds this module when the workbook lacks it
 ' macro-window row(s) of this module (PANEL reads them): order|group|title|macro|sheet|text|fields[|modules]
-'@TOOL 84|MIDAS sonu\u00E7lar\u0131|Kaz\u0131k u\u00E7 y\u00FCkleri|MIDAS_KAZIK_OKU||Civil NX'te a\u00E7\u0131k modelden kaz\u0131k ba\u015Flar\u0131n\u0131n zarf y\u00FCklerini okur. Kenar ayak modeli: ENV_SER / ENV_STR / ENV_DEP, kenar ayak dosyas\u0131nda KAZIK_UC'ye, temel gruplu dosyada grubun MIDAS_ sayfas\u0131na (k\u00F6pr\u00FC modelinden yaln\u0131z ENV_DEP). Eylemsizlik (yaln\u0131z kenar ayak dosyas\u0131): genel modelden ya da kenar aya\u011F\u0131n kendi deprem modelinden ENV_DEP_Y, yaln\u0131z Eylemsizlik s\u00FCtunlar\u0131na; kaz\u0131klar konumla e\u015Flenir. Kaz\u0131k listesi Civil NX'te se\u00E7ili elemanlarla sorulur. Modele bir \u015Fey yazmaz.|tesir~Okunacak tesir~c~Kenar ayak modeli/Eylemsizlik (ENV_DEP_Y)/Kinematik (KKZE dosyas\u0131);kazik~Kaz\u0131klar~c~KAZIK grubu/KAZIK grubu + ek/Yaln\u0131z se\u00E7ilen~tesir=1,2;grup~Gruplar (k\u00F6pr\u00FC modeli)~c~T\u00FCm\u00FC/Se\u00E7ili gruplar~tesir=1,2
+'@TOOL 84|MIDAS sonu\u00E7lar\u0131|Kaz\u0131k u\u00E7 y\u00FCkleri|MIDAS_KAZIK_OKU||Civil NX'te a\u00E7\u0131k modelden kaz\u0131k ba\u015Flar\u0131n\u0131n zarf y\u00FCklerini okur. Kenar ayak modeli: ENV_SER / ENV_STR / ENV_DEP, kenar ayak dosyas\u0131nda KAZIK_UC'ye, temel gruplu dosyada grubun MIDAS_ sayfas\u0131na (k\u00F6pr\u00FC modelinden yaln\u0131z ENV_DEP). Eylemsizlik (yaln\u0131z kenar ayak dosyas\u0131): genel modelden ya da kenar aya\u011F\u0131n kendi deprem modelinden ENV_DEP_Y, yaln\u0131z Eylemsizlik s\u00FCtunlar\u0131na; kaz\u0131klar konumla e\u015Flenir. Kinematik: temel gruplu DD1 dosyas\u0131nda da. Kaz\u0131k listesi Civil NX'te se\u00E7ili elemanlarla sorulur. Modele bir \u015Fey yazmaz.|tesir~Okunacak tesir~c~Kenar ayak modeli/Eylemsizlik (ENV_DEP_Y)/Kinematik (KKZE dosyas\u0131);kazik~Kaz\u0131klar~c~KAZIK grubu/KAZIK grubu + ek/Yaln\u0131z se\u00E7ilen~tesir=1,2;grup~Gruplar (k\u00F6pr\u00FC modeli)~c~T\u00FCm\u00FC/Se\u00E7ili gruplar~tesir=1,2
 '@TOOL 85|MIDAS sonu\u00E7lar\u0131|Kaz\u0131k tesirleri (GSD)|MIDAS_KAZIK_GSD_OKU||Civil NX'te a\u00E7\u0131k modelden kaz\u0131k elemanlar\u0131n\u0131n tesirlerini (zarflar\u0131n kombinasyonlar\u0131, tek tek) GSD y\u00FCk blo\u011Funa okur (MIDAS_CIKTISI_KAZIK ya da temel grubunun MIDAS_ veri sayfas\u0131; grupta her ayak ayr\u0131 sat\u0131rlarla): ad, Pu, My, Mz, Vy, Vz, T. Statik ve deprem modeli ayr\u0131 ayr\u0131 okunur, di\u011Ferinin sat\u0131rlar\u0131 kal\u0131r. Elemanlar: kaz\u0131k ba\u015Flar\u0131, ba\u015Flar + ek ya da yaln\u0131z se\u00E7ilen; liste, Civil NX'te se\u00E7ili elemanlarla dolu sorulur. Modele bir \u015Fey yazmaz. K\u00F6pr\u00FC modelinde (MIDAS_KOPRU) se\u00E7ilen gruplar\u0131n deprem sat\u0131rlar\u0131 okunur, statik sat\u0131rlar kal\u0131r.|kazik~Elemanlar~c~Kaz\u0131k ba\u015Flar\u0131/Kaz\u0131k ba\u015Flar\u0131 + ek/Yaln\u0131z se\u00E7ilen;grup~Gruplar (k\u00F6pr\u00FC modeli)~c~T\u00FCm\u00FC/Se\u00E7ili gruplar
 
 Private Const MSG_TITLE As String = "MIDAS_KAZIK"
@@ -203,6 +211,11 @@ Private Const SH_KIN As String = "KAZIK_UC_KIN"           ' second phase abutmen
 Private Const KIN_HEAD As String = "group;dir;elem;head_node;part;X;Y;N;Vy;Vz;T;My;Mz;N_DL;N_total"   ' = MIDAS_KINEMATIK KUV_HEAD to 2026-12-18b; since 2026-12-19a + KIN_HEAD2
 Private Const KIN_HEAD2 As String = ";pier;no"
 Private Const KIN_ROWS As Long = 2014                     ' B3:K2016 (2 rows per pile)
+Private Const N_LEVEL As String = "T_DEPREM_DUZEYI"       ' foundation workbook: earthquake level, DD1 = second phase
+Private Const LEVEL_2 As String = "DD1"
+Private Const KIN_COLS As Long = 15                       ' M_KIN_TABLO of a group's data sheet
+Private Const KIN_DL_KN As Double = 0.5                   ' N_DL of the X and Y rows of a pile: allowed difference, kN ...
+Private Const KIN_DL_PART As Double = 0.005               ' ... or this part of it, whichever is larger
 
 Private mScripted As Boolean
 Private mLog As String
@@ -4069,12 +4082,12 @@ End Sub
 '  KINEMATIK: pile-head forces of the kinematic pushes (TKDY 7.4, KKZE-B) from the file of MIDAS_KINEMATIK step 2 into
 '  KAZIK_UC_KIN of the second phase abutment workbook, owner 2026-12-18 (abutment-second-phase-plan.md S11-S14).
 ' ============================================================================
-Public Sub MIDAS_KAZIK_KIN_RUN(ByVal reportFile As String, ByVal kinFile As String, Optional ByVal planOnly As Boolean = False)
+Public Sub MIDAS_KAZIK_KIN_RUN(ByVal reportFile As String, ByVal kinFile As String, Optional ByVal planOnly As Boolean = False, Optional ByVal grp As Long = 0)
     mScripted = True
-    WriteText reportFile, RunKin(planOnly, kinFile)
+    WriteText reportFile, RunKin(planOnly, kinFile, grp)
 End Sub
 
-Private Function RunKin(ByVal planOnly As Boolean, ByVal fn As String) As String
+Private Function RunKin(ByVal planOnly As Boolean, ByVal fn As String, Optional ByVal grp As Long = 0) As String
     Dim nF As Long
     Dim wb As Workbook, ks As Worksheet, uc As Worksheet, kt As Range, v As Variant, n As Long, t As String, txt As String, ln As Variant, stamp As String
     Dim f As Variant, i As Long, r As Long, d As Object, k As String, dirs As Object, dd As Variant, miss As String, extra As String, inKa As Object
@@ -4082,7 +4095,7 @@ Private Function RunKin(ByVal planOnly As Boolean, ByVal fn As String) As String
     On Error GoTo Fail
     mLog = ""
     Set wb = ThisWorkbook
-    If GroupMode(wb) Then Err.Raise vbObjectError + 70, , "Kinematik is read into the second phase abutment workbook only."
+    If GroupMode(wb) Then RunKin = RunKinGroup(planOnly, fn, grp): Exit Function
     t = TemelTipi(wb)
     If Len(t) > 0 And t <> "KAZIKLI" Then RunKin = "STOPPED: the foundation type is " & t & ", not KAZIKLI: the pile sheets are hidden, nothing was read.": Exit Function
     Set ks = SheetOf(wb, SH_KIN)
@@ -4195,6 +4208,212 @@ Private Function RunKin(ByVal planOnly As Boolean, ByVal fn As String) As String
 Fail:
     Application.ScreenUpdating = True
     RunKin = "STOPPED: " & Err.Description & IIf(Len(mLog) > 0, vbCrLf & mLog, "")
+End Function
+
+' group mode: kuvvet_<group>.csv of a pier group into M_KIN_TABLO of the group's data sheet (header of this module);
+' everything is checked before the first cell is written
+Private Function RunKinGroup(ByVal planOnly As Boolean, ByVal fn As String, ByVal grp As Long) As String
+    Dim wb As Workbook, ds As Worksheet, kt As Range, k As Long, piers As Collection, ty As String, p As Variant, pk As String
+    Dim ln As Variant, stamp As String, f As Variant, i As Long, r As Long, c As Long, j As Long, w As String, key As String, x As Variant
+    Dim rowsOf As Object, nosOf As Object, q As Object, want As Object, n As Long, n1 As Long, e As Long, nOfAll As Long, stP As Object
+    Dim miss As String, extra As String, cnts As String, uneven As Boolean, a As Double, b As Double, tol As Double, info As String
+    Dim fx As Variant, fy As Variant, f1 As Variant, out() As Variant, sumX As Double, sumY As Double, sumG As Double, nGrid As Long, nOff As Long
+    On Error GoTo Fail
+    mLog = ""
+    Set wb = ThisWorkbook
+    If UCase$(KinLevel(wb)) <> LEVEL_2 Then Err.Raise vbObjectError + 70, , "Kinematik is read into second phase workbooks only (" & N_LEVEL & " = " & LEVEL_2 & "); here it is " & IIf(KinLevel(wb) = "", "empty or missing", KinLevel(wb)) & ": nothing was read."
+    k = PickGroup(wb, grp)
+    If k = 0 Then RunKinGroup = "STOPPED: no group chosen, nothing was read.": Exit Function
+    Set piers = GroupPiers(wb, k, ty)
+    If piers.Count = 0 Then RunKinGroup = "STOPPED: group " & k & " has no pier in the pier table (" & N_GROUP & "): nothing was read.": Exit Function
+    If ty <> TYPE_PILED Then RunKinGroup = "STOPPED: the foundation type of group " & k & " is " & ty & ", not " & TYPE_PILED & ": it has no piles, nothing was read.": Exit Function
+    Set ds = GroupDataSheet(wb, k)
+    Set kt = NeedRange(ds, "M_KIN_TABLO", KIN_COLS, 1)
+    NeedRange ds, "M_KIN_DAMGA", 0, 1
+    NeedRange ds, "M_KIN_ADET", 0, 1
+    If kt.Row < 2 Then Err.Raise vbObjectError + 70, , ds.Name & ": M_KIN_TABLO needs its header row above it."
+    If CellTxt(kt.Cells(0, 1).Value) <> "Ayak" Or CellTxt(kt.Cells(0, 2).Value) <> "No" Then Err.Raise vbObjectError + 70, , ds.Name & ": the header above M_KIN_TABLO does not start with Ayak / No; nothing was read."
+
+    ' ---- the file ----
+    If fn = "" Then
+        fn = KinAskFile(wb)
+        If fn = "" Then RunKinGroup = "STOPPED: no file chosen, nothing was read.": Exit Function
+    End If
+    If Len(Dir$(fn)) = 0 Then Err.Raise vbObjectError + 71, , "File not found: " & fn
+    ln = Split(Replace(ReadUtf8(fn), vbCr, ""), vbLf)
+    If UBound(ln) < 2 Then Err.Raise vbObjectError + 71, , fn & ": no rows."
+    If Left$(ln(0), 2) <> "# " Or ln(1) <> KIN_HEAD & KIN_HEAD2 Then Err.Raise vbObjectError + 71, , fn & " is not a pile-head force file of MIDAS_KINEMATIK 2026-12-19a or later (stamp line and header " & KIN_HEAD & KIN_HEAD2 & ")."
+    stamp = Mid$(ln(0), 3)
+    If StrComp(KinField(stamp, "route"), "grid", vbTextCompare) = 0 Then Err.Raise vbObjectError + 71, , fn & " comes from the typed grid route (route=grid), not from the piers of the bridge model."
+    If StrComp(KinField(stamp, "axes"), "pier", vbTextCompare) <> 0 Then Err.Raise vbObjectError + 71, , fn & " is not the file of a pier group: its stamp has axes=" & KinField(stamp, "axes") & ", axes=pier expected."
+    Set stP = PierSet(KinField(stamp, "piers"))
+    w = KinField(stamp, "of")
+    If Not AllDigits(w) Then Err.Raise vbObjectError + 71, , fn & ": the stamp does not say how many piers the group has (of=" & w & ")."
+    nOfAll = CLng(w)
+    If stP.Count < nOfAll Then Err.Raise vbObjectError + 71, , fn & " is not complete: " & stP.Count & " of " & nOfAll & " piers are finished (" & KinField(stamp, "piers") & "). Run step 2 of MIDAS_KINEMATIK for the others first."
+
+    Set rowsOf = CreateObject("Scripting.Dictionary"): Set nosOf = CreateObject("Scripting.Dictionary")
+    For i = 2 To UBound(ln)
+        If Len(Trim$(ln(i))) > 0 Then
+            w = fn & " line " & i + 1 & ": "
+            f = Split(ln(i), ";")
+            If UBound(f) <> 16 Then Err.Raise vbObjectError + 71, , w & UBound(f) + 1 & " fields, 17 expected."
+            If f(1) <> "X" And f(1) <> "Y" Then Err.Raise vbObjectError + 71, , w & "push '" & f(1) & "', X or Y expected."
+            pk = UCase$(Trim$(f(15)))
+            If pk = "" Then Err.Raise vbObjectError + 71, , w & "no pier name."
+            If Not AllDigits(f(16)) Then Err.Raise vbObjectError + 71, , w & "pile No '" & f(16) & "' is not a number."
+            For Each x In Array(5, 6, 7, 8, 9, 11, 12, 13)
+                If Not KinIsNum(f(x)) Then Err.Raise vbObjectError + 71, , w & "'" & f(x) & "' in column " & Split(KIN_HEAD, ";")(x) & " is not a number."
+            Next x
+            e = CLng(f(16))
+            key = pk & "|" & e & "|" & f(1)
+            If rowsOf.Exists(key) Then Err.Raise vbObjectError + 71, , fn & ": pier " & f(15) & " pile " & e & " push " & f(1) & " is in the file twice."
+            rowsOf(key) = f
+            If Not nosOf.Exists(pk) Then nosOf.Add pk, CreateObject("Scripting.Dictionary")
+            Set q = nosOf(pk)
+            q(e) = True
+        End If
+    Next i
+    If rowsOf.Count = 0 Then Err.Raise vbObjectError + 71, , fn & ": no pile rows."
+
+    ' ---- the piers: those of the group, each with rows, and nothing else ----
+    Set want = CreateObject("Scripting.Dictionary")
+    For Each p In piers
+        want(UCase$(CStr(p))) = True
+        If Not nosOf.Exists(UCase$(CStr(p))) Then miss = miss & IIf(miss = "", "", ", ") & p
+    Next p
+    For Each x In nosOf.keys
+        If Not want.Exists(x) Then extra = extra & IIf(extra = "", "", ", ") & x
+    Next x
+    For Each x In stP.keys
+        If Not want.Exists(x) And Not nosOf.Exists(x) Then extra = extra & IIf(extra = "", "", ", ") & x
+    Next x
+    If miss <> "" Or extra <> "" Then Err.Raise vbObjectError + 72, , "The file's piers are not those of group " & k & " (" & JoinColl(piers) & "). " & _
+        IIf(miss = "", "", "Missing in the file: " & Left$(miss, 300) & ".") & IIf(extra = "", "", IIf(miss = "", "", " ") & "Not in the group: " & Left$(extra, 300) & ".")
+
+    ' ---- the piles of each pier: No 1..n, both pushes, the same n (one footing for the group), one N_DL ----
+    For Each p In piers
+        pk = UCase$(CStr(p))
+        Set q = nosOf(pk)
+        n = q.Count
+        For e = 1 To n
+            If Not q.Exists(e) Then Err.Raise vbObjectError + 72, , "The " & n & " piles of pier " & p & " in the file are not numbered 1.." & n & " (No " & e & " is missing)."
+        Next e
+        If n1 = 0 Then n1 = n
+        If n <> n1 Then uneven = True
+        cnts = cnts & IIf(cnts = "", "", ", ") & p & " " & n
+        For e = 1 To n
+            For Each x In Array("X", "Y")
+                If Not rowsOf.Exists(pk & "|" & e & "|" & x) Then miss = miss & IIf(miss = "", "", ", ") & p & " No " & e & " " & x
+            Next x
+        Next e
+    Next p
+    If miss <> "" Then Err.Raise vbObjectError + 72, , "Piles without a push in the file (pier, No, push): " & Left$(miss, 300) & "."
+    If uneven Then Err.Raise vbObjectError + 72, , "The piers of the file do not have the same number of piles (" & cnts & "): the piers of a group have the same footing."
+    For Each p In piers
+        pk = UCase$(CStr(p))
+        For e = 1 To n1
+            fx = rowsOf(pk & "|" & e & "|X"): fy = rowsOf(pk & "|" & e & "|Y")
+            a = Val(fx(13)): b = Val(fy(13))
+            tol = KIN_DL_PART * IIf(Abs(a) > Abs(b), Abs(a), Abs(b))
+            If tol < KIN_DL_KN Then tol = KIN_DL_KN
+            If Abs(a - b) > tol Then extra = extra & IIf(extra = "", "", ", ") & p & " No " & e & " (" & Format$(a, "0.0") & " / " & Format$(b, "0.0") & " kN)"
+            f1 = rowsOf(UCase$(CStr(piers(1))) & "|" & e & "|X")
+            If Abs(Val(fx(5)) - Val(f1(5))) > EYL_TOL Or Abs(Val(fx(6)) - Val(f1(6))) > EYL_TOL Then nOff = nOff + 1
+        Next e
+    Next p
+    If extra <> "" Then Err.Raise vbObjectError + 72, , "The gravity axial force N_DL of a pile is not the same in its X and Y rows: " & Left$(extra, 300) & "."
+    If piers.Count * n1 > kt.Rows.Count Then Err.Raise vbObjectError + 73, , piers.Count * n1 & " rows (" & piers.Count & " piers x " & n1 & " piles), M_KIN_TABLO of " & ds.Name & " holds " & kt.Rows.Count & "."
+
+    ' ---- the rows ----
+    ReDim out(1 To kt.Rows.Count, 1 To KIN_COLS)          ' the rows below the last pile stay Empty: they clear the old ones
+    For Each p In piers
+        For e = 1 To n1
+            fx = rowsOf(UCase$(CStr(p)) & "|" & e & "|X"): fy = rowsOf(UCase$(CStr(p)) & "|" & e & "|Y")
+            r = r + 1
+            out(r, 1) = CStr(p): out(r, 2) = e: out(r, 3) = Val(fx(5)): out(r, 4) = Val(fx(6)): out(r, 5) = 0 - Val(fx(13))
+            For j = 0 To 1
+                f = IIf(j = 0, fx, fy)
+                c = 6 + 5 * j
+                out(r, c) = 0 - Val(f(7)): out(r, c + 1) = Val(f(8)): out(r, c + 2) = Val(f(9)): out(r, c + 3) = Val(f(11)): out(r, c + 4) = Val(f(12))
+            Next j
+            sumG = sumG + out(r, 5): sumX = sumX + out(r, 6): sumY = sumY + out(r, 11)
+        Next e
+    Next p
+
+    info = "File: " & fn & vbCrLf & "Stamp: " & stamp & vbCrLf & "Group " & k & " (" & GroupName(wb, k) & "), data sheet " & ds.Name & vbCrLf & _
+        "Piers: " & JoinColl(piers) & "; " & n1 & " piles each, " & r & " rows, matched by pier and pile No" & vbCrLf & _
+        "Sums, compression +: N_DL " & Format$(sumG, "0.0") & ", push X " & Format$(sumX, "0.0") & ", push Y " & Format$(sumY, "0.0") & " kN" & vbCrLf
+    If StrComp(KinField(stamp, "DL first"), "no", vbTextCompare) = 0 Then info = info & "  The file says DL first = no: the increments are the pushes alone." & vbCrLf
+    nGrid = KinGrid(wb, k)
+    If nGrid > 0 And nGrid <> n1 Then info = info & "  WARNING: " & N_NPX & " x " & N_NPY & " of group " & k & " = " & nGrid & " piles, the file has " & n1 & " per pier." & vbCrLf
+    If nOff > 0 Then info = info & "  WARNING: " & nOff & " piles are not at the place of the same No of pier " & piers(1) & " (more than " & Format$(EYL_TOL * 100, "0") & " cm, each in its pier's axes)." & vbCrLf
+    If planOnly Then RunKinGroup = "PLAN (nothing written). " & info & mLog: Exit Function
+    If Not mScripted Then
+        If UiMsg(info & vbCrLf & "The kinematic rows of " & ds.Name & " (M_KIN_TABLO) are replaced by these. Continue?", vbOKCancel + vbQuestion, MSG_TITLE) <> vbOK Then RunKinGroup = "STOPPED: nothing was written.": Exit Function
+    End If
+
+    ' ---- write ----
+    Logp "Workbook: " & ds.Name & " and the report pages"
+    Application.ScreenUpdating = False
+    kt.Value = out
+    SheetRangeOpt(ds, "M_KIN_ADET").Cells(1, 1).Value = r
+    SheetRangeOpt(ds, "M_KIN_DAMGA").Cells(1, 1).Value = "Kinematik: " & Mid$(fn, InStrRev(fn, "\") + 1) & " | " & stamp & " | okundu " & Format$(Now, "yyyy-mm-dd hh:nn")
+    Application.ScreenUpdating = True
+    RunKinGroup = "Done. " & info & r & " rows written." & vbCrLf & GroupRefresh(wb) & mLog
+    Exit Function
+Fail:
+    Application.ScreenUpdating = True
+    RunKinGroup = "STOPPED: " & Err.Description & IIf(Len(mLog) > 0, vbCrLf & mLog, "")
+End Function
+
+' earthquake level of a foundation workbook (T_DEPREM_DUZEYI) as typed; "" when the name is missing
+Private Function KinLevel(wb As Workbook) As String
+    Dim nm As Name
+    Set nm = WbName(wb, N_LEVEL)
+    If nm Is Nothing Then Exit Function
+    On Error Resume Next
+    KinLevel = CellTxt(nm.RefersToRange.Cells(1, 1).Value)
+    On Error GoTo 0
+End Function
+
+' value of one field of the stamp line 'model=..; kin=..; route=..'; "" when it is not there
+Private Function KinField(ByVal stamp As String, ByVal fieldName As String) As String
+    Dim x As Variant
+    For Each x In Split(stamp, "; ")
+        If StrComp(Left$(x, Len(fieldName) + 1), fieldName & "=", vbTextCompare) = 0 Then KinField = Trim$(Mid$(x, Len(fieldName) + 2)): Exit Function
+    Next x
+End Function
+
+' a number as MIDAS_KINEMATIK writes it (decimal point); IsNumeric follows the Windows settings
+Private Function KinIsNum(ByVal s As String) As Boolean
+    KinIsNum = (s Like "*[0-9]*") And Not (s Like "*[!0-9.eE+-]*")
+End Function
+
+' piles of the footing of group k by the INPUT names T_KAZIK_ADET_X x _Y; 0 when they are missing or not whole numbers
+Private Function KinGrid(wb As Workbook, ByVal k As Long) As Long
+    Dim gt As Range, i As Long
+    On Error GoTo Quit
+    Set gt = NmRange(wb, N_GTAB)
+    For i = 1 To gt.Rows.Count
+        If BrWhole(gt.Cells(i, 1).Value) = k Then KinGrid = BrWhole(BrGrpCell(wb, gt, i, N_NPX).Value) * BrWhole(BrGrpCell(wb, gt, i, N_NPY).Value): Exit Function
+    Next i
+Quit:
+End Function
+
+' the kuvvet_*.csv file, asked as in RunKin (project input app or Excel window, folder KKZE first); "" = cancelled
+Private Function KinAskFile(wb As Workbook) As String
+    Dim v As Variant, pathNow As String
+    pathNow = CurDir$
+    On Error Resume Next
+    If Len(Dir$(wb.Path & "\KKZE", vbDirectory)) > 0 Then ChDrive Left$(wb.Path, 1): ChDir wb.Path & "\KKZE"
+    On Error GoTo 0
+    v = AppFile(U("Kinematik kaz\u0131k ba\u015F\u0131 kuvvetleri (MIDAS_KINEMATIK 2. ad\u0131m)"), "kuvvet_*.csv", wb.Path & "\KKZE", "")
+    If v = "?" Then v = Application.GetOpenFilename("Kinematik kuvvet dosyasi (kuvvet_*.csv),*.csv", , U("Kinematik kaz\u0131k ba\u015F\u0131 kuvvetleri (MIDAS_KINEMATIK 2. ad\u0131m)"))
+    On Error Resume Next
+    ChDrive Left$(pathNow, 1): ChDir pathNow
+    On Error GoTo 0
+    If VarType(v) = vbString Then KinAskFile = CStr(v)
 End Function
 
 ' own model: what mass it declares. The amount is not judged (TKDY 7.3.1: cap, walls and backfill across the bridge)
