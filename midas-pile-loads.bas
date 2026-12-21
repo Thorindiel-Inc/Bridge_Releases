@@ -137,8 +137,8 @@ Option Explicit
 ' ============================================================================
 
 Private Const SCRIPT_ID As String = "midas-pile-loads"
-Private Const SCRIPT_VERSION As String = "2026-12-21a"
-Private Const SCRIPT_CHANGELOG As String = "Abutment workbooks with the gate KA_KKZE_SAYFA = 0 (no KKZE in AKIS): the Eylemsizlik read stops and the 8.6.7 pages stay hidden when pages are added. 2026-12-19b: Run from the project input app, the app gives the file (the Excel file window stays for every other start). 2026-12-19a: Kinematik reads the pile-head force file of MIDAS_KINEMATIK 2026-12-19a (two more columns, pier and pile No; a file of a pier group is refused) as well as the older file. 2026-12-18b: Second phase abutment workbook: window field Okunacak tesir = Kinematik reads the pile-head forces of the kinematic pushes (file of MIDAS_KINEMATIK 2026-12-18a) into KAZIK_UC_KIN, X and Y; 2A_KAZIK without the 8.6.7 page is accepted."
+Private Const SCRIPT_VERSION As String = "2026-12-21b"
+Private Const SCRIPT_CHANGELOG As String = "EylPiles / EylPeaks: the pile match of the Eylemsizlik read and its moments for the pile diagrams of MIDAS_KA_SEKIL. 2026-12-21a: Abutment workbooks with the gate KA_KKZE_SAYFA = 0 (no KKZE in AKIS): the Eylemsizlik read stops and the 8.6.7 pages stay hidden when pages are added. 2026-12-19b: Run from the project input app, the app gives the file (the Excel file window stays for every other start). 2026-12-19a: Kinematik reads the pile-head force file of MIDAS_KINEMATIK 2026-12-19a (two more columns, pier and pile No; a file of a pier group is refused) as well as the older file. 2026-12-18b: Second phase abutment workbook: window field Okunacak tesir = Kinematik reads the pile-head forces of the kinematic pushes (file of MIDAS_KINEMATIK 2026-12-18a) into KAZIK_UC_KIN, X and Y; 2A_KAZIK without the 8.6.7 page is accepted."
 Private Const SCRIPT_NEEDS As String = "midas-core"   ' UPDATE adds this module when the workbook lacks it
 ' macro-window row(s) of this module (PANEL reads them): order|group|title|macro|sheet|text|fields[|modules]
 '@TOOL 84|MIDAS sonu\u00E7lar\u0131|Kaz\u0131k u\u00E7 y\u00FCkleri|MIDAS_KAZIK_OKU||Civil NX'te a\u00E7\u0131k modelden kaz\u0131k ba\u015Flar\u0131n\u0131n zarf y\u00FCklerini okur. Kenar ayak modeli: ENV_SER / ENV_STR / ENV_DEP, kenar ayak dosyas\u0131nda KAZIK_UC'ye, temel gruplu dosyada grubun MIDAS_ sayfas\u0131na (k\u00F6pr\u00FC modelinden yaln\u0131z ENV_DEP). Eylemsizlik (yaln\u0131z kenar ayak dosyas\u0131): genel modelden ya da kenar aya\u011F\u0131n kendi deprem modelinden ENV_DEP_Y, yaln\u0131z Eylemsizlik s\u00FCtunlar\u0131na; kaz\u0131klar konumla e\u015Flenir. Kaz\u0131k listesi Civil NX'te se\u00E7ili elemanlarla sorulur. Modele bir \u015Fey yazmaz.|tesir~Okunacak tesir~c~Kenar ayak modeli/Eylemsizlik (ENV_DEP_Y)/Kinematik (KKZE dosyas\u0131);kazik~Kaz\u0131klar~c~KAZIK grubu/KAZIK grubu + ek/Yaln\u0131z se\u00E7ilen~tesir=1,2;grup~Gruplar (k\u00F6pr\u00FC modeli)~c~T\u00FCm\u00FC/Se\u00E7ili gruplar~tesir=1,2
@@ -192,6 +192,7 @@ Private Const EYL_ENV As String = "ENV_DEP_Y"            ' envelope of the Y-mai
 Private Const EYL_GROUP As String = "SG_KA_KAZIK"        ' abutment piles of the bridge model
 Private Const EYL_TOL As Double = 0.02                   ' m: position match of a pile
 Private Const EYL_GAP As Double = 12#                    ' m: piles nearer than this are of one abutment
+Private mGiven As Object                                 ' EylPiles: model tables read by the caller (TableGet)
 Private Const BR_MARK As String = "Kopru modeli: "        ' start of a bridge read's stamp: its Deprem stays (owner 2026-12-03)
 Private Const BR_DROP As String = " empty, bridge read needed; bridge Deprem was from: "   ' after ENV_DEP: keeps the mark
 Private Const N_NPX As String = "T_KAZIK_ADET_X"         ' group-row inputs of 8'8 (as MIDAS_TEMEL reads them)
@@ -3558,6 +3559,9 @@ End Function
 
 Private Function TableGet(ByVal t As String) As Object
     Dim resp As String, root As Object, k As Variant
+    If Not mGiven Is Nothing Then
+        If mGiven.Exists(t) Then Set TableGet = mGiven(t): Exit Function
+    End If
     If Not Api("GET", "db/" & t, "", resp) Then Exit Function
     Set root = ParseJson(resp)
     If root Is Nothing Then Exit Function
@@ -3639,6 +3643,77 @@ Fail:
     Application.ScreenUpdating = True
     WriteText reportFile, "STOPPED: " & Err.Description & IIf(Len(mLog) > 0, vbCrLf & mLog, "")
 End Sub
+
+' for the pile diagrams of MIDAS_KA_SEKIL (owner 2026-12-21): every element of the piles the Eylemsizlik table reads, as
+' dictionary keys. given = GRUP, ELEM and NODE of the open model; bridge = a MIDAS_KOPRU model, else the abutment's own
+' model by its pile group, with the axes of the KA model. rotDeg = turn from the KA axes to the model. Raises when the
+' piles do not match KAZIK_UC.
+Public Function EylPiles(given As Object, ByVal bridge As Boolean, ByRef rotDeg As Double, ByRef src As String) As Object
+    Dim v As Variant, n As Long, heads As Collection, mp As Variant, els As Object, out As Object, byNode As Object, k As Variant, nds As Variant, j As Long
+    Dim q As Collection, nd As String, e As Variant, h As Variant, no As Long, ds As String
+    On Error GoTo Fail
+    EylSheet v, n
+    Set mGiven = given
+    rotDeg = 0
+    If bridge Then Set heads = EylBridgeHeads(EylSide(ThisWorkbook), rotDeg, src) Else Set heads = EylGroupHeads(src)
+    mp = EylMatch(v, n, heads, rotDeg)
+    ' the whole piles: from the heads along the elements of the group
+    Set els = EylGroup(given("GRUP"), EYL_GROUP)
+    If Not bridge Then
+        If Not EylGroup(given("GRUP"), PILE_GROUP) Is Nothing Then Set els = EylGroup(given("GRUP"), PILE_GROUP)
+    End If
+    Set byNode = CreateObject("Scripting.Dictionary")
+    For Each k In els.keys
+        nds = given("ELEM")(CStr(k))("NODE")
+        For j = 1 To 2
+            nd = CStr(CLng(NumOr0(nds(j))))
+            If Not byNode.Exists(nd) Then byNode.Add nd, New Collection
+            byNode(nd).Add CStr(k)
+        Next j
+    Next k
+    Set out = CreateObject("Scripting.Dictionary")
+    Set q = New Collection
+    For Each h In heads
+        out(CStr(h(0))) = True: q.Add CStr(h(0))
+    Next h
+    Do While q.Count > 0
+        nds = given("ELEM")(q(1))("NODE"): q.Remove 1
+        For j = 1 To 2
+            For Each e In byNode(CStr(CLng(NumOr0(nds(j)))))
+                If Not out.Exists(e) Then out(e) = True: q.Add e
+            Next e
+        Next j
+    Loop
+    Set mGiven = Nothing
+    Set EylPiles = out
+    Exit Function
+Fail:
+    no = Err.Number: ds = Err.Description
+    Set mGiven = Nothing
+    Err.Raise no, , ds
+End Function
+
+' largest |Moment-y| and |Moment-z| of ENV_DEP_Y on the elements els (keys) of the open model: Array(My, Mz). Raises when
+' an element has no result or both moments are zero everywhere
+Public Function EylPeaks(els As Object) As Variant
+    Dim res As Object, k As Variant, f As Variant, my As Double, mz As Double, side As Variant, part As Variant, id As String
+    Set res = CreateObject("Scripting.Dictionary")
+    ReadTable Join(els.keys, ","), "max", res, EYL_ENV
+    ReadTable Join(els.keys, ","), "min", res, EYL_ENV
+    For Each k In els.keys
+        For Each side In Array("max", "min")
+            For Each part In Array("I", "J")
+                id = CStr(k) & "|" & EYL_ENV & "|" & side & "|" & part
+                If Not res.Exists(id) Then Err.Raise vbObjectError + 12, , "No " & EYL_ENV & "(" & side & ") force at the " & part & " end of pile element " & k & ": is the model analysed?"
+                f = res(id)
+                If Abs(f(4)) > my Then my = Abs(f(4))
+                If Abs(f(5)) > mz Then mz = Abs(f(5))
+            Next part
+        Next side
+    Next k
+    If my = 0 Or mz = 0 Then Err.Raise vbObjectError + 12, , "The pile moments of " & EYL_ENV & " are zero (My " & my & ", Mz " & mz & "): is the model analysed?"
+    EylPeaks = Array(my, mz)
+End Function
 
 Private Function RunEyl(ByVal planOnly As Boolean, ByVal pileMode As Long, ByVal pileList As String, ByVal rotDeg As Double) As String
     Dim wb As Workbook, uc As Worksheet, v As Variant, n As Long, t As String, pj As String, tag As String, lc As Object, k As Variant, hasY As Boolean, hasD As Boolean

@@ -31,9 +31,13 @@ Private Declare PtrSafe Function ShowWindow Lib "user32" (ByVal h As LongPtr, By
 '                   IC | DIS (walls) or UST | ALT (footing)
 '    MA MK          backwall / ear walls: windows Yatay | Dusey, largest absolute value
 '    VPR VT         shear: windows Dayanim | Deprem; stem vertical, wing walls horizontal, footing long / short
-'    KZ             pile moment diagrams (2A_KAZIK), Boyuna Mz / Enine My (BeamDiagrams, owner 2026-11-20); the case is the text in the
-'                   brackets of the label above the slot ('Kritik Komb.(...)'), which must be the name
-'                   of one load case or combination of the model (owner decides the case)
+'    KZ             pile moment diagrams (2A_KAZIK), Boyuna / Enine (BeamDiagrams), only from an Eylemsizlik model = one
+'                   with the envelope ENV_DEP_Y (owner 2026-12-21): the MIDAS_KOPRU bridge model or the abutment's own
+'                   seismic model. That model gives only these two pictures, the abutment model all the others. Piles =
+'                   those of the Eylemsizlik table (MIDAS_KAZIK.EylPiles, matched to KAZIK_UC by position). The label
+'                   above the slot must name (ENV_DEP_Y). Component: a pile's local z lies in plan at -ANGLE; along the
+'                   bridge (bridge model) Boyuna = My, across (abutment axes) Boyuna = Mz, else no picture. The camera
+'                   turns with the abutment. The moments are read before the capture (no results = no picture).
 '  Load pictures need a load case of that name: a model built with 'Yuk durumlari + kombinasyonlar'.
 '  On a factored-case build they are skipped (a display by load group would overlay the copies of the
 '  group in every factored case; measured 2026-11-19: GROUP_SELECTION wins over CASE_SELECTION).
@@ -70,7 +74,7 @@ Private Declare PtrSafe Function ShowWindow Lib "user32" (ByVal h As LongPtr, By
 '  wrong', no file), so it is not sent (default: no undeformed shape). OPTIONS LOCAL_UCS Local is needed: with the
 '  default (UCS) the vertical walls show nothing (legend 'MAX None'), only the footing draws. Face sign measured on
 '  a scratch build (EHA alone, stem Myy -653 kNm/m at the base, fill side in tension): IC = Min, as set. Not probed
-'  yet: the pile components (My / Mz for boyuna / enine) and the pile values.
+'  yet: the pile diagrams of a bridge model (compare the values in the picture with the moments in the report).
 '  Value font: the size set in Civil NX (Display Option) is used; the API has no font setting, so the start
 '  question reminds the owner to set it first (as with the Culvert capture macros, owner 2026-11-20).
 '  MAPI key: read by MIDAS_CORE (G_MAPI_KEY, INPUT!T3, MIDAS_MAPI_KEY, asked; memory only).
@@ -82,11 +86,11 @@ Private Declare PtrSafe Function ShowWindow Lib "user32" (ByVal h As LongPtr, By
 ' ============================================================================
 
 Private Const SCRIPT_ID As String = "midas-abutment-figures"
-Private Const SCRIPT_VERSION As String = "2026-12-21a"
-Private Const SCRIPT_CHANGELOG As String = "No pile moment diagrams when AKIS has no KKZE (gate KA_KKZE_SAYFA = 0: their page is hidden). 2026-12-10d: load pictures solid, framed tighter, cut before insert (3 px/pt); EV from above, BR/ACC from the side. 2026-12-10c: old pile-page pictures replaced in a full run. 2026-12-10b: with a picked width the model, result and pile pictures fill their frames (Civil NX keeps its view width on a capture narrower than its view)."
-Private Const SCRIPT_NEEDS As String = "midas-core"   ' UPDATE adds this module when the workbook lacks it
+Private Const SCRIPT_VERSION As String = "2026-12-21b"
+Private Const SCRIPT_CHANGELOG As String = "Pile moment diagrams only from the Eylemsizlik model (bridge model or own seismic model, envelope ENV_DEP_Y): piles matched as in the Eylemsizlik table, My / Mz and camera from the pile axes, results checked first. 2026-12-21a: No pile moment diagrams when AKIS has no KKZE (gate KA_KKZE_SAYFA = 0: their page is hidden). 2026-12-10d: load pictures solid, framed tighter, cut before insert (3 px/pt); EV from above, BR/ACC from the side. 2026-12-10c: old pile-page pictures replaced in a full run. 2026-12-10b: with a picked width the model, result and pile pictures fill their frames (Civil NX keeps its view width on a capture narrower than its view)."
+Private Const SCRIPT_NEEDS As String = "midas-core,midas-pile-loads"   ' UPDATE adds this module when the workbook lacks it
 ' macro-window row(s) of this module (PANEL reads them): order|group|title|macro|sheet|text|fields[|modules]
-'@TOOL 86|MIDAS sonu\u00E7lar\u0131|Kenar ayak \u015Fekilleri|MIDAS_KA_SEKIL_AL||Civil NX'te a\u00E7\u0131k kenar ayak modelinin model, y\u00FCkleme ve sonu\u00E7 (moment, kesme) g\u00F6r\u00FCnt\u00FClerini al\u0131p 1_RAPOR \u015Fekil sayfalar\u0131na, kaz\u0131k diyagramlar\u0131n\u0131 2A_KAZIK'a yerle\u015Ftirir. Modele bir \u015Fey yazmaz.|islem~\u0130\u015Flem~c~Hepsi/Model + y\u00FCkler/Sonu\u00E7lar;res~\u00C7\u00F6z\u00FCn\u00FCrl\u00FCk (px)~c~Ekran boyutu/4000 px/3000 px/2000 px
+'@TOOL 86|MIDAS sonu\u00E7lar\u0131|Kenar ayak \u015Fekilleri|MIDAS_KA_SEKIL_AL||Civil NX'te a\u00E7\u0131k kenar ayak modelinin model, y\u00FCkleme ve sonu\u00E7 (moment, kesme) g\u00F6r\u00FCnt\u00FClerini al\u0131p 1_RAPOR \u015Fekil sayfalar\u0131na yerle\u015Ftirir. A\u00E7\u0131k model Eylemsizlik modeliyse (genel model ya da kenar aya\u011F\u0131n kendi deprem modeli, ENV_DEP_Y) yaln\u0131z 2A_KAZIK kaz\u0131k moment diyagramlar\u0131n\u0131 al\u0131r. Modele bir \u015Fey yazmaz.|islem~\u0130\u015Flem~c~Hepsi/Model + y\u00FCkler/Sonu\u00E7lar;res~\u00C7\u00F6z\u00FCn\u00FCrl\u00FCk (px)~c~Ekran boyutu/4000 px/3000 px/2000 px
 
 Private Const MSG_TITLE As String = "MIDAS_KA_SEKIL"
 Private Const SH_REP As String = "1_RAPOR"
@@ -99,13 +103,12 @@ Private Const ENV_D As String = "ENV_DEP"           ' Deprem
 Private Const FACE_ZP As String = "Min"             ' tension on the +z face (IC, UST): negative moment
 Private Const FACE_ZM As String = "Max"             ' tension on the -z face (DIS, ALT)
 Private Const ABS_MAX As String = "All"
-Private Const PILE_COMP_B As String = "Mz"          ' boyuna: Mz diagram lies along the bridge (measured 2026-11-20)
-Private Const PILE_COMP_E As String = "My"          ' enine: My diagram lies across
-Private Const PILE_CAM_B As Double = 285            ' camera from the side (+X), turned 15 deg
+Private Const PILE_ENV As String = "ENV_DEP_Y"       ' the case of the pile diagrams (owner 2026-12-21)
+Private Const BR_ID As String = "midas-bridge-build" ' PJCF COMMENT of a MIDAS_KOPRU model
+Private Const PILE_CAM_B As Double = 285            ' camera from the side (+X of the abutment axes), turned 15 deg
 Private Const PILE_CAM_E As Double = 15             ' camera along the bridge, turned 15 deg
 Private Const PILE_CAM_V As Double = 10
 Private Const PILE_SCALE As Double = 2              ' diagram scale
-Private Const PILE_MAKS_LABEL As String = "STR-1A"   ' the one pile label that takes its -Maks case (owner 2026-12-10)
 Private Const SEAT_FILL_H As Double = 0.6         ' share of a seat picture's height the seat fills at most
 Private Const SEAT_TOP_ROOM As Double = 0.35       ' share of a seat picture's height left above the seat
 Private Const SEAT_BAND As Double = 1.5             ' m of the stem below the seat shown with the seat loads
@@ -125,6 +128,7 @@ Private Const LOAD_PX_PT As Double = 3              ' load pictures at screen si
 Private Const MAX_PX As Long = 8000                 ' largest capture side (8000 x 4640 taken in 5.8 s, 2026-12-10)
 Private Const GRP_RIGID As String = "RJT"           ' rigid junction plates of MIDAS_KENARAYAK, left out of the result pictures
 Private Const BND_OFF As String = """BOUNDARY"":{""RIGID_LINK"":false}"
+Private Const PILE_BND_OFF As String = """BOUNDARY"":{""RIGID_LINK"":false,""ELASTIC_LINK"":false,""SUPPORT"":false,""POINT_SPRING"":false}"
 Private Const LOADS_OFF As String = """LOAD"":{""NODAL_LOAD"":false,""PRESSURE_LOAD"":false,""NODAL_BODY_FORCE"":false,""BEAM_LOAD"":false}"
 
 Private Type TPic
@@ -163,6 +167,8 @@ Private mScripted As Boolean, mLog As String
 Private mResW As Long, mViewAsp As Double, mAspect As Double, mLastMode As String, mNoResult As String, mOnly As String
 Private mWm As Double, mHm As Double, mD As Double, mCr As Double, mCu As Double
 Private mRjt As Object, mPlaced As Object, mResized As Boolean, mPrevSheet As Object
+Private mRaw As Object, mAbut As Boolean, mEyl As Boolean, mBridge As Boolean, mTag As String
+Private mPileWhy As String, mPileInfo As String, mPileEls As Object, mRot As Double, mBoyMy As Boolean, mPeak As String
 ' current slot of BuildList
 Private cFig As String, cSheet As String, cSlot As Long, cAddr As String, cWin As Long, cNWin As Long
 
@@ -223,7 +229,7 @@ End Function
 ' ============================================================================
 Private Function RunAll(ByVal what As Long, ByVal pxW As Long, ByVal ask As Boolean, ByVal tableDir As String, ByVal planOnly As Boolean) As String
     Dim pj As String, tag As String, msg As String, i As Long, nCap As Long, nSkip As Long, nOk As Long, s As String
-    Dim live As Boolean, folder As String, res As String, rep As String, stopped As Boolean, resp As String
+    Dim live As Boolean, folder As String, res As String, rep As String, stopped As Boolean, resp As String, eylOnly As Boolean
     On Error GoTo Fail
     mScripted = Not ask: mLog = ""
     mResW = pxW: mViewAsp = 0: mAspect = 0: mLastMode = "": mNoResult = "": mResized = False
@@ -237,18 +243,25 @@ Private Function RunAll(ByVal what As Long, ByVal pxW As Long, ByVal ask As Bool
             If Left$(pj, 10) = "HTTP error" Or pj = "" Then RunAll = "STOPPED: Civil NX does not answer (is it open, is the MAPI connected?). " & Left$(pj, 200): Exit Function
             pj = ""
         End If
-        tag = ModelTag(pj)
-        If InStr(1, pj, "ABUTMENT", vbTextCompare) = 0 And Not planOnly Then
-            If Not ask Then RunAll = "STOPPED: the model open in Civil NX (" & tag & ") is not a MIDAS_KENARAYAK abutment model.": Exit Function
-            If UiMsg("The model open in Civil NX (" & tag & ") is not a MIDAS_KENARAYAK abutment model." & vbCrLf & vbCrLf & _
-                     "Take its pictures anyway?", vbYesNo + vbExclamation + vbDefaultButton2, MSG_TITLE) <> vbYes Then RunAll = "Stopped: nothing was captured.": Exit Function
-        End If
     Else
         tag = "tables from " & tableDir
     End If
     Logp "Civil NX: load cases, combinations, groups, elements, nodes"
     msg = LoadFacts(tableDir)
     If msg <> "" Then RunAll = msg: Exit Function
+    If live Then tag = mTag
+    eylOnly = (mBridge Or (mEyl And Not mAbut))     ' an Eylemsizlik model gives the pile diagrams only
+    If eylOnly Then
+        what = 3
+        If Not planOnly Then
+            If KkzeOff() Then RunAll = "STOPPED: no KKZE in AKIS (row T-15, G_KKZE_1AS): the pile moment diagrams are not in this report. The open model (" & tag & ") gives no other picture.": Exit Function
+            If Not mEyl Then RunAll = "STOPPED: the open bridge model (" & tag & ") has no envelope " & PILE_ENV & ": build it with MIDAS_KOPRU, Sismik, Kenar ayak = Kazikli model.": Exit Function
+        End If
+    ElseIf live And Not mAbut And Not planOnly Then
+        If Not ask Then RunAll = "STOPPED: the model open in Civil NX (" & tag & ") is not a MIDAS_KENARAYAK abutment model and has no envelope " & PILE_ENV & ".": Exit Function
+        If UiMsg("The model open in Civil NX (" & tag & ") is not a MIDAS_KENARAYAK abutment model." & vbCrLf & vbCrLf & _
+                 "Take its pictures anyway?", vbYesNo + vbExclamation + vbDefaultButton2, MSG_TITLE) <> vbYes Then RunAll = "Stopped: nothing was captured.": Exit Function
+    End If
     BuildList what
     For i = 1 To mN
         If mOnly = "" Or mPic(i).fig = mOnly Then
@@ -259,7 +272,7 @@ Private Function RunAll(ByVal what As Long, ByVal pxW As Long, ByVal ask As Bool
     If Not live Then RunAll = "STOPPED: a table folder only gives the plan (MIDAS_KA_SEKIL_PLAN).": Exit Function
     If nCap = 0 Then RunAll = "STOPPED: no picture can be made from this model (" & tag & ")." & SkipLines(): Exit Function
     If ask Then
-        s = "Model: " & tag & vbCrLf & "Civil NX will show and capture " & nCap & " views" & IIf(nSkip > 0, " (" & nSkip & " cannot be made from this model and stay as they are)", "") & "." & vbCrLf & _
+        s = "Model: " & tag & vbCrLf & IIf(mPileInfo <> "", mPileInfo & vbCrLf, "") & "Civil NX will show and capture " & nCap & " views" & IIf(nSkip > 0, " (" & nSkip & " cannot be made from this model and stay as they are)", "") & "." & vbCrLf & _
             IIf(mResW > 0, "Pictures up to " & mResW & " px wide: the Civil NX window changes size for each capture and is maximized again after it.", "Pictures at the size of the Civil NX view; the load pictures at their own size (the Civil NX window changes size for them and is maximized again).") & vbCrLf & _
             "The pictures on the figure pages of " & SH_REP & " / " & SH_PILE & " are replaced." & SkipLines() & vbCrLf & vbCrLf & _
             "Set the font size of the values in Civil NX first (Display Option): the pictures use the size set there." & vbCrLf & vbCrLf & "Continue?"
@@ -281,15 +294,15 @@ Private Function RunAll(ByVal what As Long, ByVal pxW As Long, ByVal ask As Bool
         End If
     Next i
     ' ear-wall page (owner 2026-11-20): hidden when the model has no ear walls, shown again when it has
-    If what <> 2 And mOnly = "" Then rep = rep & vbCrLf & "  " & EarPage(mGrp.Exists("KULAK"))
-    ' the whole model again, loads off
-    Call Api("POST", "view/CAPTURE", "{""Argument"":{""EXPORT_PATH"":""" & PathJ(folder & "\_view.png") & """,""SET_MODE"":""pre"",""SET_HIDDEN"":false," & _
+    If what <> 2 And mOnly = "" And Not eylOnly Then rep = rep & vbCrLf & "  " & EarPage(mGrp.Exists("KULAK"))
+    ' the whole model again, loads off (an Eylemsizlik model stays in the result view: post/TABLE gives nothing after 'pre')
+    Call Api("POST", "view/CAPTURE", "{""Argument"":{""EXPORT_PATH"":""" & PathJ(folder & "\_view.png") & """,""SET_MODE"":""" & IIf(eylOnly, "post", "pre") & """,""SET_HIDDEN"":false," & _
              """ANGLE"":{""HORIZONTAL"":" & JNum(CAM_MODEL_H) & ",""VERTICAL"":" & JNum(CAM_MODEL_V) & "},""ACTIVE"":{""ACTIVE_MODE"":""All""},""DISPLAY"":{" & LOADS_OFF & "}}}", resp)
     If mResized Then MaximizeCivil
     RestoreSheet
     Prog 100, "Done"
     RunAll = IIf(nOk = nCap And Not stopped, "Done: ", "Finished with problems: ") & nOk & " of " & nCap & " pictures placed. Model: " & tag & vbCrLf & _
-             "  Picture " & IIf(mResW > 0, "up to " & mResW & " px wide", "at screen size") & IIf(stopped, vbCrLf & "  Stopped by the user.", "") & rep & SkipLines()
+             "  Picture " & IIf(mResW > 0, "up to " & mResW & " px wide", "at screen size") & IIf(stopped, vbCrLf & "  Stopped by the user.", "") & IIf(mPileInfo <> "", vbCrLf & "  " & mPileInfo & mPeak, "") & rep & SkipLines()
     Exit Function
 Fail:
     If mResized Then MaximizeCivil
@@ -322,6 +335,8 @@ Private Sub BuildList(ByVal what As Long)
     mN = 0
     ReDim mPic(1 To 120)
     Set mPanels = CreateObject("Scripting.Dictionary")
+    mPileWhy = "": mPileInfo = "": mPeak = "": Set mPileEls = Nothing
+    If mBridge Or (mEyl And Not mAbut) Then PileSlots: Exit Sub
     If what <> 3 Then
         Slot "MODEL", SH_REP, 1, "D", 203, "W", 226: AddModel
         Slot "EH", SH_REP, 1, "B", 238, "X", 253: AddLoad "EHA", "P"
@@ -356,12 +371,54 @@ Private Sub BuildList(ByVal what As Long)
         ShearRow "VPR", 2, 946, "RICAT", "H"
         ShearRow "VT", 1, 974, "TEMEL", "L"
         ShearRow "VT", 2, 992, "TEMEL", "K"
-        If Not SheetOf(SH_PILE) Is Nothing And Not KkzeOff() Then
-            Slot "KZ", SH_PILE, 1, "B", 285, "X", 300: AddPile "B"
-            Slot "KZ", SH_PILE, 2, "B", 304, "X", 319: AddPile "E"
-        End If
+        PileSlots
     End If
 End Sub
+
+' the two pile diagrams
+Private Sub PileSlots()
+    If SheetOf(SH_PILE) Is Nothing Or KkzeOff() Then Exit Sub
+    If mEyl Then
+        mPileWhy = PileSetup()
+    Else
+        mPileWhy = "the pile moment diagrams come from the Eylemsizlik model (envelope " & PILE_ENV & "), not from this one: open that model and run again"
+    End If
+    Slot "KZ", SH_PILE, 1, "B", 285, "X", 300: AddPile "B"
+    Slot "KZ", SH_PILE, 2, "B", 304, "X", 319: AddPile "E"
+End Sub
+
+' piles, node set, turn and component of the pile diagrams; "" = ready, else why not
+Private Function PileSetup() As String
+    Dim src As String, k As Variant, d As Object, rec As Object, a As Variant, b As Variant, nds As Variant, t As Double, my As Long, mz As Long
+    On Error GoTo Fail
+    mRot = 0
+    Set mPileEls = MIDAS_KAZIK.EylPiles(mRaw, mBridge, mRot, src)
+    Set d = CreateObject("Scripting.Dictionary")
+    For Each k In mPileEls.keys
+        AddNodes d, CLng(k)
+        nds = ElemNodes(CLng(k)): a = mXYZ(CStr(CLng(nds(1)))): b = mXYZ(CStr(CLng(nds(2))))
+        If Sqr((a(0) - b(0)) ^ 2 + (a(1) - b(1)) ^ 2) > 0.01 * Abs(a(2) - b(2)) Then PileSetup = "pile element " & k & " is not vertical: its My / Mz cannot be named boyuna / enine": Exit Function
+        Set rec = mRaw("ELEM")(CStr(k)): t = 0
+        If rec.Exists("ANGLE") Then t = NumOr0(rec("ANGLE"))
+        ' local z in plan at -ANGLE, the bridge at 90 + turn: the angle between them, -90 .. 90
+        t = -t - 90# - mRot
+        t = t - 180# * Int(t / 180# + 0.5)
+        If Abs(t) < 1# Then
+            my = my + 1
+        ElseIf Abs(Abs(t) - 90#) < 1# Then
+            mz = mz + 1
+        Else
+            PileSetup = "pile element " & k & " is turned " & Format$(t, "0.0") & " deg from the bridge axis: its My / Mz are neither boyuna nor enine": Exit Function
+        End If
+    Next k
+    If my > 0 And mz > 0 Then PileSetup = "the piles have different local axes (" & my & " / " & mz & " elements)": Exit Function
+    mBoyMy = (my > 0)
+    Set mSets("KAZIK") = d: mSets("KAZIK#E") = Join(mPileEls.keys, ",")
+    mPileInfo = "Pile diagrams: " & PILE_ENV & ", " & src & ", " & mPileEls.Count & " elements, turned " & Format$(mRot, "0.0") & " deg; Boyuna = " & IIf(mBoyMy, "My", "Mz") & ", Enine = " & IIf(mBoyMy, "Mz", "My")
+    Exit Function
+Fail:
+    PileSetup = Err.Description
+End Function
 
 ' True when the gate KA_KKZE_SAYFA of INPUT is 0: the page of the pile diagrams is hidden (owner 2026-12-21)
 Private Function KkzeOff() As Boolean
@@ -493,23 +550,24 @@ Private Function CompOf(ByVal q As String, ByVal d As String, ByVal part As Stri
 End Function
 
 ' pile moment diagram (owner 2026-11-20: BeamDiagrams, not the solid BeamForces/Moments contour, whose values only
-' print from a setting in the Civil NX window). dirKey B = boyuna: Mz, drawn along the bridge, seen from the side;
-' E = enine: My, drawn across, seen along the bridge; the camera is turned 15 deg so the pile rows do not cover each
-' other (measured 2026-11-20: the component is taken, values print, a diagram seen in its own plane shows as a line)
+' print from a setting in the Civil NX window). dirKey B = boyuna: drawn along the bridge, seen from the side;
+' E = enine: drawn across, seen along the bridge; the camera is turned 15 deg so the pile rows do not cover each
+' other, and with the abutment (H - turn, bearing = 270 - H) (measured 2026-11-20: the component is taken, values print, a diagram seen in its own plane shows as a line)
 Private Sub AddPile(ByVal dirKey As String)
-    Dim k As Long, nm As String, why As String, tp As String, isEnv As Boolean, lab As String
+    Dim k As Long, lab As String
     k = NewPic("pile moment diagram, " & IIf(dirKey = "B", "boyuna", "enine"))
     With mPic(k)
-        .post = True: .hidden = False: .vert = PILE_CAM_V: .hor = IIf(dirKey = "B", PILE_CAM_B, PILE_CAM_E): .nKey = "KAZIK"
-        If Not mSets.Exists("KAZIK") Then .skip = "no group KAZIK in the model (not a piled abutment)": Exit Sub
-        .eList = CStr(mSets("KAZIK#E"))
+        .post = True: .hidden = False: .vert = PILE_CAM_V: .nKey = "KAZIK"
+        If mPileWhy <> "" Then .skip = mPileWhy: Exit Sub
         lab = PileLabel(mPic(k))
-        nm = PileCase(lab, tp, isEnv, why)
-        If nm = "" Then .skip = why: Exit Sub
-        .what = .what & ", " & nm
-        .extra = """DISPLAY"":{""NODE"":{""NODE"":false}," & LOADS_OFF & "," & BND_OFF & "},""RESULT_GRAPHIC"":{""CURRENT_MODE"":""BeamDiagrams""," & _
-                 """LOAD_CASE_COMB"":{""TYPE"":""" & tp & """," & IIf(isEnv, """MINMAX"":""All"",", "") & """NAME"":" & QS(nm) & "}," & _
-                 """COMPONENTS"":{""PART"":""Total"",""COMP"":""" & IIf(dirKey = "B", PILE_COMP_B, PILE_COMP_E) & """}," & _
+        If InStr(1, lab, "(" & PILE_ENV & ")", vbTextCompare) = 0 Then .skip = "the label above the picture ('" & lab & "') does not name (" & PILE_ENV & "): correct the label first": Exit Sub
+        .hor = IIf(dirKey = "B", PILE_CAM_B, PILE_CAM_E) - mRot
+        .hor = .hor - 360# * Int(.hor / 360#)
+        .eList = CStr(mSets("KAZIK#E"))
+        .what = .what & ", " & PILE_ENV
+        .extra = """DISPLAY"":{""NODE"":{""NODE"":false}," & LOADS_OFF & "," & PILE_BND_OFF & "},""RESULT_GRAPHIC"":{""CURRENT_MODE"":""BeamDiagrams""," & _
+                 """LOAD_CASE_COMB"":{""TYPE"":""CB"",""MINMAX"":""All"",""NAME"":" & QS(CStr(mComb(PILE_ENV)(0))) & "}," & _
+                 """COMPONENTS"":{""PART"":""Total"",""COMP"":""" & IIf((dirKey = "B") = mBoyMy, "My", "Mz") & """}," & _
                  """DISPLAY_OPTIONS"":{""FIDELITY"":""5Points"",""FILL"":""Solid"",""SCALE"":" & JNum(PILE_SCALE) & "}," & _
                  """TYPE_OF_DISPLAY"":{" & ContourJ() & ",""VALUES"":{""OPT_CHECK"":true,""VALUE_EXP"":false,""DECIMAL_PT"":0,""SET_ORIENT"":0},""LEGEND"":{""OPT_CHECK"":false}}," & _
                  """OUTPUT_SECT_LOCATION"":{""OPT_BY_MEMBER"":false,""OPT_MAX_MINMAX_ALL"":""AbsMax""}}"
@@ -517,7 +575,7 @@ Private Sub AddPile(ByVal dirKey As String)
 End Sub
 
 ' text of the label above a pile slot: the first cell with a bracket in the 3 rows above the slot,
-' slot columns ('Boyuna Yonde - Kritik Komb.(...) :' sits 1 or 2 rows above)
+' slot columns ('Boyuna Yonde - ... (ENV_DEP_Y) :' sits 1 or 2 rows above)
 Private Function PileLabel(p As TPic) As String
     Dim r As Range, i As Long, c As Range, t As String
     On Error Resume Next
@@ -530,39 +588,6 @@ Private Function PileLabel(p As TPic) As String
             If InStr(t, "(") > 0 Then PileLabel = t: Exit Function
         Next c
     Next i
-End Function
-
-' the case named in the brackets of the label: one load case or combination of the model
-Private Function PileCase(ByVal lab As String, ByRef tp As String, ByRef isEnv As Boolean, ByRef why As String) As String
-    Dim a As Long, b As Long, t As String, k As Variant, hits As String, n As Long, one As String
-    a = InStr(lab, "("): b = InStrRev(lab, ")")
-    If a = 0 Or b <= a + 1 Then why = "no case in brackets in the label above the slot ('" & lab & "')": Exit Function
-    t = UCase$(Trim$(Mid$(lab, a + 1, b - a - 1)))
-    If mComb.Exists(t) Then
-        PileCase = CStr(mComb(t)(0)): tp = "CB": isEnv = CBool(mComb(t)(1)): Exit Function
-    End If
-    If mCase.Exists(t) Then PileCase = CStr(mCase(t)): tp = "ST": Exit Function
-    For Each k In mComb.keys
-        If Left$(CStr(k), Len(t)) = t Then n = n + 1: one = CStr(k): hits = hits & IIf(hits = "", "", ", ") & mComb(k)(0)
-    Next k
-    For Each k In mCase.keys
-        If Left$(CStr(k), Len(t)) = t Then n = n + 1: one = CStr(k): hits = hits & IIf(hits = "", "", ", ") & mCase(k)
-    Next k
-    If n = 1 Then
-        If mComb.Exists(one) Then PileCase = CStr(mComb(one)(0)): tp = "CB": isEnv = CBool(mComb(one)(1)) Else PileCase = CStr(mCase(one)): tp = "ST"
-        Exit Function
-    End If
-    ' the pile label STR-1A takes STR-1a-Maks (owner 2026-12-10, that label only)
-    If t = PILE_MAKS_LABEL And n = 2 And (mComb.Exists(t & "-MAKS") Or mCase.Exists(t & "-MAKS")) And (mComb.Exists(t & "-MIN") Or mCase.Exists(t & "-MIN")) Then
-        one = t & "-MAKS"
-        If mComb.Exists(one) Then PileCase = CStr(mComb(one)(0)): tp = "CB": isEnv = CBool(mComb(one)(1)) Else PileCase = CStr(mCase(one)): tp = "ST"
-        Exit Function
-    End If
-    If n = 0 Then
-        why = "the label names '" & t & "', which is no load case or combination of the model"
-    Else
-        why = "the label names '" & t & "', which fits " & n & " cases of the model (" & hits & "): the owner picks one"
-    End If
 End Function
 
 ' ============================================================================
@@ -700,6 +725,20 @@ Private Function LoadFacts(ByVal dirPath As String) As String
     Set mElN = CreateObject("Scripting.Dictionary")
     Set mXYZ = CreateObject("Scripting.Dictionary")
     Set mSets = CreateObject("Scripting.Dictionary")
+    Set mRaw = CreateObject("Scripting.Dictionary")
+    ' project data: which model this is. A folder without PJCF counts as an abutment model
+    Set t = Tbl("PJCF", dirPath)
+    mTag = ModelTag(t)
+    mBridge = (InStr(1, mTag, BR_ID, vbTextCompare) > 0)
+    mAbut = (t Is Nothing And Len(dirPath) > 0)
+    If Not t Is Nothing Then
+        For Each k In t.keys
+            For Each e In t(k).Items
+                If Not IsObject(e) And Not IsArray(e) Then If InStr(1, CStr(e), "ABUTMENT", vbTextCompare) > 0 Then mAbut = True
+            Next e
+        Next k
+    End If
+    If mBridge Then mAbut = False
     Set t = Tbl("STLD", dirPath)
     If Not t Is Nothing Then
         For Each k In t.keys
@@ -714,8 +753,10 @@ Private Function LoadFacts(ByVal dirPath As String) As String
             mComb(UCase$(nm)) = Array(nm, isEnv)
         Next k
     End If
+    mEyl = mComb.Exists(PILE_ENV)
     Set t = Tbl("GRUP", dirPath)
     If t Is Nothing Then LoadFacts = "STOPPED: the model has no structure groups (db/GRUP): not a MIDAS_KENARAYAK abutment model.": Exit Function
+    Set mRaw("GRUP") = t
     For Each k In t.keys
         If t(k).Exists("E_LIST") Then
             el = t(k)("E_LIST")
@@ -724,12 +765,14 @@ Private Function LoadFacts(ByVal dirPath As String) As String
     Next k
     Set t = Tbl("NODE", dirPath)
     If t Is Nothing Then LoadFacts = "STOPPED: the nodes could not be read (db/NODE).": Exit Function
+    Set mRaw("NODE") = t
     For Each k In t.keys
         Set rec = t(k)
         mXYZ(CStr(k)) = Array(CDbl(rec("X")), CDbl(rec("Y")), CDbl(rec("Z")))
     Next k
     Set t = Tbl("ELEM", dirPath)
     If t Is Nothing Then LoadFacts = "STOPPED: the elements could not be read (db/ELEM).": Exit Function
+    Set mRaw("ELEM") = t
     For Each k In t.keys
         mElN(CStr(k)) = t(k)("NODE")
     Next k
@@ -776,7 +819,7 @@ Private Function Tbl(ByVal t As String, ByVal dirPath As String) As Object
     Set Tbl = out
 End Function
 
-' node sets for the zoom and element lists: ALL, WALLS (walls + footing), SEAT, KAZIK
+' node sets for the zoom and element lists: ALL, WALLS (walls + footing), SEAT (KAZIK: PileSetup)
 Private Sub MakeSets()
     Dim d As Object, k As Variant, g As Variant, e As Variant, eL As String, zSeat As Double, have As Boolean, z As Double, zMax As Double, nds As Variant, j As Long, zc As Double, n As Long
     Set d = CreateObject("Scripting.Dictionary")
@@ -852,15 +895,6 @@ Private Sub MakeSets()
         Next e
     End If
     If d.Count > 0 Then Set mSets("SEAT") = d: mSets("SEAT#E") = eL
-    ' piles
-    Set d = CreateObject("Scripting.Dictionary"): eL = ""
-    If mGrp.Exists("KAZIK") Then
-        For Each e In mGrp("KAZIK")
-            eL = eL & IIf(eL = "", "", ",") & CLng(e)
-            AddNodes d, CLng(e)
-        Next e
-    End If
-    If d.Count > 0 Then Set mSets("KAZIK") = d: mSets("KAZIK#E") = eL
 End Sub
 
 Private Function ElemNodes(ByVal e As Long) As Variant
@@ -1034,6 +1068,11 @@ Private Function DoPic(p As TPic, ByVal folder As String) As String
         If w > 0 Then MaximizeCivil: mResized = True
         mLastMode = md
     End If
+    ' after the warm-up: post/TABLE gives nothing while the view is in 'pre' (measured 2026-12-07)
+    If p.fig = "KZ" And mPeak = "" Then
+        resp = PilePeaks()
+        If resp <> "" Then DoPic = "FAIL: " & resp: Exit Function
+    End If
     For pass = 1 To 2
         If Not KillFile(f) Then DoPic = "FAIL: cannot delete the old image " & f: Exit Function
         If Len(p.rgSet) > 0 Then
@@ -1052,6 +1091,18 @@ Private Function DoPic(p As TPic, ByVal folder As String) As String
         zoom = z2
     Next pass
     DoPic = PlacePic(p, f)
+End Function
+
+' the largest pile moments from the result table, for the report; "" = read, else why the picture is not taken
+Private Function PilePeaks() As String
+    Dim v As Variant
+    On Error GoTo Fail
+    Logp "Civil NX: pile moments of " & PILE_ENV
+    v = MIDAS_KAZIK.EylPeaks(mPileEls)
+    mPeak = "; largest moments in the table: Boyuna " & Format$(v(IIf(mBoyMy, 0, 1)), "0") & " kNm, Enine " & Format$(v(IIf(mBoyMy, 1, 0)), "0") & " kNm (compare with the pictures)"
+    Exit Function
+Fail:
+    PilePeaks = Err.Description
 End Function
 
 ' a load picture with every element active (owner 2026-12-10). Civil NX centres the view on the projected box
@@ -1434,7 +1485,8 @@ Private Function PlanText(ByVal tag As String) As String
             End If
         End With
     Next i
-    s = s & "Ear-wall page: " & IIf(mGrp.Exists("KULAK"), "shown (the model has ear walls)", "hidden (the model has no ear walls)") & " on a results run" & vbCrLf
+    If mPileInfo <> "" Then s = s & mPileInfo & vbCrLf
+    If mBridge Or (mEyl And Not mAbut) Then s = s & "Ear-wall page: not changed (Eylemsizlik model)" & vbCrLf Else s = s & "Ear-wall page: " & IIf(mGrp.Exists("KULAK"), "shown (the model has ear walls)", "hidden (the model has no ear walls)") & " on a results run" & vbCrLf
     PlanText = s & "Pictures to capture: " & nCap & " of " & mN & mLog
 End Function
 
@@ -1456,16 +1508,14 @@ Private Function SheetOf(ByVal nm As String) As Worksheet
     Set SheetOf = ThisWorkbook.Worksheets(nm)
 End Function
 
-Private Function ModelTag(ByVal pj As String) As String
-    Dim root As Object, k As Variant, rec As Object
+Private Function ModelTag(t As Object) As String
+    Dim k As Variant, rec As Object
     On Error GoTo Quit
-    Set root = ParseJson(pj)
-    If root Is Nothing Then GoTo Quit
-    If Not root.Exists("PJCF") Then GoTo Quit
-    For Each k In root("PJCF").keys
-        Set rec = root("PJCF")(k)
+    If t Is Nothing Then GoTo Quit
+    For Each k In t.keys
+        Set rec = t(k)
         If rec.Exists("FILE_NAME") Then ModelTag = CStr(rec("FILE_NAME"))
-        If rec.Exists("COMMENT") Then ModelTag = ModelTag & IIf(ModelTag = "", "", " (") & CStr(rec("COMMENT")) & IIf(ModelTag = CStr(rec("COMMENT")), "", ")")
+        If rec.Exists("COMMENT") Then ModelTag = IIf(ModelTag = "", CStr(rec("COMMENT")), ModelTag & " (" & CStr(rec("COMMENT")) & ")")
         Exit For
     Next k
 Quit:
