@@ -8,8 +8,8 @@ Option Explicit
 ' ============================================================================
 
 Private Const SCRIPT_ID As String = "manuals"
-Private Const SCRIPT_VERSION As String = "2026-12-21a"
-Private Const SCRIPT_CHANGELOG As String = "2026-12-21a: MIDAS_TEMEL 2026-12-21a: OVAL columns, column types listed. 2026-12-19a: UPDATE takes the new macros from this PC, the Bridge Inputs app fetches them; 2026-12-18c: MIDAS_KOPRU 2026-12-18c: stop when two decks overlap at a pier joint, warning under 25 mm. 2026-12-18b: Pile length per pier: MIDAS_KOPRU 10b and MIDAS_TEMEL take the own pile length of a pier (foundation workbook INPUT column O, T_KAZIK_BOY_AYAK; empty = the group T_KAZIK_BOY). 2026-12-18a: MIDAS_DYN 2026-12-18a: deck mass per metre (kg/m) into M_DYN_KUTLE (Z231) for Annex F Table F1 / F2. 2026-12-17a: MIDAS_KOPRU 10c: earth pressure on the abutment walls, field Enine dinamik itki (EQ-Y), envelope ENV_DEP_Y. MIDAS_KAZIK 3a: Okunacak tesir = Eylemsizlik."
+Private Const SCRIPT_VERSION As String = "2026-12-21b"
+Private Const SCRIPT_CHANGELOG As String = "2026-12-21b: MIDAS_TEMEL: OVAL columns tested live in Civil NX. 2026-12-21a: MIDAS_TEMEL 2026-12-21a: OVAL columns, column types listed. 2026-12-19a: UPDATE takes the new macros from this PC, the Bridge Inputs app fetches them; 2026-12-18c: MIDAS_KOPRU 2026-12-18c: stop when two decks overlap at a pier joint, warning under 25 mm. 2026-12-18b: Pile length per pier: MIDAS_KOPRU 10b and MIDAS_TEMEL take the own pile length of a pier (foundation workbook INPUT column O, T_KAZIK_BOY_AYAK; empty = the group T_KAZIK_BOY). 2026-12-18a: MIDAS_DYN 2026-12-18a: deck mass per metre (kg/m) into M_DYN_KUTLE (Z231) for Annex F Table F1 / F2. 2026-12-17a: MIDAS_KOPRU 10c: earth pressure on the abutment walls, field Enine dinamik itki (EQ-Y), envelope ENV_DEP_Y. MIDAS_KAZIK 3a: Okunacak tesir = Eylemsizlik."
 
 Public Sub KILAVUZ_AC()
     Dim d As String
@@ -3011,7 +3011,7 @@ Private Function P6_3() As String
     s = s & "<h2 id=""8-not-run-yet"">8. Not run yet</h2>" & vbLf
     s = s & "<p>The window path (button click and question boxes), load setup 3 live, a GSD read in setup 2 (more head" & vbLf
     s = s & "rows than the GSD load table takes, so elements must be chosen), setup 1 for a group of 7 piers (too slow" & vbLf
-    s = s & "live, retest pending), p-y springs live with real curves, an OVAL column live in Civil NX, and the round" & vbLf
+    s = s & "live, retest pending), p-y springs live with real curves, and the round" & vbLf
     s = s & "column with a wall (the build stops with ""not built yet"").</p>" & vbLf
     s = s & "</main>" & vbLf
     s = s & "</div>" & vbLf
