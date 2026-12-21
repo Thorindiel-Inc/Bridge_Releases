@@ -8,8 +8,8 @@ Option Explicit
 ' ============================================================================
 
 Private Const SCRIPT_ID As String = "manuals"
-Private Const SCRIPT_VERSION As String = "2026-12-21b"
-Private Const SCRIPT_CHANGELOG As String = "2026-12-21b: MIDAS_TEMEL: OVAL columns tested live in Civil NX. 2026-12-21a: MIDAS_TEMEL 2026-12-21a: OVAL columns, column types listed. 2026-12-19a: UPDATE takes the new macros from this PC, the Bridge Inputs app fetches them; 2026-12-18c: MIDAS_KOPRU 2026-12-18c: stop when two decks overlap at a pier joint, warning under 25 mm. 2026-12-18b: Pile length per pier: MIDAS_KOPRU 10b and MIDAS_TEMEL take the own pile length of a pier (foundation workbook INPUT column O, T_KAZIK_BOY_AYAK; empty = the group T_KAZIK_BOY). 2026-12-18a: MIDAS_DYN 2026-12-18a: deck mass per metre (kg/m) into M_DYN_KUTLE (Z231) for Annex F Table F1 / F2. 2026-12-17a: MIDAS_KOPRU 10c: earth pressure on the abutment walls, field Enine dinamik itki (EQ-Y), envelope ENV_DEP_Y. MIDAS_KAZIK 3a: Okunacak tesir = Eylemsizlik."
+Private Const SCRIPT_VERSION As String = "2026-12-21c"
+Private Const SCRIPT_CHANGELOG As String = "2026-12-21c: MIDAS_KOPRU 2026-12-21c: OVAL piers on pile footings; an OVAL needs En larger than Boy. 2026-12-21b: MIDAS_TEMEL: OVAL columns tested live in Civil NX. 2026-12-21a: MIDAS_TEMEL 2026-12-21a: OVAL columns, column types listed. 2026-12-19a: UPDATE takes the new macros from this PC, the Bridge Inputs app fetches them; 2026-12-18c: MIDAS_KOPRU 2026-12-18c: stop when two decks overlap at a pier joint, warning under 25 mm. 2026-12-18b: Pile length per pier: MIDAS_KOPRU 10b and MIDAS_TEMEL take the own pile length of a pier (foundation workbook INPUT column O, T_KAZIK_BOY_AYAK; empty = the group T_KAZIK_BOY). 2026-12-18a: MIDAS_DYN 2026-12-18a: deck mass per metre (kg/m) into M_DYN_KUTLE (Z231) for Annex F Table F1 / F2."
 
 Public Sub KILAVUZ_AC()
     Dim d As String
@@ -1462,7 +1462,7 @@ Private Function P5_1() As String
     s = s & "</nav>" & vbLf
     s = s & "<main>" & vbLf
     s = s & "<h1 id=""midas_kopru-reference-manual"">MIDAS_KOPRU - reference manual</h1>" & vbLf
-    s = s & "<p>Macro <code>scripts/midas/MIDAS_KOPRU.bas</code>, version <strong>2026-12-18c</strong> (SCRIPT_ID <code>midas-bridge-build</code>)." & vbLf
+    s = s & "<p>Macro <code>scripts/midas/MIDAS_KOPRU.bas</code>, version <strong>2026-12-21c</strong> (SCRIPT_ID <code>midas-bridge-build</code>)." & vbLf
     s = s & "It builds the whole-bridge model (deck, bearings, caps, piers) in <strong>MIDAS Civil NX</strong> through the" & vbLf
     s = s & "MAPI REST API. You run it from the MAKROLAR window of <code>global/1-7_YHT_XXXXX_INT-LDS-DYN-RTI-KDME.xlsm</code>. The layout follows" & vbLf
     s = s & "<code>models/ALTYAPI.mct</code>, but every value comes from the workbooks, not from that file.</p>" & vbLf
@@ -2034,8 +2034,8 @@ Private Function P5_4() As String
     s = s & "</tr>" & vbLf
     s = s & "<tr>" & vbLf
     s = s & "<td><code>OVAL</code></td>" & vbLf
-    s = s & "<td>Solid track shape</td>" & vbLf
-    s = s & "<td>En, Boy</td>" & vbLf
+    s = s & "<td>Solid track shape, round ends on the longer side</td>" & vbLf
+    s = s & "<td>En, Boy; En must be larger than Boy, because Civil NX refuses the section otherwise (the build stops before anything is sent; equal sizes: use <code>DAIRESEL</code>)</td>" & vbLf
     s = s & "</tr>" & vbLf
     s = s & "</tbody>" & vbLf
     s = s & "</table></div>" & vbLf
@@ -2415,7 +2415,7 @@ Private Function P5_6() As String
     s = s & "<tbody>" & vbLf
     s = s & "<tr>" & vbLf
     s = s & "<td>Footing</td>" & vbLf
-    s = s & "<td>Thick plates, thickness = column 8, En = column 9 along the cap, Boy = column 10 along the bridge, pier concrete. The footing top is the pier base level; the mid-plane is half the thickness below it. Mesh lines: outline, pile axes, the pile squares (&#177; D / (2&#8730;2)) and the column outline, gaps split by the typed mesh (a line closer than 0.2 &#215; mesh to another is snapped onto it)</td>" & vbLf
+    s = s & "<td>Thick plates, thickness = column 8, En = column 9 along the cap, Boy = column 10 along the bridge, pier concrete. The footing top is the pier base level; the mid-plane is half the thickness below it. Mesh lines: outline, pile axes, the pile squares (&#177; D / (2&#8730;2)) and the column outline (<code>DAIRESEL</code> and <code>OVAL</code>: also the 45-degree points of the round ends), gaps split by the typed mesh (a line closer than 0.2 &#215; mesh to another is snapped onto it)</td>" & vbLf
     s = s & "</tr>" & vbLf
     s = s & "<tr>" & vbLf
     s = s & "<td>Piles</td>" & vbLf
@@ -2443,7 +2443,7 @@ Private Function P5_6() As String
     s = s & "<li>a KAZIKLI pier has no foundation group, or a group input is not usable (counts, spacings, lengths, factors);</li>" & vbLf
     s = s & "<li>p-y ba&#351;lang&#305;&#231; or Sekant is picked and a group's band in EK-2 <code>PY</code> is empty; or Ortalama is picked and a group's Pm average is empty;</li>" & vbLf
     s = s & "<li>the EV factors differ between foundation groups;</li>" & vbLf
-    s = s & "<li>a pier is OVAL or a hollow DAIRESEL (footing not built yet, as in MIDAS_TEMEL).</li>" & vbLf
+    s = s & "<li>a pier is a hollow DAIRESEL (footing not built yet, as in MIDAS_TEMEL). OVAL piers are built since 2026-12-21c: solid, every footing node inside the outline linked to the column base.</li>" & vbLf
     s = s & "</ul>" & vbLf
     s = s & "<p>After a live build the read-back also compares every spring value and the fill pressures.</p>" & vbLf
     s = s & "<p><strong>Measured</strong> (2026-12-03, scratch models, seismic DD2a, A1 test curves in every band, Sekant, mesh 2.0 m):</p>" & vbLf

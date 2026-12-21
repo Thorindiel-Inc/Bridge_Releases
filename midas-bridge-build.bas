@@ -73,11 +73,14 @@ Option Explicit
 '  ballast law (2 mm, 12 / 60), the rail node over each deck end carries both halves (trilinear). Ballast: unchanged.
 '  2026-12-18c (owner polls 2026-12-18): DeckGapCheck in BearingOffsets: gap at a pier joint along the axis from the
 '  modelled deck ends; gap <= 0 stops every build kind before Civil NX, 0 < gap < 25 mm (railway) warns.
+'  2026-12-21c (owner polls 2026-12-21): OVAL piers on pile footings, as MIDAS_TEMEL 2026-12-21a: solid, round ends on the
+'  longer side, footing nodes inside the outline linked to the column base, mesh lines at the 45-degree points too. En must be larger than Boy.
 ' ============================================================================
 
 Private Const SCRIPT_ID As String = "midas-bridge-build"
-Private Const SCRIPT_VERSION As String = "2026-12-19a"
-Private Const SCRIPT_CHANGELOG As String = "Structure groups per pier (owner 2026-12-18): with Temel = Kazik grubu every KAZIKLI pier also gets SG_KAZIK_P<n> (its piles) and SG_TEMEL_P<n> (its footing plates) after the existing groups, for MIDAS_KINEMATIK; SG_KAZIK / SG_TEMEL and every other table unchanged. " & _
+Private Const SCRIPT_VERSION As String = "2026-12-21c"
+Private Const SCRIPT_CHANGELOG As String = "OVAL piers on pile footings (owner 2026-12-21): with Temel = Kazik grubu an OVAL pier no longer stops the build; solid oval, round ends on the longer side, every footing node inside it linked to the column base, footing mesh lines also at the 45-degree points of the round ends, as MIDAS_TEMEL. An OVAL pier with Boy >= En stops before Civil NX, which refuses that section. Every other pier type unchanged. " & _
+    "2026-12-19a: Structure groups per pier (owner 2026-12-18): with Temel = Kazik grubu every KAZIKLI pier also gets SG_KAZIK_P<n> (its piles) and SG_TEMEL_P<n> (its footing plates) after the existing groups, for MIDAS_KINEMATIK; SG_KAZIK / SG_TEMEL and every other table unchanged. " & _
     "2026-12-18d: RTI build by one MCT (owner 2026-12-18): linear RTI writes the whole model as one MCT and imports it in one call (52 spans 204 s against 4685 s by API); PJCF, STCT, DYNF and colours by API after it; an unknown record form falls back to the API path; the dry run writes 00_RTI_whole.mct. " & _
     "2026-12-18c: Deck overlap stop (owner 2026-12-18): the build stops before Civil NX when two decks overlap at a pier joint (gap along the axis from the modelled deck ends, bearing + (joint spacing - Hesap Acikligi) / 2, at least the sag length), naming the pier, spans, type, joint spacing and the overlap in mm; a gap under 25 mm (railway) gives a warning; payloads unchanged otherwise. " & _
     "2026-12-18b: Pile length per pier (owner 2026-12-18): a pier with its own length in TEMEL_YAY part 4 column E (8'8 T_KAZIK_BOY_AYAK, TEMEL_YAY_CEK 2026-12-18a) gets piles of that length, an empty cell the group's T_KAZIK_BOY (payloads as 2026-12-18a when all are empty); soil-layer warning at the deepest tip of the group, p-y / t-z warnings name the pier. " & _
@@ -520,6 +523,8 @@ SpansDone:
         boy = NumOr0(tb.Cells(rr, 5).Value)
         th = NumOr0(tb.Cells(rr, 6).Value)
         If t <> "SR" And boy <= 0 Then Err.Raise vbObjectError + 32, , "P" & i & " Boy must be > 0."
+        ' measured 2026-12-21: Civil NX refuses STRK unless En > Boy (owner: stop before the build)
+        If t = "STRK" And boy > en - 0.0001 Then Err.Raise vbObjectError + 32, , "P" & i & " is OVAL with En " & JN(en) & " m, Boy " & JN(boy) & " m: Civil NX builds an oval column only when En (along the cap) is larger than Boy (along the bridge)." & IIf(Abs(boy - en) < 0.0001, " Equal sizes: pick DAIRESEL.", "")
         If t = "B" And (th <= 0 Or 2 * th >= en Or 2 * th >= boy) Then Err.Raise vbObjectError + 32, , "P" & i & " Kalinlik is not valid for a box."
         For q = 1 To nPS
             If psTyp(q) = t And Abs(psEn(q) - en) < 0.0001 And Abs(psBoy(q) - boy) < 0.0001 And Abs(psT(q) - th) < 0.0001 Then Exit For
@@ -3865,9 +3870,11 @@ Private Sub LoadPier(ByVal i As Long)
         Case "SR"
             secTyp = "DAIRESEL": cBoy = cEn
             hollow = (cT > FD_EPS)
-            If hollow Then Err.Raise vbObjectError + 88, , "P" & i & " is DAIRESEL with a wall (Kalinlik " & JN(cT) & " m): its footing link to a hollow round column is not built yet (as MIDAS_TEMEL: solid round, KUTU and DIKDORTGEN only)."
+            If hollow Then Err.Raise vbObjectError + 88, , "P" & i & " is DAIRESEL with a wall (Kalinlik " & JN(cT) & " m): its footing link to a hollow round column is not built yet (as MIDAS_TEMEL: solid round, OVAL, KUTU and DIKDORTGEN only)."
+        Case "STRK"
+            secTyp = "OVAL": hollow = False   ' solid whatever Kalinlik says: the section goes out as the solid STRK (Boy, En)
         Case Else
-            Err.Raise vbObjectError + 88, , "P" & i & " is OVAL: its pile footing is not built yet (as MIDAS_TEMEL: KUTU, DIKDORTGEN and solid DAIRESEL only)."
+            Err.Raise vbObjectError + 88, , "P" & i & ": no pile footing rule for the column section '" & psTyp(q) & "'."
     End Select
     curG = fdGrp(i): curPier = i
     fLx = fdBoy(i): fLy = fdEn(i): tFt = fdH(i): pDia = fdD(i)
@@ -4112,7 +4119,7 @@ Private Function PileSec(ByVal d As Double, ByVal f As Double) As Long
     PileSec = SEC_PILE0 + nPileSec
 End Function
 
-' ---- copies of the MIDAS_TEMEL 2026-11-30b mesh rules (EPS = FD_EPS, mesh = the window's Temel ag boyu) ----
+' ---- copies of the MIDAS_TEMEL 2026-12-21a mesh rules (EPS = FD_EPS, mesh = the window's Temel ag boyu) ----
 ' offsets of the column mesh lines from the column centre (outer and inner outline); alongX = lines across local x
 Private Function ColOffsets(ByVal alongX As Boolean) As Variant
     Dim h As Double, o As Double, ri As Double, a() As Double, n As Long
@@ -4134,6 +4141,9 @@ Private Function ColOffsets(ByVal alongX As Boolean) As Variant
             o = h - Min2(cBoy, cEn) / 2#
             PushV a, n, -h: PushV a, n, h
             If o > FD_EPS Then PushV a, n, -o: PushV a, n, o
+            ' 45-degree points of the round ends, as DAIRESEL (owner 2026-12-21)
+            ri = Min2(cBoy, cEn) / 2# / Sqr(2#)
+            PushV a, n, -(o + ri): PushV a, n, o + ri
     End Select
     ReDim Preserve a(1 To n)
     ColOffsets = a
