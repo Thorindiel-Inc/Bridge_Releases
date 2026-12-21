@@ -82,8 +82,8 @@ Private Declare PtrSafe Function ShowWindow Lib "user32" (ByVal h As LongPtr, By
 ' ============================================================================
 
 Private Const SCRIPT_ID As String = "midas-abutment-figures"
-Private Const SCRIPT_VERSION As String = "2026-12-10d"
-Private Const SCRIPT_CHANGELOG As String = "2026-12-10d: load pictures solid, framed tighter, cut before insert (3 px/pt); EV from above, BR/ACC from the side. 2026-12-10c: old pile-page pictures replaced in a full run. 2026-12-10b: with a picked width the model, result and pile pictures fill their frames (Civil NX keeps its view width on a capture narrower than its view). 2026-12-10a: Model and load pictures from the span side; load pictures with nothing deactivated, cut out to the walls or the seat with room above the seat for the load values; the pile label STR-1A takes STR-1a-Maks; result pictures without the rigid junction plates and rigid links; a picture keeps the frame of the picture already in its cell; pictures placed with their sheet active (they drifted down the page before); crop that does not stretch at 150 % display scaling. 2026-11-20a: New: model, load, result and pile pictures of the abutment model into 1_RAPOR and 2A_KAZIK"
+Private Const SCRIPT_VERSION As String = "2026-12-21a"
+Private Const SCRIPT_CHANGELOG As String = "No pile moment diagrams when AKIS has no KKZE (gate KA_KKZE_SAYFA = 0: their page is hidden). 2026-12-10d: load pictures solid, framed tighter, cut before insert (3 px/pt); EV from above, BR/ACC from the side. 2026-12-10c: old pile-page pictures replaced in a full run. 2026-12-10b: with a picked width the model, result and pile pictures fill their frames (Civil NX keeps its view width on a capture narrower than its view)."
 Private Const SCRIPT_NEEDS As String = "midas-core"   ' UPDATE adds this module when the workbook lacks it
 ' macro-window row(s) of this module (PANEL reads them): order|group|title|macro|sheet|text|fields[|modules]
 '@TOOL 86|MIDAS sonu\u00E7lar\u0131|Kenar ayak \u015Fekilleri|MIDAS_KA_SEKIL_AL||Civil NX'te a\u00E7\u0131k kenar ayak modelinin model, y\u00FCkleme ve sonu\u00E7 (moment, kesme) g\u00F6r\u00FCnt\u00FClerini al\u0131p 1_RAPOR \u015Fekil sayfalar\u0131na, kaz\u0131k diyagramlar\u0131n\u0131 2A_KAZIK'a yerle\u015Ftirir. Modele bir \u015Fey yazmaz.|islem~\u0130\u015Flem~c~Hepsi/Model + y\u00FCkler/Sonu\u00E7lar;res~\u00C7\u00F6z\u00FCn\u00FCrl\u00FCk (px)~c~Ekran boyutu/4000 px/3000 px/2000 px
@@ -356,12 +356,20 @@ Private Sub BuildList(ByVal what As Long)
         ShearRow "VPR", 2, 946, "RICAT", "H"
         ShearRow "VT", 1, 974, "TEMEL", "L"
         ShearRow "VT", 2, 992, "TEMEL", "K"
-        If Not SheetOf(SH_PILE) Is Nothing Then
+        If Not SheetOf(SH_PILE) Is Nothing And Not KkzeOff() Then
             Slot "KZ", SH_PILE, 1, "B", 285, "X", 300: AddPile "B"
             Slot "KZ", SH_PILE, 2, "B", 304, "X", 319: AddPile "E"
         End If
     End If
 End Sub
+
+' True when the gate KA_KKZE_SAYFA of INPUT is 0: the page of the pile diagrams is hidden (owner 2026-12-21)
+Private Function KkzeOff() As Boolean
+    Dim v As Variant
+    On Error Resume Next
+    v = ThisWorkbook.Names("KA_KKZE_SAYFA").RefersToRange.Cells(1, 1).Value
+    If Err.Number = 0 Then KkzeOff = (CStr(v) = "0")
+End Function
 
 Private Sub Slot(ByVal fig As String, ByVal sh As String, ByVal n As Long, ByVal c1 As String, ByVal r1 As Long, ByVal c2 As String, ByVal r2 As Long)
     cFig = fig: cSheet = sh: cSlot = n: cAddr = c1 & r1 & ":" & c2 & r2: cWin = 1: cNWin = 1

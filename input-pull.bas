@@ -35,11 +35,14 @@ Option Explicit
 '  differs), parts of merged cells other than the first, G_SON_NUMARA here.
 '  An EMPTY source cell empties the cell here (the pull mirrors the source).
 '  Ranges must match in size; a single row may feed a single column.
+'
+'  AFTER THE PULL, only in a workbook with the name KA_KKZE_SAYFA (abutments): KENAR_AYAK shows or hides
+'  the Eylemsizlik pages by the pulled KKZE choice G_KKZE_1AS (owner 2026-12-21).
 ' ============================================================================
 
 Private Const SCRIPT_ID As String = "input-pull"
-Private Const SCRIPT_VERSION As String = "2026-12-19a"
-Private Const SCRIPT_CHANGELOG As String = "Run from the project input app, the app gives the file (the Excel file window stays for every other start). Its boxes go to the app too then. 2026-11-12a: Its macro-window row is declared in this module ('@TOOL line), so a changed or new tool needs no PANEL release; Third optional file for G_ names that are not in the 1-2 workbook (e.g. G_PHI3 from 3A)"
+Private Const SCRIPT_VERSION As String = "2026-12-21a"
+Private Const SCRIPT_CHANGELOG As String = "Abutment workbooks with the gate KA_KKZE_SAYFA: the Eylemsizlik pages follow the pulled KKZE choice (KENAR_AYAK); every other workbook as before. 2026-12-19a: Run from the project input app, the app gives the file (the Excel file window stays for every other start). Its boxes go to the app too then. 2026-11-12a: Its macro-window row is declared in this module ('@TOOL line), so a changed or new tool needs no PANEL release; Third optional file for G_ names that are not in the 1-2 workbook (e.g. G_PHI3 from 3A)"
 ' macro-window row(s) of this module (PANEL reads them): order|group|title|macro|sheet|text|fields[|modules]
 '@TOOL 20|Girdiler|De\u011Ferleri \u00E7a\u011F\u0131r|DEGER_CAGIRMA.DEGER_CAGIRMA||Ana \u00E7al\u0131\u015Fma kitab\u0131ndan G_ adl\u0131 girdileri (MAPI anahtar\u0131 dahil) ve \u00F6nceki b\u00F6l\u00FCm\u00FCn son tablo, \u015Fekil ve sayfa numaralar\u0131n\u0131 bu dosyaya \u00E7eker.|
 
@@ -62,7 +65,7 @@ Public Sub DEGER_CAGIRMA()
     Dim nNames As Long, missing As String, nMissing As Long, bad As String, nBad As Long
     Dim msg As String, numMsg As String
     Dim missNames() As String, wbOther As Workbook, openedOther As Boolean, pathOther As String
-    Dim otherMsg As String, nFound As Long, i As Long
+    Dim otherMsg As String, nFound As Long, i As Long, kkzeMsg As String
 
     On Error GoTo Fail
     nWritten = 0: nSame = 0: nFormula = 0: nError = 0: formulaList = ""
@@ -195,7 +198,10 @@ Done:
     If openedOther Then openedOther = False: wbOther.Close SaveChanges:=False
     If openedNum Then openedNum = False: wbNum.Close SaveChanges:=False
     If openedIn Then openedIn = False: wbIn.Close SaveChanges:=False
-    If busy Then Say msg, IIf(nBad + nMissing + nFormula + nError > 0, vbExclamation, vbInformation)
+    If busy Then
+        kkzeMsg = KkzePages()
+        Say msg & kkzeMsg, IIf(nBad + nMissing + nFormula + nError > 0 Or InStr(kkzeMsg, "FAIL:") > 0, vbExclamation, vbInformation)
+    End If
     Exit Sub
 Fail:
     msg = Err.Description
@@ -211,6 +217,21 @@ Fail:
     On Error GoTo 0
     Say "DEGER_CAGIRMA stopped: " & msg, vbCritical
 End Sub
+
+' Eylemsizlik pages by the pulled KKZE choice; "" in a workbook without the gate name
+Private Function KkzePages() As String
+    Dim v As Variant
+    If TargetRange("KA_KKZE_SAYFA") Is Nothing Then Exit Function
+    On Error Resume Next
+    v = Application.Run("'" & Replace(ThisWorkbook.Name, "'", "''") & "'!KENAR_AYAK.KKZE_SAYFALARI_SESSIZ")
+    If Err.Number <> 0 Then
+        KkzePages = "FAIL: KKZE pages not updated (KENAR_AYAK.KKZE_SAYFALARI_SESSIZ): " & Err.Description & vbLf
+        Err.Clear
+    Else
+        KkzePages = CStr(v)
+    End If
+    On Error GoTo 0
+End Function
 
 ' Copies sR -> tR cell by cell in reading order (same cell count checked by the caller).
 Private Sub CopyCells(sR As Range, tR As Range, nameText As String)

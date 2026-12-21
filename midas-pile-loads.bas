@@ -137,8 +137,8 @@ Option Explicit
 ' ============================================================================
 
 Private Const SCRIPT_ID As String = "midas-pile-loads"
-Private Const SCRIPT_VERSION As String = "2026-12-19b"
-Private Const SCRIPT_CHANGELOG As String = "Run from the project input app, the app gives the file (the Excel file window stays for every other start). 2026-12-19a: Kinematik reads the pile-head force file of MIDAS_KINEMATIK 2026-12-19a (two more columns, pier and pile No; a file of a pier group is refused) as well as the older file. 2026-12-18b: Second phase abutment workbook: window field Okunacak tesir = Kinematik reads the pile-head forces of the kinematic pushes (file of MIDAS_KINEMATIK 2026-12-18a) into KAZIK_UC_KIN, X and Y; 2A_KAZIK without the 8.6.7 page is accepted. 2026-12-17a: Abutment workbooks: window field Okunacak tesir; Eylemsizlik reads the pile axials of ENV_DEP_Y from the global bridge model (MIDAS_KOPRU 2026-12-17a) or from the abutment's own seismic model into its own columns of KAZIK_UC, piles matched by position; every other read unchanged."
+Private Const SCRIPT_VERSION As String = "2026-12-21a"
+Private Const SCRIPT_CHANGELOG As String = "Abutment workbooks with the gate KA_KKZE_SAYFA = 0 (no KKZE in AKIS): the Eylemsizlik read stops and the 8.6.7 pages stay hidden when pages are added. 2026-12-19b: Run from the project input app, the app gives the file (the Excel file window stays for every other start). 2026-12-19a: Kinematik reads the pile-head force file of MIDAS_KINEMATIK 2026-12-19a (two more columns, pier and pile No; a file of a pier group is refused) as well as the older file. 2026-12-18b: Second phase abutment workbook: window field Okunacak tesir = Kinematik reads the pile-head forces of the kinematic pushes (file of MIDAS_KINEMATIK 2026-12-18a) into KAZIK_UC_KIN, X and Y; 2A_KAZIK without the 8.6.7 page is accepted."
 Private Const SCRIPT_NEEDS As String = "midas-core"   ' UPDATE adds this module when the workbook lacks it
 ' macro-window row(s) of this module (PANEL reads them): order|group|title|macro|sheet|text|fields[|modules]
 '@TOOL 84|MIDAS sonu\u00E7lar\u0131|Kaz\u0131k u\u00E7 y\u00FCkleri|MIDAS_KAZIK_OKU||Civil NX'te a\u00E7\u0131k modelden kaz\u0131k ba\u015Flar\u0131n\u0131n zarf y\u00FCklerini okur. Kenar ayak modeli: ENV_SER / ENV_STR / ENV_DEP, kenar ayak dosyas\u0131nda KAZIK_UC'ye, temel gruplu dosyada grubun MIDAS_ sayfas\u0131na (k\u00F6pr\u00FC modelinden yaln\u0131z ENV_DEP). Eylemsizlik (yaln\u0131z kenar ayak dosyas\u0131): genel modelden ya da kenar aya\u011F\u0131n kendi deprem modelinden ENV_DEP_Y, yaln\u0131z Eylemsizlik s\u00FCtunlar\u0131na; kaz\u0131klar konumla e\u015Flenir. Kaz\u0131k listesi Civil NX'te se\u00E7ili elemanlarla sorulur. Modele bir \u015Fey yazmaz.|tesir~Okunacak tesir~c~Kenar ayak modeli/Eylemsizlik (ENV_DEP_Y)/Kinematik (KKZE dosyas\u0131);kazik~Kaz\u0131klar~c~KAZIK grubu/KAZIK grubu + ek/Yaln\u0131z se\u00E7ilen~tesir=1,2;grup~Gruplar (k\u00F6pr\u00FC modeli)~c~T\u00FCm\u00FC/Se\u00E7ili gruplar~tesir=1,2
@@ -187,6 +187,7 @@ Private Const BR_ENV As String = "ENV_DEP"               ' its seismic envelope 
 Private Const BR_TOL As Double = 0.01                    ' m: one row of piles, the spacing check, distinct block centres
 Private Const BR_ANG_TOL As Double = 0.001               ' deg: one element ANGLE per pier
 Private Const BR_PI As Double = 3.14159265358979
+Private Const GATE_NAME As String = "KA_KKZE_SAYFA"      ' INPUT cell of the abutment workbooks: 1 = Eylemsizlik in the report, 0 = not
 Private Const EYL_ENV As String = "ENV_DEP_Y"            ' envelope of the Y-main combinations (Eylemsizlik)
 Private Const EYL_GROUP As String = "SG_KA_KAZIK"        ' abutment piles of the bridge model
 Private Const EYL_TOL As Double = 0.02                   ' m: position match of a pile
@@ -1319,9 +1320,12 @@ End Function
 ' 2A_KAZIK: pages of the per-pile table and of 8.6.7, page numbers, print area
 Private Function ReportPages(rp As Worksheet, ByVal n As Long) As String
     Dim t1 As Long, t2 As Long, t3 As Long, have1 As Long, have2 As Long, need1 As Long, need2 As Long, after As Long
-    Dim nPages As Long, k As Long, top As Long, f As String, pa As Range, addr As String, changed As Boolean, lg As String, two As Boolean
+    Dim nPages As Long, k As Long, top As Long, f As String, pa As Range, addr As String, changed As Boolean, lg As String, two As Boolean, gate As Long
     two = HasPage2(rp)                                       ' 8.6.7 page: first phase abutment only
     PageTops rp, t1, t2, t3, two
+    gate = -1
+    If two Then gate = KkzeGate(rp.Parent)                   ' KKZE choice of AKIS: 0 = the pages from t2 on are not in the report
+    If gate = 0 Then rp.Range(rp.Rows(t2), rp.Rows(t3 + PG - 1)).Hidden = False
     have1 = (t2 - t1) \ PG: have2 = (t3 - t2) \ PG
     need1 = PagesFor(n, PER1)
     If two Then need2 = PagesFor(n, PER2)
@@ -1333,12 +1337,13 @@ Private Function ReportPages(rp As Worksheet, ByVal n As Long) As String
     ' page numbers: each page = the page before + 1 (page 1 keeps its link to the sheet before)
     For k = 2 To nPages
         top = PG_FIRST + PG * (k - 1)
-        f = "=W" & (top - 3) & "+1"
+        f = "=W" & (top - 3) & IIf(gate >= 0 And top >= t2, "+" & GATE_NAME, "+1")
         If rp.Cells(top + 43, COL_W).Formula <> f Then rp.Cells(top + 43, COL_W).Formula = f
     Next k
     ' print area: B:X of every page
     For k = 1 To nPages
         top = PG_FIRST + PG * (k - 1)
+        If gate = 0 And top >= t2 Then Exit For
         If pa Is Nothing Then
             Set pa = rp.Range(rp.Cells(top, 2), rp.Cells(top + 44, 24))
         Else
@@ -1347,9 +1352,23 @@ Private Function ReportPages(rp As Worksheet, ByVal n As Long) As String
         addr = addr & "," & rp.Range(rp.Cells(top, 2), rp.Cells(top + 44, 24)).Address
     Next k
     If Replace(Replace(rp.PageSetup.PrintArea, ";", ","), "'" & rp.Name & "'!", "") <> Mid$(addr, 2) Then SetPrintAreaLong rp, Mid$(addr, 2), pa
+    If gate = 0 Then rp.Range(rp.Rows(t2), rp.Rows(t3 + PG * after - 1)).Hidden = True
     lg = rp.Name & ": per-pile table " & need1 & " page(s)" & IIf(need1 <> have1, " (was " & have1 & ")", "") & _
-         IIf(two, ", 8.6.7 " & need2 & " page(s)" & IIf(need2 <> have2, " (was " & have2 & ")", ""), "") & ", " & nPages & " pages, page numbers chained." & vbCrLf
+         IIf(two, ", 8.6.7 " & need2 & " page(s)" & IIf(need2 <> have2, " (was " & have2 & ")", ""), "") & ", " & nPages & " pages, page numbers chained" & IIf(gate = 0, "; the Eylemsizlik pages are hidden (no KKZE in AKIS)", "") & "." & vbCrLf
     ReportPages = lg
+End Function
+
+' KKZE gate of the abutment workbook (owner 2026-12-21): -1 = the workbook has no gate, 0 = no KKZE, 1 = KKZE
+Private Function KkzeGate(wb As Workbook) As Long
+    Dim v As Variant
+    KkzeGate = -1
+    On Error Resume Next
+    v = wb.Names(GATE_NAME).RefersToRange.Cells(1, 1).Value
+    If Err.Number <> 0 Then Exit Function
+    On Error GoTo 0
+    KkzeGate = 1
+    If IsError(v) Then Exit Function
+    If CStr(v) = "0" Then KkzeGate = 0
 End Function
 
 ' False only for the second phase workbook: it has the sheet 3_KAZIK_ITME and 2A_KAZIK without the sheet name
@@ -3629,6 +3648,7 @@ Private Function RunEyl(ByVal planOnly As Boolean, ByVal pileMode As Long, ByVal
     Set wb = ThisWorkbook
     t = TemelTipi(wb)
     If Not GroupMode(wb) And Len(t) > 0 And t <> "KAZIKLI" Then RunEyl = "STOPPED: the foundation type is " & t & ", not KAZIKLI: the pile sheets are hidden, nothing was read.": Exit Function
+    If KkzeGate(wb) = 0 Then RunEyl = "STOPPED: no KKZE in AKIS (row T-15, G_KKZE_1AS): the Eylemsizlik pages are not in this report, nothing was read.": Exit Function
     Set uc = EylSheet(v, n)
 
     ' ---- the model ----
@@ -3744,6 +3764,7 @@ Private Sub EylFrame(uc As Worksheet)
         .Offset(0, -1).Value = "Durum"
         .Formula = "=IF(IFERROR(AND(N(M_KAZIK_EYL_ADET)>0,N(M_KAZIK_EYL_ADET)=N(M_KAZIK_ADET),SUMPRODUCT(--(INDEX(M_KAZIK_EYL,0,2)<>INDEX(M_KAZIK_TABLO,0,2)))=0," & _
             "SUMPRODUCT(--(ABS(INDEX(M_KAZIK_EYL,0,5)-INDEX(M_KAZIK_TABLO,0,4))+ABS(INDEX(M_KAZIK_EYL,0,6)-INDEX(M_KAZIK_TABLO,0,5))>0.001))=0),FALSE),""OK"",""" & U("okunmad\u0131") & """)"
+        If KkzeGate(uc.Parent) >= 0 Then .Formula = "=IF(" & GATE_NAME & "=0,""KKZE yok""," & Mid$(.Formula, 2) & ")"
     End With
     With McAnchor(uc, "M_KAZIK_EYL_OZET", "AE5:AF5")
         .Cells(1, 0).Value = "Min / Mak"
