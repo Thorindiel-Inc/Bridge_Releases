@@ -53,6 +53,13 @@ GSD export folders are kept per user in `%APPDATA%\nm_check\settings.json`. "CSV
 the results with `;` and decimal commas (Turkish Excel). `--static out.html` writes a self-contained page with the results
 instead of opening the window (used for checks without a window); `--hidden` is a smoke test of the real window.
 
+**Kolon rijitliği** (button, own page; `stiffness.py`): effective bending stiffness of every pier group of 8'7 for the second
+phase (DD1) model, TKDY 2020 5.4.3.2 and EK 5B: (EI)e = My / φy at the first bar yield under the dead load axial (row
+'Servis 4', column base), expected strengths 1.3 fck and 1.2 fyk, unconfined Mander concrete; factor = (EI)e / (Ec · I gross).
+The button on the page saves one file with every pier for `MIDAS_KOPRU`; without the window:
+`python -m nm_check.stiffness <8'7 workbook> <file.csv>` (exit 0 = written). Nothing is written when one group has no factor
+or the workbook was saved after it was read.
+
 ## From Excel (macro window)
 
 `scripts/midas/NM_KONTROL.bas` (SCRIPT_ID `nm-check-launcher`) adds the row **MIDAS sonuçları > N-M kontrolü (structuralcodes)** to

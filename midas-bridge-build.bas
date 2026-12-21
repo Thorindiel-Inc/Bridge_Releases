@@ -75,19 +75,23 @@ Option Explicit
 '  modelled deck ends; gap <= 0 stops every build kind before Civil NX, 0 < gap < 25 mm (railway) warns.
 '  2026-12-21c (owner polls 2026-12-21): OVAL piers on pile footings, as MIDAS_TEMEL 2026-12-21a: solid, round ends on the
 '  longer side, footing nodes inside the outline linked to the column base, mesh lines at the 45-degree points too. En must be larger than Boy.
+'  2026-12-21d (owner polls 2026-12-21): second phase column stiffness. Seismic model with DD1: window field 'Kolon rijitligi' =
+'  Moment-egrilik (default; bending factors per pier and axis from the sheet KOLON_RIJITLIK, TKDY 5.4.3.2 / EK 5B) or
+'  0.5 (sabit) as before. Scripted: eqLvl "DD1 MK" = moment-curvature, "DD1" = 0.5. Project comment ' SEISMIC DD1 MK'.
 ' ============================================================================
 
 Private Const SCRIPT_ID As String = "midas-bridge-build"
-Private Const SCRIPT_VERSION As String = "2026-12-21c"
-Private Const SCRIPT_CHANGELOG As String = "OVAL piers on pile footings (owner 2026-12-21): with Temel = Kazik grubu an OVAL pier no longer stops the build; solid oval, round ends on the longer side, every footing node inside it linked to the column base, footing mesh lines also at the 45-degree points of the round ends, as MIDAS_TEMEL. An OVAL pier with Boy >= En stops before Civil NX, which refuses that section. Every other pier type unchanged. " & _
+Private Const SCRIPT_VERSION As String = "2026-12-21d"
+Private Const SCRIPT_CHANGELOG As String = "Second phase column stiffness (owner 2026-12-21): Sismik with DD1 takes the bending stiffness of every column from moment-curvature (TKDY 5.4.3.2, EK 5B: 8'7 steel, dead load axial, N-M window, pulled by KOLON_RIJITLIK_CEK), one factor along and one across the bridge, as element stiffness factors (db/ESSF, sections unchanged); window field Kolon rijitligi Moment-egrilik / 0.5 (sabit). A missing or stale factor stops the build. Every other model unchanged. " & _
+    "2026-12-21c: OVAL piers on pile footings (owner 2026-12-21): with Temel = Kazik grubu an OVAL pier no longer stops the build; solid oval, round ends on the longer side, every footing node inside it linked to the column base, footing mesh lines also at the 45-degree points of the round ends, as MIDAS_TEMEL. An OVAL pier with Boy >= En stops before Civil NX, which refuses that section. Every other pier type unchanged. " & _
     "2026-12-19a: Structure groups per pier (owner 2026-12-18): with Temel = Kazik grubu every KAZIKLI pier also gets SG_KAZIK_P<n> (its piles) and SG_TEMEL_P<n> (its footing plates) after the existing groups, for MIDAS_KINEMATIK; SG_KAZIK / SG_TEMEL and every other table unchanged. " & _
     "2026-12-18d: RTI build by one MCT (owner 2026-12-18): linear RTI writes the whole model as one MCT and imports it in one call (52 spans 204 s against 4685 s by API); PJCF, STCT, DYNF and colours by API after it; an unknown record form falls back to the API path; the dry run writes 00_RTI_whole.mct. " & _
     "2026-12-18c: Deck overlap stop (owner 2026-12-18): the build stops before Civil NX when two decks overlap at a pier joint (gap along the axis from the modelled deck ends, bearing + (joint spacing - Hesap Acikligi) / 2, at least the sag length), naming the pier, spans, type, joint spacing and the overlap in mm; a gap under 25 mm (railway) gives a warning; payloads unchanged otherwise. " & _
     "2026-12-18b: Pile length per pier (owner 2026-12-18): a pier with its own length in TEMEL_YAY part 4 column E (8'8 T_KAZIK_BOY_AYAK, TEMEL_YAY_CEK 2026-12-18a) gets piles of that length, an empty cell the group's T_KAZIK_BOY (payloads as 2026-12-18a when all are empty); soil-layer warning at the deepest tip of the group, p-y / t-z warnings name the pier. " & _
     "2026-12-18a: RTI on slab track (G_HAT_TIPI Slab-Track, owner 2026-12-18): no stop any more; deck springs UIC 774-3 1.2.2 0.5 mm 40 / 60 kN/m, embankment ballast 2 mm 12 / 60, deck-end node = sum of both halves; ballast payloads unchanged. 2026-12-17a: Kenar ayak Kazikli model: earth pressures on the abutment walls in the H-TKDY Y combinations (EHA x 1, EQ-X x 0.3, EQ-Y both ways in one envelope, window field Enine dinamik itki Var / Yok) and the envelope ENV_DEP_Y for the abutment piles; needs a pull by KA_YAY_CEK 2026-12-17a; without that gate payloads unchanged. 2026-12-14a: kh layers and tip kv come from EK-2 too (EK-2 spring groups, D15): the EK-2 stale-stamp stop (EK-2 saved after the pull) now applies to every Yay tipi, Lineer kh included; messages name EK-2; payloads unchanged. 2026-12-11c: Messages name the PY sheet of EK-2 (text only). 2026-12-11b: Abutments by type (KA_YAY_CEK"
-Private Const SCRIPT_NEEDS As String = "midas-core"   ' UPDATE adds this module when the workbook lacks it
+Private Const SCRIPT_NEEDS As String = "midas-core,column-stiffness-pull"   ' UPDATE adds this module when the workbook lacks it
 ' macro-window row(s) of this module (PANEL reads them): order|group|title|macro|sheet|text|fields[|modules]
-'@TOOL 60|MIDAS modelleri|K\u00F6pr\u00FC genel modeli|MIDAS_KOPRU_OLUSTUR||Civil NX'te a\u00E7\u0131k modele t\u00FCm k\u00F6pr\u00FC modelini kurar. A\u00E7\u0131k model silinir.|model~Model~c~Statik/Sismik/RTI;mesh~Eleman boyu (m)~n~1.5;link~Mesnet link boyu (m)~n~0.35;kfix~Sabit yatay rijitlik kh (kN/m)~n~100000;ll~Hareketli y\u00FCk (RTI)~c~Do\u011Frusal (MV)/Do\u011Frusal olmayan~model=3;dd~Deprem d\u00FCzeyi (Sismik)~c~DD2a/DD1/DD2/DD3~model=2;temel~Temel (Statik/Sismik)~c~Sabit/Kaz\u0131k grubu~model=1,2;tmesh~Temel a\u011F boyu (m)~n~1~temel=2;kenar~Kenar ayak (Sismik)~c~Sabit/Kaz\u0131kl\u0131 model~model=2;kmesh~Kenar ayak a\u011F boyu (m)~n~1~kenar=2;eqy~Enine dinamik itki (EQ-Y)~c~Var (dolgu k\u00FCtlesi + EQ-Y)/Yok (yaln\u0131z dolgu k\u00FCtlesi)~kenar=2;yay~Yay tipi (Kaz\u0131k)~c~p-y ba\u015Flang\u0131\u00E7/Sekant/Lineer kh~temel=2/kenar=2;pm~Pm (Kaz\u0131k)~c~Sat\u0131r (ger\u00E7ek)/Ortalama~yay=1,2
+'@TOOL 60|MIDAS modelleri|K\u00F6pr\u00FC genel modeli|MIDAS_KOPRU_OLUSTUR||Civil NX'te a\u00E7\u0131k modele k\u00F6pr\u00FC modelini kurar. A\u00E7\u0131k model silinir.|model~Model~c~Statik/Sismik/RTI;mesh~Eleman boyu (m)~n~1.5;link~Mesnet link boyu (m)~n~0.35;kfix~Sabit yatay rijitlik kh (kN/m)~n~100000;ll~Hareketli y\u00FCk (RTI)~c~Do\u011Frusal (MV)/Do\u011Frusal olmayan~model=3;dd~Deprem d\u00FCzeyi (Sismik)~c~DD2a/DD1/DD2/DD3~model=2;kr~Kolon rijitli\u011Fi~c~Moment-e\u011Frilik/0.5 (sabit)~dd=2;temel~Temel (Statik/Sismik)~c~Sabit/Kaz\u0131k grubu~model=1,2;tmesh~Temel a\u011F boyu (m)~n~1~temel=2;kenar~Kenar ayak (Sismik)~c~Sabit/Kaz\u0131kl\u0131 model~model=2;kmesh~Kenar ayak a\u011F boyu (m)~n~1~kenar=2;eqy~Enine dinamik itki (EQ-Y)~c~Var (dolgu k\u00FCtlesi + EQ-Y)/Yok (yaln\u0131z dolgu k\u00FCtlesi)~kenar=2;yay~Yay tipi (Kaz\u0131k)~c~p-y ba\u015Flang\u0131\u00E7/Sekant/Lineer kh~temel=2/kenar=2;pm~Pm (Kaz\u0131k)~c~Sat\u0131r (ger\u00E7ek)/Ortalama~yay=1,2
 
 Private Const MSG_TITLE As String = "MIDAS_KOPRU"
 Private Const DEF_MESH As Double = 1.5          ' deck element length (m)
@@ -183,6 +187,9 @@ Private pH() As Double, pSec() As Long     ' pier 1..nSp-1: height, section numb
 Private pCols() As Long, pSpc() As Double  ' pier 1..nSp-1: number of columns, spacing along the cap (m)
 Private nColTied As Long                   ' columns tied to a cap node within COL_MERGE
 Private nPS As Long, psTyp() As String, psEn() As Double, psBoy() As Double, psT() As Double
+' column stiffness (owner 2026-12-21): choice, on / off, row of each pier in KOLON_RIJITLIK, factors per pier, pier of each element
+Private Const CR_SHEET As String = "KOLON_RIJITLIK"
+Private crReq As Long, crOn As Boolean, crTab As Range, crRow() As Long, crKy() As Double, crKz() As Double, crEl() As Long, crStamp As String
 ' deck types: one per Yatay Gabari + Kiris combination
 Private nDk As Long, spType() As Long, tHes(1 To MAX_TYPES) As Long, tGab(1 To MAX_TYPES) As Long
 Private tNG(1 To MAX_TYPES) As Long, tSG(1 To MAX_TYPES) As Double, tHg(1 To MAX_TYPES) As Double, tLc(1 To MAX_TYPES) As Double
@@ -317,7 +324,8 @@ Public Sub MIDAS_KOPRU_PAYLOAD(ByVal outDir As String, Optional ByVal seismicMod
         Optional ByVal temel As Long = 0, Optional ByVal yayTip As Long = 2, Optional ByVal tMesh As Double = 1, Optional ByVal pmMode As Long = 1, _
         Optional ByVal kenar As Long = 0, Optional ByVal kMesh As Double = 1, Optional ByVal eqyMode As Long = 1)
     rtiNL = rtiNonlinear
-    eqLevel = IIf(eqLvl = "", EQ_FUNC, eqLvl)
+    eqLevel = IIf(eqLvl = "", EQ_FUNC, eqLvl): crReq = 0
+    If eqLvl = "DD1 MK" Then eqLevel = "DD1": crReq = 1   ' as the project comment writes it
     fdReq = temel: fdYay = yayTip: fdMesh = tMesh: fdPm = pmMode   ' pmMode 1 Satir (per row), 2 Ortalama (owner G11)
     kaReq = kenar: kaMesh = kMesh   ' abutment gate: 1 = Kenar ayak Kazikli model (seismic model only)
     kaEqY = IIf(eqyMode = 2, 2, 1)   ' 1 fill mass + EQ-Y, 2 fill mass only (owner 2026-12-17, E10)
@@ -332,7 +340,8 @@ Public Sub MIDAS_KOPRU_BUILD(ByVal reportFile As String, ByVal apiKey As String,
     On Error GoTo Fail
     warnText = ""
     seisMode = seismicModel: rtiMode = rtiModel: rtiNL = rtiNonlinear
-    eqLevel = IIf(eqLvl = "", EQ_FUNC, eqLvl)
+    eqLevel = IIf(eqLvl = "", EQ_FUNC, eqLvl): crReq = 0
+    If eqLvl = "DD1 MK" Then eqLevel = "DD1": crReq = 1   ' as the project comment writes it
     fdReq = temel: fdYay = yayTip: fdMesh = tMesh: fdPm = pmMode   ' pmMode 1 Satir (per row), 2 Ortalama (owner G11)
     kaReq = kenar: kaMesh = kMesh   ' abutment gate: 1 = Kenar ayak Kazikli model (seismic model only)
     kaEqY = IIf(eqyMode = 2, 2, 1)   ' 1 fill mass + EQ-Y, 2 fill mass only (owner 2026-12-17, E10)
@@ -374,6 +383,8 @@ Private Sub RunBuild(ByVal outDir As String, ByVal dry As Boolean, ByVal seismic
         v = UiIdx("dd", 1)
         If v < 1 Or v > UBound(Split(EQ_LEVELS, "/")) + 1 Then v = 1
         eqLevel = Split(EQ_LEVELS, "/")(v - 1)
+        ' column stiffness (owner 2026-12-21): 1 Moment-egrilik (default) / 2 0.5; used with Sismik and DD1 only
+        crReq = IIf(UiIdx("kr", 1) = 2, 0, 1)
         ' foundation gate (owner 2026-12-01, G1 / G8 / G9): Temel 1 Sabit (default) / 2 Kazik grubu; Yay tipi 1-3; Temel ag boyu
         fdReq = IIf(UiIdx("temel", 1) = 2, 1, 0)
         fdYay = UiIdx("yay", 1)
@@ -506,6 +517,7 @@ SpansDone:
     Dim tb As Range, rr As Long, found As Boolean, q As Long, en As Double, boy As Double, th As Double
     Set tb = NmRange(wb, "G_AYAK_TABLOSU")
     nPS = 0
+    ReadColStiff wb
     If nSp > 1 Then
         ReDim pH(1 To nSp - 1): ReDim pSec(1 To nSp - 1)
         ReDim psTyp(1 To nSp): ReDim psEn(1 To nSp): ReDim psBoy(1 To nSp): ReDim psT(1 To nSp)
@@ -526,6 +538,7 @@ SpansDone:
         ' measured 2026-12-21: Civil NX refuses STRK unless En > Boy (owner: stop before the build)
         If t = "STRK" And boy > en - 0.0001 Then Err.Raise vbObjectError + 32, , "P" & i & " is OVAL with En " & JN(en) & " m, Boy " & JN(boy) & " m: Civil NX builds an oval column only when En (along the cap) is larger than Boy (along the bridge)." & IIf(Abs(boy - en) < 0.0001, " Equal sizes: pick DAIRESEL.", "")
         If t = "B" And (th <= 0 Or 2 * th >= en Or 2 * th >= boy) Then Err.Raise vbObjectError + 32, , "P" & i & " Kalinlik is not valid for a box."
+        If crOn Then CrPier i, t, en, boy, th
         For q = 1 To nPS
             If psTyp(q) = t And Abs(psEn(q) - en) < 0.0001 And Abs(psBoy(q) - boy) < 0.0001 And Abs(psT(q) - th) < 0.0001 Then Exit For
         Next q
@@ -542,6 +555,126 @@ SpansDone:
         If (tJoint(i) - tLc(i)) / 2 <= sark + 0.0005 Then warnText = warnText & "- " & tName(i) & ": joint spacing gives no deck-end slab." & vbCrLf
     Next i
 End Sub
+
+' ---- column bending stiffness of the second phase (owner 2026-12-21, TKDY 5.4.3.2 and EK 5B) ----
+' Seismic model, DD1, window field 'Kolon rijitligi' = Moment-egrilik: every pier element takes its own two bending
+' factors (EI)e / (Ec x I gross) of the sheet KOLON_RIJITLIK (KOLON_RIJITLIK_CEK, from the N-M window: steel of 8'7, first
+' bar yield under the dead load) instead of EQ_STIFF. k_yy = along the bridge = Iyy of the pier section (depth = Boy),
+' k_zz = across = Izz. Element Stiffness Scale Factor (db/ESSF; owner 2026-12-21: most columns have the same section, only
+' the steel differs), so the sections stay one per shape; the pier sections then have no db/SECF record, the element record
+' holds the torsion factor too. A missing pier, 8'7 saved after the calculation, or another section size, area or Ec than
+' here stops the build. '0.5 (sabit)' and every other model: as before.
+Private Sub ReadColStiff(wb As Workbook)
+    Dim rS As Range, v As Variant, pth As String, t0 As Double, tf As Double, i As Long, k As Long, miss As String, old As String, may As String
+    crOn = False: crStamp = "": Set crTab = Nothing
+    ReDim crKy(1 To nSp): ReDim crKz(1 To nSp): ReDim crRow(1 To nSp): ReDim crEl(1 To 500)
+    If Not (seisMode And eqLevel = "DD1" And crReq = 1 And nSp > 1) Then Exit Sub
+    Set rS = CrRange(wb, "M_KR_DAMGA"): Set crTab = CrRange(wb, "M_KR_TABLO")
+    If rS.Columns.Count < 5 Or crTab.Columns.Count <> 21 Then Err.Raise vbObjectError + 90, , CR_SHEET & ": other layout than this macro knows: update the macros and pull again (KOLON_RIJITLIK_CEK)."
+    ' stamp: 8'7 must not be newer than the calculation
+    pth = FdTxt(rS.Cells(1, 2).Value)
+    v = rS.Cells(1, 3).Value
+    If VarType(v) <> vbDate Then Err.Raise vbObjectError + 91, , CR_SHEET & ": the stamp (M_KR_DAMGA) holds no 8'7 file time: run KOLON_RIJITLIK_CEK again."
+    t0 = CDbl(v)
+    If Len(pth) > 0 Then
+        On Error Resume Next
+        If Len(Dir$(pth)) > 0 Then tf = CDbl(FileDateTime(pth))
+        On Error GoTo 0
+        If tf > t0 + 1.5 / 86400# Then Err.Raise vbObjectError + 91, , "8'7 was saved after the column stiffness was calculated (" & Format(tf, "yyyy-mm-dd hh:nn:ss") & ", " & CR_SHEET & " holds its save of " & Format(t0, "yyyy-mm-dd hh:nn:ss") & _
+            "): save the file again in the N-M window (Kolon rijitligi) and pull it (KOLON_RIJITLIK_CEK), or pick '0.5 (sabit)'. " & pth
+        If tf = 0 Then warnText = warnText & "- Column stiffness: 8'7 is not at " & pth & " on this PC, its save time was not checked." & vbCrLf
+    End If
+    For i = 1 To nSp - 1
+        For k = 1 To crTab.Rows.Count
+            If StrComp(FdTxt(crTab.Cells(k, 1).Value), "P" & i, vbTextCompare) = 0 Then crRow(i) = k: Exit For
+        Next k
+        If crRow(i) = 0 Then
+            miss = miss & IIf(miss = "", "", ", ") & "P" & i
+        Else
+            Select Case FdTxt(crTab.Cells(crRow(i), 21).Value)
+                Case "ok"
+                Case "stale": old = old & IIf(old = "", "", ", ") & "P" & i
+                Case Else: may = may & IIf(may = "", "", ", ") & "P" & i
+            End Select
+        End If
+    Next i
+    If miss <> "" Then Err.Raise vbObjectError + 92, , "Column stiffness: no factor in " & CR_SHEET & " for " & miss & ": 8'7 needs a pier group with GSD results for them, then save the file again in the N-M window and pull it, or pick '0.5 (sabit)'."
+    If old <> "" Then Err.Raise vbObjectError + 92, , "Column stiffness: GSD was read before the last force pull of 8'7 for " & old & ": read GSD again in 8'7, save the file again in the N-M window and pull it, or pick '0.5 (sabit)'."
+    If may <> "" Then warnText = warnText & "- Column stiffness: GSD may be older than the forces of 8'7 for " & may & "." & vbCrLf
+    v = rS.Cells(1, 4).Value
+    crStamp = CR_SHEET & " pulled " & IIf(VarType(v) = vbDate, Format(v, "yyyy-mm-dd hh:nn"), FdTxt(v)) & " from " & Mid$(pth, InStrRev(pth, "\") + 1) & " (8'7 save " & Format(t0, "yyyy-mm-dd hh:nn") & "; " & FdTxt(rS.Cells(1, 5).Value) & ")"
+    crOn = True
+End Sub
+
+Private Function CrRange(wb As Workbook, ByVal nm As String) As Range
+    On Error Resume Next
+    Set CrRange = wb.Names(nm).RefersToRange
+    On Error GoTo 0
+    If CrRange Is Nothing Then Err.Raise vbObjectError + 90, , "Kolon rijitligi = Moment-egrilik needs the sheet " & CR_SHEET & " (name " & nm & "): save the file on the page 'Kolon rijitligi' of the N-M window and run KOLON_RIJITLIK_CEK, or pick '0.5 (sabit)'."
+End Function
+
+' the factors of pier i, after its section was checked against the one they were calculated with
+Private Sub CrPier(ByVal i As Long, ByVal t As String, ByVal en As Double, ByVal boy As Double, ByVal th As Double)
+    Dim k As Long, a As Double, d As String, ec As Double
+    k = crRow(i)
+    Select Case t
+        Case "SR": boy = en: a = Atn(1) * en ^ 2
+        Case "B": a = en * boy - (en - 2 * th) * (boy - 2 * th)
+        Case "SB": a = en * boy
+        Case Else: a = Min2(en, boy) * Abs(en - boy) + Atn(1) * Min2(en, boy) ^ 2     ' oval: round ends on the longer side
+    End Select
+    ec = Num(crTab.Cells(k, 9).Value, CR_SHEET & " P" & i & " Ec")
+    d = CrDiff("En", crTab.Cells(k, 4).Value, en, 0.001) & CrDiff("Boy", crTab.Cells(k, 5).Value, boy, 0.001) & CrDiff("area", crTab.Cells(k, 6).Value, a, 0.01) & CrDiff("Ec", ec / 1000#, eO, 0.001)
+    If d <> "" Then Err.Raise vbObjectError + 93, , "Column stiffness: P" & i & " was calculated in 8'7 with another section or concrete:" & d & ". Bring 8'7 up to date (DEGER CAGIR, GSD), save the file again in the N-M window and pull it, or pick '0.5 (sabit)'."
+    crKy(i) = Num(crTab.Cells(k, 19).Value, CR_SHEET & " P" & i & " k_yy"): crKz(i) = Num(crTab.Cells(k, 20).Value, CR_SHEET & " P" & i & " k_zz")
+    If crKy(i) <= 0 Or crKy(i) > 1 Or crKz(i) <= 0 Or crKz(i) > 1 Then Err.Raise vbObjectError + 93, , "Column stiffness: the factors of P" & i & " (" & JN(crKy(i)) & " / " & JN(crKz(i)) & ") must be above 0 and at most 1: pull again."
+End Sub
+
+Private Function CrDiff(ByVal what As String, ByVal v As Variant, ByVal here As Double, ByVal tol As Double) As String
+    Dim x As Double
+    x = Num(v, CR_SHEET & " " & what)
+    If Abs(x - here) > tol * Abs(here) Then CrDiff = " " & what & " " & JN(Round(x, 3)) & " (here " & JN(Round(here, 3)) & ")"
+End Function
+
+' element e belongs to pier i
+Private Sub CrMark(ByVal e As Long, ByVal i As Long)
+    If e > UBound(crEl) Then ReDim Preserve crEl(1 To e * 2)
+    crEl(e) = i
+End Sub
+
+' db/ESSF of the pier elements: no boundary group, as the section factors of this model; "" when nothing is on
+Private Function CrEssf(ByVal fT As Double, ByRef n As Long) As String
+    Dim e As Long, s As String
+    n = 0
+    If Not crOn Then Exit Function
+    For e = 1 To UBound(crEl)
+        If crEl(e) > 0 Then
+            n = n + 1
+            s = s & IIf(n = 1, "", ",") & QS(CStr(e)) & ":{""ITEMS"":[{""ID"":1,""AREA_SF"":1,""ASY_SF"":1,""ASZ_SF"":1,""IXX_SF"":" & JN(fT) & ",""IYY_SF"":" & JN(crKy(crEl(e))) & _
+                ",""IZZ_SF"":" & JN(crKz(crEl(e))) & ",""WGT_SF"":1,""GROUP_NAME"":"""",""iPart"":""Before""}]}"
+        End If
+    Next e
+    CrEssf = s
+End Function
+
+' summary line(s) of the DD1 model, "" for every other model
+Private Function CrText() As String
+    Dim i As Long, j As Long, s As String, p As String, seen As Boolean
+    If Not (seisMode And eqLevel = "DD1") Then Exit Function
+    If Not crOn Then CrText = vbCrLf & "Column bending x " & JN(EQ_STIFF) & " (sabit)": Exit Function
+    s = vbCrLf & "Column bending by moment-curvature (TKDY 5.4.3.2, EK 5B), element factors along / across the bridge:"
+    For i = 1 To nSp - 1
+        p = "": seen = False
+        For j = 1 To nSp - 1
+            If Abs(crKy(i) - crKy(j)) < 0.00005 And Abs(crKz(i) - crKz(j)) < 0.00005 Then
+                If j < i Then seen = True: Exit For
+                p = p & IIf(p = "", "", ",") & "P" & j
+            End If
+        Next j
+        If Not seen Then s = s & vbCrLf & "  " & JN(crKy(i)) & " / " & JN(crKz(i)) & ": " & p
+    Next i
+    CrText = s & vbCrLf & "  " & crStamp
+End Function
 
 ' columns per pier (owner 2026-11-13): optional name G_AYAK_KOLON = 2 columns (Kolon Sayisi, Kolon Araligi in m
 ' along the cap) on the rows of G_AYAK_TABLOSU (INPUT L:M); no name or an empty count = one column.
@@ -1070,6 +1203,7 @@ Private Sub BuildModel()
             For k = 1 To nEl
                 b = CapN(i, vc, zTop(i) - capS(1) - pH(i) * k / nEl)
                 Member grpPier, 3, pSec(i), a, b
+                If crOn Then CrMark eCnt, i
                 pierAng(CStr(eCnt)) = -phiA(i)
                 a = b
             Next k
@@ -1466,7 +1600,7 @@ Private Sub BuildPayloads()
     Add "db/UNIT", "{""Assign"":{""1"":{""FORCE"":""KN"",""DIST"":""M"",""HEAT"":""J"",""TEMPER"":""C""}}}"
     Add "db/STYP", "{""Assign"":{""1"":{""STYP"":0,""MASS"":1,""GRAV"":" & JN(GRAV_STYP) & ",""TEMP"":0,""bALIGNBEAM"":false,""bALIGNSLAB"":false,""bMASSOFFSET"":false,""bSELFWEIGHT"":true,""SMASS"":1}}}"
     Add "db/PJCF", "{""Assign"":{""1"":{""PROJECT"":" & QS(Pj(projName)) & ",""USER"":" & QS(Pj(Application.UserName)) & ",""CLIENT"":" & QS(Pj(clientName)) & _
-        ",""TITLE"":" & QS(Pj(bridgeName)) & ",""COMMENT"":" & QS(Pj(nSp & " spans; " & SCRIPT_ID & " " & SCRIPT_VERSION & IIf(seisMode, " SEISMIC " & eqLevel, IIf(rtiMode, " RTI", "")) & FndTag())) & "}}}"
+        ",""TITLE"":" & QS(Pj(bridgeName)) & ",""COMMENT"":" & QS(Pj(nSp & " spans; " & SCRIPT_ID & " " & SCRIPT_VERSION & IIf(seisMode, " SEISMIC " & eqLevel & IIf(crOn, " MK", ""), IIf(rtiMode, " RTI", "")) & FndTag())) & "}}}"
     Dim sMat As String
     If rtiMode Then sMat = "," & RailMat()
     If fndOn Or kaOn Then sMat = sMat & "," & MatJson(MAT_PILE, clsO & " (W=0)", eO, 0)
@@ -2096,7 +2230,7 @@ Private Function Summary() As String
     If rtiMode Then s = s & vbCrLf & "RTI: " & nTrk & " rail line(s), " & rN(1) & " rail nodes per line, " & nWin & " train windows + " & IIf(rtiNL, nLL & " nonlinear live load stages + ", "") & "TU+, TU-, END; " & bgUsed.Count & " spring groups, " & lgUsed.Count & " load groups; embankment " & RTI_EMB & " m" & vbCrLf & "Track law: " & _
         IIf(slabTrk, "slab track on the deck (UIC 774-3 1.2.2: " & JN(TRK_SLAB_U0 * 1000) & " mm, " & JN(TRK_SLAB_Q_UNL) & " / " & JN(TRK_SLAB_Q_LOAD) & " kN/m), ballast on the embankment (", "ballast (") & _
         JN(TRK_U0 * 1000) & " mm, " & JN(TRK_Q_UNL) & " / " & JN(TRK_Q_LOAD) & " kN/m)"
-    s = s & FndSummary() & KaSummary()
+    s = s & CrText() & FndSummary() & KaSummary()
     Summary = s
 End Function
 
@@ -2499,7 +2633,7 @@ Private Sub AddSeismicPayloads()
     Next i
     s = s & SecfSeis(SEC_CAP, EQ_STIFF, 1, torSub)
     For i = 1 To nPS
-        s = s & "," & SecfSeis(SEC_PIER0 + i - 1, EQ_STIFF, 1, torSub)
+        If Not crOn Then s = s & "," & SecfSeis(SEC_PIER0 + i - 1, EQ_STIFF, 1, torSub)   ' else db/ESSF per element
     Next i
     ' foundation gate (owner G2): piles Iyy = Izz x T_RIJITLIK_KAZIK at every earthquake level, footing plates uncracked
     If fndOn Or kaOn Then
@@ -2508,6 +2642,8 @@ Private Sub AddSeismicPayloads()
         Next i
     End If
     Add "db/SECF", "{""Assign"":{" & s & "}}"
+    s = CrEssf(torSub, i)
+    If crOn Then Add "db/ESSF", "{""Assign"":{" & s & "}}"
     If kaOn Then KaPssfPayloads
     Add "db/LTOM", "{""Assign"":{""1"":{""DIR"":""XYZ"",""bNODAL"":true,""bBEAM"":true,""bFLOOR"":true,""bPRES"":true,""GRAV"":" & JN(GRAV_STYP) & _
         ",""vLC"":[{""LCNAME"":""DW_1"",""FACTOR"":1},{""LCNAME"":""DW_2"",""FACTOR"":1},{""LCNAME"":" & QS(MASS_CASE) & ",""FACTOR"":" & JN(facRows("TKDY")(1)) & "}]}}}"
@@ -5828,12 +5964,17 @@ End Function
 ' stiffness factors of the seismic model: one record per section, no boundary group
 Private Function SecfCheck() As String
     Dim resp As String, n As Long, nWant As Long, sReport As String
-    nWant = 2 * nDk + 1 + nPS + IIf(fndOn Or kaOn, nPileSec, 0)
+    nWant = 2 * nDk + 1 + IIf(crOn, 0, nPS) + IIf(fndOn Or kaOn, nPileSec, 0)
     If Not Api("GET", "db/SECF", "", resp) Then SecfCheck = "  stiffness factors: FAIL (db/SECF not readable)" & vbCrLf: Exit Function
     n = CountOf(resp, """IYY_SF"":")
     sReport = "  stiffness factors " & n & " / " & nWant
     If n <> nWant Then sReport = sReport & "  FAIL"
     SecfCheck = sReport & vbCrLf
+    If Not crOn Then Exit Function
+    sReport = CrEssf(1, nWant)
+    If Not Api("GET", "db/ESSF", "", resp) Then SecfCheck = SecfCheck & "  column element factors: FAIL (db/ESSF not readable)" & vbCrLf: Exit Function
+    n = CountOf(resp, """IYY_SF"":")
+    SecfCheck = SecfCheck & "  column element factors " & n & " / " & nWant & IIf(n <> nWant, "  FAIL", "") & vbCrLf
 End Function
 
 Private Function CleanModel() As String

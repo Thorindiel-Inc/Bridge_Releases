@@ -8,8 +8,8 @@ Option Explicit
 ' ============================================================================
 
 Private Const SCRIPT_ID As String = "manuals"
-Private Const SCRIPT_VERSION As String = "2026-12-21d"
-Private Const SCRIPT_CHANGELOG As String = "2026-12-21d: new page MIDAS_OA_SEKIL (pier figures from Civil NX). 2026-12-21c: MIDAS_KOPRU 2026-12-21c: OVAL piers on pile footings; an OVAL needs En larger than Boy. 2026-12-21b: MIDAS_TEMEL: OVAL columns tested live in Civil NX. 2026-12-21a: MIDAS_TEMEL 2026-12-21a: OVAL columns, column types listed. 2026-12-19a: UPDATE takes the new macros from this PC, the Bridge Inputs app fetches them; 2026-12-18c: MIDAS_KOPRU 2026-12-18c: stop when two decks overlap at a pier joint, warning under 25 mm. 2026-12-18b: Pile length per pier: MIDAS_KOPRU 10b and MIDAS_TEMEL take the own pile length of a pier (foundation workbook INPUT column O, T_KAZIK_BOY_AYAK; empty = the group T_KAZIK_BOY). 2026-12-18a: MIDAS_DYN 2026-12-18a: deck mass per metre (kg/m) into M_DYN_KUTLE (Z231) for Annex F Table F1 / F2."
+Private Const SCRIPT_VERSION As String = "2026-12-21e"
+Private Const SCRIPT_CHANGELOG As String = "2026-12-21e: MIDAS_KOPRU 2026-12-21d: window field Kolon rijitligi, column bending stiffness from moment-curvature in the second phase (DD1) model. 2026-12-21d: new page MIDAS_OA_SEKIL (pier figures from Civil NX). 2026-12-21c: MIDAS_KOPRU 2026-12-21c: OVAL piers on pile footings; an OVAL needs En larger than Boy. 2026-12-21b: MIDAS_TEMEL: OVAL columns tested live in Civil NX. 2026-12-21a: MIDAS_TEMEL 2026-12-21a: OVAL columns, column types listed. 2026-12-19a: UPDATE takes the new macros from this PC, the Bridge Inputs app fetches them; 2026-12-18c: MIDAS_KOPRU 2026-12-18c: stop when two decks overlap at a pier joint, warning under 25 mm. 2026-12-18b: Pile length per pier: MIDAS_KOPRU 10b and MIDAS_TEMEL take the own pile length of a pier (foundation workbook INPUT column O, T_KAZIK_BOY_AYAK; empty = the group T_KAZIK_BOY). 2026-12-18a: MIDAS_DYN 2026-12-18a: deck mass per metre (kg/m) into M_DYN_KUTLE (Z231) for Annex F Table F1 / F2."
 
 Public Sub KILAVUZ_AC()
     Dim d As String
@@ -1452,7 +1452,10 @@ Private Function P5_1() As String
     s = s & "<li><a href=""#5-geometry"">5. Geometry</a></li>" & vbLf
     s = s & "<li><a href=""#6-sections-and-materials"">6. Sections and materials</a></li>" & vbLf
     s = s & "<li><a href=""#7-loads"">7. Loads</a></li>" & vbLf
-    s = s & "<li><a href=""#8-seismic-model"">8. Seismic model</a></li>" & vbLf
+    s = s & "<li><a href=""#8-seismic-model"">8. Seismic model</a><ul>" & vbLf
+    s = s & "<li><a href=""#column-bending-stiffness-dd1-field-kolon-rijitligi"">Column bending stiffness (DD1, field Kolon rijitli&#287;i)</a></li>" & vbLf
+    s = s & "</ul>" & vbLf
+    s = s & "</li>" & vbLf
     s = s & "<li><a href=""#9-combinations"">9. Combinations</a></li>" & vbLf
     s = s & "<li><a href=""#10-what-the-build-does"">10. What the build does</a></li>" & vbLf
     s = s & "<li><a href=""#10a-rti-live-load-gate"">10a. RTI live load gate</a></li>" & vbLf
@@ -1463,7 +1466,7 @@ Private Function P5_1() As String
     s = s & "</nav>" & vbLf
     s = s & "<main>" & vbLf
     s = s & "<h1 id=""midas_kopru-reference-manual"">MIDAS_KOPRU - reference manual</h1>" & vbLf
-    s = s & "<p>Macro <code>scripts/midas/MIDAS_KOPRU.bas</code>, version <strong>2026-12-21c</strong> (SCRIPT_ID <code>midas-bridge-build</code>)." & vbLf
+    s = s & "<p>Macro <code>scripts/midas/MIDAS_KOPRU.bas</code>, version <strong>2026-12-21d</strong> (SCRIPT_ID <code>midas-bridge-build</code>)." & vbLf
     s = s & "It builds the whole-bridge model (deck, bearings, caps, piers) in <strong>MIDAS Civil NX</strong> through the" & vbLf
     s = s & "MAPI REST API. You run it from the MAKROLAR window of <code>global/1-7_YHT_XXXXX_INT-LDS-DYN-RTI-KDME.xlsm</code>. The layout follows" & vbLf
     s = s & "<code>models/ALTYAPI.mct</code>, but every value comes from the workbooks, not from that file.</p>" & vbLf
@@ -1528,6 +1531,12 @@ Private Function P5_1() As String
     s = s & "<td>Model = Sismik</td>" & vbLf
     s = s & "</tr>" & vbLf
     s = s & "<tr>" & vbLf
+    s = s & "<td>Kolon rijitli&#287;i</td>" & vbLf
+    s = s & "<td>Moment-e&#287;rilik</td>" & vbLf
+    s = s & "<td>Moment-e&#287;rilik / 0.5 (sabit): bending stiffness of the columns (&#167;8)</td>" & vbLf
+    s = s & "<td>Deprem d&#252;zeyi = DD1</td>" & vbLf
+    s = s & "</tr>" & vbLf
+    s = s & "<tr>" & vbLf
     s = s & "<td>Temel (Statik/Sismik)</td>" & vbLf
     s = s & "<td>Sabit</td>" & vbLf
     s = s & "<td>Sabit / Kaz&#305;k grubu (&#167;10b)</td>" & vbLf
@@ -1573,6 +1582,11 @@ Private Function P5_1() As String
     s = s & "</table></div>" & vbLf
     s = s & "<p>A field that is not shown still hands its value to the macro; it only matters for the choices in the last column.</p>" & vbLf
     s = s & "<div class=""tw""><table>" & vbLf
+    P5_1 = s
+End Function
+
+Private Function P5_2() As String
+    Dim s As String
     s = s & "<thead>" & vbLf
     s = s & "<tr>" & vbLf
     s = s & "<th>Entry</th>" & vbLf
@@ -1582,11 +1596,6 @@ Private Function P5_1() As String
     s = s & "<tbody>" & vbLf
     s = s & "<tr>" & vbLf
     s = s & "<td><code>MIDAS_KOPRU_OLUSTUR</code></td>" & vbLf
-    P5_1 = s
-End Function
-
-Private Function P5_2() As String
-    Dim s As String
     s = s & "<td>The window row: all the steps above</td>" & vbLf
     s = s & "</tr>" & vbLf
     s = s & "<tr>" & vbLf
@@ -1595,7 +1604,7 @@ Private Function P5_2() As String
     s = s & "</tr>" & vbLf
     s = s & "<tr>" & vbLf
     s = s & "<td><code>MIDAS_KOPRU_BUILD reportFile, key, [save], [seismicModel], [rtiModel], [rtiNonlinear], [eqLvl], [temel], [yayTip], [tMesh], [pmMode], [kenar], [kMesh], [eqyMode]</code></td>" & vbLf
-    s = s & "<td>Scripted build, no dialogs. Uses the default window values; <code>temel</code> 1 = Kaz&#305;k grubu with <code>yayTip</code>, <code>tMesh</code>, <code>pmMode</code> (&#167;10b); <code>kenar</code> 1 = Kenar ayak Kaz&#305;kl&#305; model with its mesh <code>kMesh</code> (&#167;10c); <code>eqyMode</code> 1 = EQ-Y Var (default), 2 = Yok</td>" & vbLf
+    s = s & "<td>Scripted build, no dialogs. Uses the default window values; <code>temel</code> 1 = Kaz&#305;k grubu with <code>yayTip</code>, <code>tMesh</code>, <code>pmMode</code> (&#167;10b); <code>kenar</code> 1 = Kenar ayak Kaz&#305;kl&#305; model with its mesh <code>kMesh</code> (&#167;10c); <code>eqyMode</code> 1 = EQ-Y Var (default), 2 = Yok; <code>eqLvl</code> <code>""DD1 MK""</code> = DD1 with Kolon rijitli&#287;i = Moment-e&#287;rilik, <code>""DD1""</code> = 0.5 (sabit)</td>" & vbLf
     s = s & "</tr>" & vbLf
     s = s & "</tbody>" & vbLf
     s = s & "</table></div>" & vbLf
@@ -1758,6 +1767,11 @@ Private Function P5_2() As String
     s = s & "</tr>" & vbLf
     s = s & "<tr>" & vbLf
     s = s & "<td><code>WL_HEIGHT</code></td>" & vbLf
+    P5_2 = s
+End Function
+
+Private Function P5_3() As String
+    Dim s As String
     s = s & "<td>4.0 m</td>" & vbLf
     s = s & "<td>Train wind above rail level</td>" & vbLf
     s = s & "</tr>" & vbLf
@@ -1767,11 +1781,6 @@ Private Function P5_2() As String
     s = s & "<td>Centrifugal force above rail level</td>" & vbLf
     s = s & "</tr>" & vbLf
     s = s & "<tr>" & vbLf
-    P5_2 = s
-End Function
-
-Private Function P5_3() As String
-    Dim s As String
     s = s & "<td><code>BRAKE_Q</code>, <code>BRAKE_L</code></td>" & vbLf
     s = s & "<td>20 kN/m &#215; &#945;, 300 m</td>" & vbLf
     s = s & "<td>Braking</td>" & vbLf
@@ -1794,7 +1803,7 @@ Private Function P5_3() As String
     s = s & "<tr>" & vbLf
     s = s & "<td><code>EQ_STIFF</code>, <code>EQ_STIFF_SLAB</code></td>" & vbLf
     s = s & "<td>0.5, 0.25</td>" & vbLf
-    s = s & "<td>Seismic bending factors</td>" & vbLf
+    s = s & "<td>Seismic bending factors; the columns take their own with Kolon rijitli&#287;i = Moment-e&#287;rilik (&#167;8)</td>" & vbLf
     s = s & "</tr>" & vbLf
     s = s & "<tr>" & vbLf
     s = s & "<td><code>RITZ_X / Y / Z</code></td>" & vbLf
@@ -1943,6 +1952,11 @@ Private Function P5_3() As String
     s = s & "<td>SDx (vertical)</td>" & vbLf
     s = s & "<td>kv from 4A_KDME</td>" & vbLf
     s = s & "</tr>" & vbLf
+    P5_3 = s
+End Function
+
+Private Function P5_4() As String
+    Dim s As String
     s = s & "<tr>" & vbLf
     s = s & "<td>SDy (transverse)</td>" & vbLf
     s = s & "<td>kh</td>" & vbLf
@@ -1952,11 +1966,6 @@ Private Function P5_3() As String
     s = s & "<td>kh</td>" & vbLf
     s = s & "</tr>" & vbLf
     s = s & "<tr>" & vbLf
-    P5_3 = s
-End Function
-
-Private Function P5_4() As String
-    Dim s As String
     s = s & "<td>SDz (longitudinal), free end</td>" & vbLf
     s = s & "<td>ky from 4A_KDME</td>" & vbLf
     s = s & "</tr>" & vbLf
@@ -2128,6 +2137,11 @@ Private Function P5_4() As String
     s = s & "<td>TU+, TU-</td>" & vbLf
     s = s & "<td><code>G_SICAKLIK_MAKS</code>, <code>G_SICAKLIK_MIN</code>, deck elements only</td>" & vbLf
     s = s & "<td>Static</td>" & vbLf
+    P5_4 = s
+End Function
+
+Private Function P5_5() As String
+    Dim s As String
     s = s & "</tr>" & vbLf
     s = s & "<tr>" & vbLf
     s = s & "<td>FREN 1..n</td>" & vbLf
@@ -2137,11 +2151,6 @@ Private Function P5_4() As String
     s = s & "<tr>" & vbLf
     s = s & "<td>IVME \&lt;axis&gt;</td>" & vbLf
     s = s & "<td>33 kN/m &#215; &#945;, longitudinal, at most 30 m centred on the span, one case per span</td>" & vbLf
-    P5_4 = s
-End Function
-
-Private Function P5_5() As String
-    Dim s As String
     s = s & "<td>Static</td>" & vbLf
     s = s & "</tr>" & vbLf
     s = s & "<tr>" & vbLf
@@ -2196,7 +2205,7 @@ Private Function P5_5() As String
     s = s & "</tr>" & vbLf
     s = s & "<tr>" & vbLf
     s = s & "<td>Stiffness (<code>db/SECF</code>, no group)</td>" & vbLf
-    s = s & "<td>Deck, cap, piers: Iyy, Izz &#215; 0.5. Slab: Iyy, Izz &#215; 0.25. Area, shear and torsion &#215; 1; with DD1 (owner 2026-11-16) cap and piers torsion &#215; 0.2 and deck Asy, Asz &#215; 0.5</td>" & vbLf
+    s = s & "<td>Deck, cap, piers: Iyy, Izz &#215; 0.5. Slab: Iyy, Izz &#215; 0.25. Area, shear and torsion &#215; 1; with DD1 (owner 2026-11-16) cap and piers torsion &#215; 0.2 and deck Asy, Asz &#215; 0.5. DD1 with Kolon rijitli&#287;i = Moment-e&#287;rilik: the piers are left out here and take element factors (<code>db/ESSF</code>), see below</td>" & vbLf
     s = s & "</tr>" & vbLf
     s = s & "<tr>" & vbLf
     s = s & "<td>P-Delta (<code>db/PDEL</code>, seismic model only)</td>" & vbLf
@@ -2205,6 +2214,25 @@ Private Function P5_5() As String
     s = s & "</tbody>" & vbLf
     s = s & "</table></div>" & vbLf
     s = s & "<p>The earthquake level is picked in the window field Deprem d&#252;zeyi (DD1 / DD2 / DD2a / DD3, default DD2a). Only DD1 changes the torsion and shear factors above.</p>" & vbLf
+    s = s & "<h3 id=""column-bending-stiffness-dd1-field-kolon-rijitligi"">Column bending stiffness (DD1, field Kolon rijitli&#287;i)</h3>" & vbLf
+    s = s & "<p>With <strong>Moment-e&#287;rilik</strong> (default) every column takes its own effective bending stiffness, TKDY 2020 5.4.3.2 and EK 5B:" & vbLf
+    s = s & "(EI)e = My / &#966;y at the first bar yield, under the dead load axial force, with expected strengths (1.3 fck, 1.2 fyk) and the" & vbLf
+    s = s & "reinforcement of the 8'7 workbook. The factor is (EI)e / (Ec &#215; I gross), one along and one across the bridge. It goes to the" & vbLf
+    s = s & "pier elements as Element Stiffness Scale Factor (<code>db/ESSF</code>): Iyy, Izz, and torsion 0.2. Columns of one size keep one section," & vbLf
+    s = s & "only the factors differ with the reinforcement.</p>" & vbLf
+    s = s & "<ol>" & vbLf
+    s = s & "<li>In 8'7 read the GSD results again after the last change of forces or reinforcement, and save it.</li>" & vbLf
+    s = s & "<li>In 8'7 open <strong>N-M kontrol&#252; (structuralcodes)</strong>, page <strong>Kolon rijitli&#287;i</strong>, and save the file (all pier groups in one file).</li>" & vbLf
+    s = s & "<li>In the main workbook run <strong>Kolon rijitli&#287;i (N-M penceresinden &#231;ek)</strong> (<code>KOLON_RIJITLIK_CEK</code>) and pick that file. It fills the" & vbLf
+    s = s & "   hidden sheet <code>KOLON_RIJITLIK</code>.</li>" & vbLf
+    s = s & "<li>Build the model: Model = Sismik, Deprem d&#252;zeyi = DD1.</li>" & vbLf
+    s = s & "</ol>" & vbLf
+    s = s & "<p>The build stops, before anything is sent, when the sheet or a pier is missing, 8'7 was saved after the calculation, the GSD" & vbLf
+    s = s & "results were older than the last force pull, or 8'7 has another column size, area or Ec than the main workbook. If 8'7 is not" & vbLf
+    s = s & "on the PC, its save time is not checked and the summary says so. The summary lists the factors.</p>" & vbLf
+    s = s & "<p><strong>0.5 (sabit)</strong> gives Iyy and Izz &#215; 0.5 for every column, as before. DD2a, DD2 and DD3 always use 0.5.</p>" & vbLf
+    s = s & "<p>Measured on a three-span test bridge: T1 0.860 s against 0.758 s with 0.5 (factors 0.31 to 0.36). Not yet built live: pile" & vbLf
+    s = s & "footings, more than one column per pier, oval columns.</p>" & vbLf
     s = s & "<p>If <code>G_KOPRU_ONEM_SINIFI</code> is not 1, the summary warns; the EQ cases use the picked level.</p>" & vbLf
     s = s & "<p>The summary also warns for TKDY 4.2.1.3 (a span over 80 m with KOS 1 or 2: vertical earthquake when DTS is 1 or 2," & vbLf
     s = s & "the model has no Z case) and TKDY 4.3.2.4 (span / deck width of 2 or less: the deck as one bar line is not allowed).</p>" & vbLf
@@ -2294,6 +2322,11 @@ Private Function P5_5() As String
     s = s & "<h2 id=""10-what-the-build-does"">10. What the build does</h2>" & vbLf
     s = s & "<ol>" & vbLf
     s = s & "<li>Checks the key and that Civil NX answers.</li>" & vbLf
+    P5_5 = s
+End Function
+
+Private Function P5_6() As String
+    Dim s As String
     s = s & "<li>Checks the model type (&#167;2).</li>" & vbLf
     s = s & "<li>Cleans the open model: deletes 45 tables, reads them back, and stops if anything is left. An empty model skips this.</li>" & vbLf
     s = s & "<li>Imports the deck sections by MCT. This replaces the model content, so it comes first.</li>" & vbLf
@@ -2322,11 +2355,6 @@ Private Function P5_5() As String
     s = s & "<td>Do&#287;rusal olmayan</td>" & vbLf
     s = s & "<td>The same moving-load case, plus static LM71 stages <code>LL_&lt;first span&gt;_&lt;last span&gt;_&lt;axle span&gt;</code> before END.</td>" & vbLf
     s = s & "</tr>" & vbLf
-    P5_5 = s
-End Function
-
-Private Function P5_6() As String
-    Dim s As String
     s = s & "</tbody>" & vbLf
     s = s & "</table></div>" & vbLf
     s = s & "<p>The nonlinear stages use load case <code>LLS</code>:</p>" & vbLf
@@ -2479,6 +2507,11 @@ Private Function P5_6() As String
     s = s & "</tr>" & vbLf
     s = s & "<tr>" & vbLf
     s = s & "<td>Mass sum, 100 modes</td>" & vbLf
+    P5_6 = s
+End Function
+
+Private Function P5_7() As String
+    Dim s As String
     s = s & "<td>X 99.2 / Y 98.8 / Z 97.5 %</td>" & vbLf
     s = s & "<td>100 / 100 / 100 % (Ritz 35 / 35 / 30 kept, owner 2026-12-03)</td>" & vbLf
     s = s & "</tr>" & vbLf
@@ -2507,11 +2540,6 @@ Private Function P5_6() As String
     s = s & "unit weights, takes the bands from EK-2, and closes the files without saving. A type used at both ends fills both from" & vbLf
     s = s & "one file: its design end is the file's own <code>KA_SECIM</code>, the other end is built as a copy on its own axis / skew, with a" & vbLf
     s = s & "warning (pier-table differences only warn). An abutment without a file stays fixed (state YOK). The stamp (columns H:J)" & vbLf
-    P5_6 = s
-End Function
-
-Private Function P5_7() As String
-    Dim s As String
     s = s & "holds the EK-2 path, its save time and the type. A later save of a KA file or of EK-2 makes the stamp stale and the build" & vbLf
     s = s & "stops until you pull again.</p>" & vbLf
     s = s & "<p><strong>What is built per KAZIKLI abutment</strong> (A1 = axis 0, A2 = the last axis):</p>" & vbLf
