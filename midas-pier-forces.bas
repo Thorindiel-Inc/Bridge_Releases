@@ -41,8 +41,8 @@ Option Explicit
 ' ============================================================================
 
 Private Const SCRIPT_ID As String = "midas-pier-forces"
-Private Const SCRIPT_VERSION As String = "2026-11-17a"
-Private Const SCRIPT_CHANGELOG As String = "H-TKDY-EQ combinations of the seismic model are read too and written after the TKDY-EQ rows (the foundation workbook uses them); Tablo 63 grows with the rows (ORTA_AYAK 2026-11-16e makes its pages), no row-limit note; combinations holding an envelope (Servis 4, STR-3, STR-4 through IVME/FREN) read as (max) / (min); data sheet found by its group number (M_TESIR_NO), named after the piers; new: column forces of every pier of each group (base, and top for 2 or more columns) from the open static or seismic model into the group's MIDAS_<group> sheet, which Tablo 63 reads"
+Private Const SCRIPT_VERSION As String = "2026-12-21a"
+Private Const SCRIPT_CHANGELOG As String = "The pier columns can be asked by other modules (AyakKolonlari, used by MIDAS_OA_SEKIL); the reading of forces is unchanged. 2026-11-17a: H-TKDY-EQ combinations of the seismic model are read too and written after the TKDY-EQ rows (the foundation workbook uses them); Tablo 63 grows with the rows (ORTA_AYAK 2026-11-16e makes its pages), no row-limit note; combinations holding an envelope (Servis 4, STR-3, STR-4 through IVME/FREN) read as (max) / (min); data sheet found by its group number (M_TESIR_NO), named after the piers; new: column forces of every pier of each group (base, and top for 2 or more columns) from the open static or seismic model into the group's MIDAS_<group> sheet, which Tablo 63 reads"
 Private Const SCRIPT_NEEDS As String = "midas-core"   ' UPDATE adds this module when the workbook lacks it
 ' macro-window row(s) of this module (PANEL reads them): order|group|title|macro|sheet|text|fields[|modules]
 '@TOOL 85|MIDAS sonu\u00E7lar\u0131|Ayak tesirleri|MIDAS_AYAK_OKU||Civil NX'te a\u00E7\u0131k statik veya sismik modelden her ayak grubunun ayaklar\u0131n\u0131n kolon tesirlerini (taban; 2 ve daha \u00E7ok kolonda \u00FCst u\u00E7 da) grubun MIDAS_<grup> sayfas\u0131na okur; Tablo 63 bunlar\u0131 g\u00F6sterir. Her model i\u00E7in bir kez \u00E7al\u0131\u015Ft\u0131r\u0131n. Modele bir \u015Fey yazmaz.|
@@ -62,6 +62,7 @@ Private Const KIND_S As String = "S", KIND_D As String = "D", KIND_H As String =
 
 Private mScripted As Boolean
 Private mLog As String
+Private mGiven As Object                      ' tables handed over by AyakKolonlari (GRUP, ELEM, NODE), Nothing = read from the open model
 
 ' ============================================================================
 Public Sub MIDAS_AYAK_OKU()
@@ -83,49 +84,16 @@ End Function
 
 ' ============================================================================
 Private Function RunRead(ByVal planOnly As Boolean) As String
-    Dim wb As Workbook, pj As String, tag As String, t As Variant, g As Variant, kc As Variant, hasCols As Boolean
-    Dim pRow As Object, i As Long, nm As String, nG As Long, k As Long, rc As Range
+    Dim wb As Workbook, pj As String, tag As String, t As Variant, kc As Variant, hasCols As Boolean
+    Dim pRow As Object, i As Long, nG As Long, k As Long
     Dim cols As Object, chains As Collection, pierOf As Object, lc As Object, combos As Collection
     Dim hasS As Boolean, hasD As Boolean, c As Variant, keys As String, elems As Object, res As Object
-    Dim grpPiers() As Collection, used As Long, s As String, sumTxt As String, r As Variant, nc As Long, two As Object
+    Dim grpPiers() As Collection, used As Long, s As String, sumTxt As String, r As Variant, two As Object
     On Error GoTo Fail
     mLog = ""
     Set wb = ThisWorkbook
 
-    ' ---- the workbook: pier table, groups, columns ----
-    t = NmRange(wb, N_TABLE).Value
-    g = NmRange(wb, N_GROUP).Value
-    If UBound(g, 1) <> UBound(t, 1) Then Err.Raise vbObjectError + 1, , N_GROUP & " and " & N_TABLE & " differ in rows."
-    nG = NmRange(wb, N_GTAB).Rows.Count
-    On Error Resume Next
-    Set rc = wb.Names(N_COLS).RefersToRange
-    On Error GoTo Fail
-    If Not rc Is Nothing Then
-        kc = rc.Value
-        hasCols = (UBound(kc, 1) = UBound(t, 1))
-    End If
-    Set pRow = CreateObject("Scripting.Dictionary")      ' pier number -> table row
-    For i = 1 To UBound(t, 1)
-        nm = UCase$(CellTxt(t(i, 1)))
-        If Len(nm) > 1 And Left$(nm, 1) = "P" Then
-            If Mid$(nm, 2) Like String$(Len(nm) - 1, "#") Then pRow(CStr(CLng(Mid$(nm, 2)))) = i
-        End If
-    Next i
-    ReDim grpPiers(1 To nG)
-    For k = 1 To nG: Set grpPiers(k) = New Collection: Next k
-    For i = 1 To UBound(t, 1)
-        k = GroupNo(g(i, 1), nG)
-        If k > 0 Then
-            nm = UCase$(CellTxt(t(i, 1)))
-            If Len(nm) < 2 Or Left$(nm, 1) <> "P" Then Err.Raise vbObjectError + 2, , "'" & CellTxt(t(i, 1)) & "' has a group number but is not a pier P<n>."
-            If Not (Mid$(nm, 2) Like String$(Len(nm) - 1, "#")) Then Err.Raise vbObjectError + 2, , "'" & CellTxt(t(i, 1)) & "' has a group number but is not a pier P<n>."
-            nc = 1
-            If hasCols Then nc = ColCount(kc(i, 1))
-            grpPiers(k).Add Array(nm, CLng(Mid$(nm, 2)), nc, i)
-            used = used + 1
-        End If
-    Next i
-    If used = 0 Then Err.Raise vbObjectError + 3, , "No pier has a group number (INPUT, pier table, Grup No)."
+    ReadGroups wb, t, kc, hasCols, pRow, grpPiers, nG, used
 
     ' ---- the model ----
     If Not McGetKey(wb, Not mScripted, MSG_TITLE) Then RunRead = "STOPPED: no MAPI key: nothing was read.": Exit Function
@@ -201,6 +169,74 @@ Fail:
     RunRead = "STOPPED: " & Err.Description & IIf(Len(mLog) > 0, vbCrLf & mLog, "")
 End Function
 
+' pier table, groups and column numbers of the workbook: grpPiers(k) = Array(name, number, columns, table row)
+Private Sub ReadGroups(wb As Workbook, ByRef t As Variant, ByRef kc As Variant, ByRef hasCols As Boolean, ByRef pRow As Object, _
+                       ByRef grpPiers() As Collection, ByRef nG As Long, ByRef used As Long)
+    Dim g As Variant, rc As Range, i As Long, k As Long, nm As String, nc As Long
+    t = NmRange(wb, N_TABLE).Value
+    g = NmRange(wb, N_GROUP).Value
+    If UBound(g, 1) <> UBound(t, 1) Then Err.Raise vbObjectError + 1, , N_GROUP & " and " & N_TABLE & " differ in rows."
+    nG = NmRange(wb, N_GTAB).Rows.Count
+    On Error Resume Next
+    Set rc = wb.Names(N_COLS).RefersToRange
+    On Error GoTo 0
+    If Not rc Is Nothing Then
+        kc = rc.Value
+        hasCols = (UBound(kc, 1) = UBound(t, 1))
+    End If
+    Set pRow = CreateObject("Scripting.Dictionary")      ' pier number -> table row
+    For i = 1 To UBound(t, 1)
+        nm = UCase$(CellTxt(t(i, 1)))
+        If Len(nm) > 1 And Left$(nm, 1) = "P" Then
+            If Mid$(nm, 2) Like String$(Len(nm) - 1, "#") Then pRow(CStr(CLng(Mid$(nm, 2)))) = i
+        End If
+    Next i
+    ReDim grpPiers(1 To nG)
+    For k = 1 To nG: Set grpPiers(k) = New Collection: Next k
+    For i = 1 To UBound(t, 1)
+        k = GroupNo(g(i, 1), nG)
+        If k > 0 Then
+            nm = UCase$(CellTxt(t(i, 1)))
+            If Len(nm) < 2 Or Left$(nm, 1) <> "P" Then Err.Raise vbObjectError + 2, , "'" & CellTxt(t(i, 1)) & "' has a group number but is not a pier P<n>."
+            If Not (Mid$(nm, 2) Like String$(Len(nm) - 1, "#")) Then Err.Raise vbObjectError + 2, , "'" & CellTxt(t(i, 1)) & "' has a group number but is not a pier P<n>."
+            nc = 1
+            If hasCols Then nc = ColCount(kc(i, 1))
+            grpPiers(k).Add Array(nm, CLng(Mid$(nm, 2)), nc, i)
+            used = used + 1
+        End If
+    Next i
+    If used = 0 Then Err.Raise vbObjectError + 3, , "No pier has a group number (INPUT, pier table, Grup No)."
+End Sub
+
+' the columns of every pier that has a group number, for other modules: a collection of
+' Array(group, pier number, pier name, column number, columns of the pier, elements from the top 'e1,e2,..', length in m).
+' given: the tables GRUP, ELEM and NODE when the caller has read them already. Raises an error when the model is not
+' the one of the pier table (same checks as the force reading).
+Public Function AyakKolonlari(given As Object) As Collection
+    Dim t As Variant, kc As Variant, hasCols As Boolean, pRow As Object, grpPiers() As Collection, nG As Long, used As Long
+    Dim pierOf As Object, k As Long, i As Long, c As Variant, ch As Variant, no As Long, ds As String, out As Collection
+    On Error GoTo Fail
+    Set mGiven = given
+    ReadGroups ThisWorkbook, t, kc, hasCols, pRow, grpPiers, nG, used
+    Set pierOf = MapPiers(ReadChains(), pRow, t, kc, hasCols, grpPiers, nG)
+    Set out = New Collection
+    For k = 1 To nG
+        For Each c In grpPiers(k)
+            For i = 1 To c(2)
+                ch = pierOf(PcKey(c(1), i))
+                out.Add Array(k, c(1), c(0), i, c(2), ch(5), ch(2))
+            Next i
+        Next c
+    Next k
+    Set mGiven = Nothing
+    Set AyakKolonlari = out
+    Exit Function
+Fail:
+    no = Err.Number: ds = Err.Description
+    Set mGiven = Nothing
+    Err.Raise no, , ds
+End Function
+
 ' single combinations of the static (Servis *, STR-*) and seismic (TKDY-EQ-*, H-TKDY-EQ-*) kinds in model order:
 ' items Array(name, hasMovingLoad, kind)
 Private Function ReadCombos(lc As Object, ByRef hasS As Boolean, ByRef hasD As Boolean) As Collection
@@ -252,7 +288,7 @@ End Function
 ' items Array(topElem, baseElem, length m, topNode, baseNode)
 Private Function ReadChains() As Collection
     Dim gr As Object, k As Variant, el As Variant, ev As Object, nd As Object, inSet As Object, byI As Object, jSet As Object
-    Dim e As Variant, tops() As Long, n As Long, i As Long, cur As Long, nI As Long, nJ As Long, first As Long, zt As Double, zb As Double, steps As Long
+    Dim e As Variant, tops() As Long, n As Long, i As Long, cur As Long, nI As Long, nJ As Long, first As Long, zt As Double, zb As Double, steps As Long, lst As String
     Set gr = TableGet("GRUP")
     If gr Is Nothing Then Err.Raise vbObjectError + 6, , "The open model has no structure groups (db/GRUP)."
     For Each k In gr.keys
@@ -282,17 +318,18 @@ Private Function ReadChains() As Collection
     SortLongs tops
     Set ReadChains = New Collection
     For i = 1 To n
-        first = tops(i): cur = first: steps = 0
+        first = tops(i): cur = first: steps = 0: lst = CStr(first)
         Do
             nJ = inSet(CStr(cur))(1)
             If Not byI.Exists(CStr(nJ)) Then Exit Do
             cur = byI(CStr(nJ))
             steps = steps + 1
+            lst = lst & "," & cur
             If steps > inSet.Count Then Err.Raise vbObjectError + 6, , "The pier elements from " & first & " form a loop."
         Loop
         zt = NodeZ(nd, inSet(CStr(first))(0))
         zb = NodeZ(nd, inSet(CStr(cur))(1))
-        ReadChains.Add Array(first, cur, zt - zb, inSet(CStr(first))(0), inSet(CStr(cur))(1))
+        ReadChains.Add Array(first, cur, zt - zb, inSet(CStr(first))(0), inSet(CStr(cur))(1), lst)
     Next i
 End Function
 
@@ -657,6 +694,10 @@ End Function
 
 Private Function TableGet(ByVal t As String) As Object
     Dim resp As String, root As Object, k As Variant
+    If Not mGiven Is Nothing Then
+        If mGiven.Exists(t) Then Set TableGet = mGiven(t)
+        Exit Function
+    End If
     If Not Api("GET", "db/" & t, "", resp) Then Exit Function
     Set root = ParseJson(resp)
     If root Is Nothing Then Exit Function
