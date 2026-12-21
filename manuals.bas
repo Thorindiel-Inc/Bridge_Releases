@@ -8,8 +8,8 @@ Option Explicit
 ' ============================================================================
 
 Private Const SCRIPT_ID As String = "manuals"
-Private Const SCRIPT_VERSION As String = "2026-12-19a"
-Private Const SCRIPT_CHANGELOG As String = "2026-12-19a: UPDATE takes the new macros from this PC, the Bridge Inputs app fetches them; 2026-12-18c: MIDAS_KOPRU 2026-12-18c: stop when two decks overlap at a pier joint, warning under 25 mm. 2026-12-18b: Pile length per pier: MIDAS_KOPRU 10b and MIDAS_TEMEL take the own pile length of a pier (foundation workbook INPUT column O, T_KAZIK_BOY_AYAK; empty = the group T_KAZIK_BOY). 2026-12-18a: MIDAS_DYN 2026-12-18a: deck mass per metre (kg/m) into M_DYN_KUTLE (Z231) for Annex F Table F1 / F2. 2026-12-17a: MIDAS_KOPRU 10c: earth pressure on the abutment walls, field Enine dinamik itki (EQ-Y), envelope ENV_DEP_Y. MIDAS_KAZIK 3a: Okunacak tesir = Eylemsizlik. 2026-12-11c: TEMEL_GRUP 2026-12-11a: the PY sheet and its import tool are out of the foundation workbook (curves on the EK-2 PY sheet); KA_PY retired. 2026-12-11b: New manual EK2_PY (EK-2 PY sheet: KKZE group table, band upkeep, geometry pull, curve import); TEMEL_GRUP: its PY sheet is no longer read."
+Private Const SCRIPT_VERSION As String = "2026-12-21a"
+Private Const SCRIPT_CHANGELOG As String = "2026-12-21a: MIDAS_TEMEL 2026-12-21a: OVAL columns, column types listed. 2026-12-19a: UPDATE takes the new macros from this PC, the Bridge Inputs app fetches them; 2026-12-18c: MIDAS_KOPRU 2026-12-18c: stop when two decks overlap at a pier joint, warning under 25 mm. 2026-12-18b: Pile length per pier: MIDAS_KOPRU 10b and MIDAS_TEMEL take the own pile length of a pier (foundation workbook INPUT column O, T_KAZIK_BOY_AYAK; empty = the group T_KAZIK_BOY). 2026-12-18a: MIDAS_DYN 2026-12-18a: deck mass per metre (kg/m) into M_DYN_KUTLE (Z231) for Annex F Table F1 / F2. 2026-12-17a: MIDAS_KOPRU 10c: earth pressure on the abutment walls, field Enine dinamik itki (EQ-Y), envelope ENV_DEP_Y. MIDAS_KAZIK 3a: Okunacak tesir = Eylemsizlik."
 
 Public Sub KILAVUZ_AC()
     Dim d As String
@@ -2681,7 +2681,7 @@ Private Function P6_1() As String
     s = s & "</nav>" & vbLf
     s = s & "<main>" & vbLf
     s = s & "<h1 id=""midas_temel-reference-manual"">MIDAS_TEMEL - reference manual</h1>" & vbLf
-    s = s & "<p>Macro <code>scripts/midas/MIDAS_TEMEL.bas</code>, version <strong>2026-12-03a</strong> (SCRIPT_ID <code>midas-foundation-build</code>)." & vbLf
+    s = s & "<p>Macro <code>scripts/midas/MIDAS_TEMEL.bas</code>, version <strong>2026-12-21a</strong> (SCRIPT_ID <code>midas-foundation-build</code>)." & vbLf
     s = s & "It builds the piled foundation model of <strong>one foundation group</strong> (footing, piles, pile springs, the" & vbLf
     s = s & "column forces of every pier of the group as load cases) in <strong>MIDAS Civil NX</strong> through the MAPI REST API." & vbLf
     s = s & "You run it from <code>global/8'8_GEN_XXXXX_ALT_T_1AS.xlsm</code>, from the <strong>MAKROLAR</strong> window, group" & vbLf
@@ -2915,13 +2915,15 @@ Private Function P6_2() As String
     s = s & "</table></div>" & vbLf
     s = s & "<p>Pile counts <code>XX</code> / <code>YY</code> follow the footing: Boy / En. Section, En, Boy, wall, column count and spacing" & vbLf
     s = s & "and the footing columns must be equal for every pier of the group.</p>" & vbLf
+    s = s & "<p>Column types built: <code>KUTU</code>, <code>DIKDORTGEN</code>, <code>DAIRESEL</code> (solid) and <code>OVAL</code> (solid, En x Boy, round ends on the" & vbLf
+    s = s & "longer side; Kalinlik is not used). <code>DAIRESEL</code> with a wall, <code>ALTIGEN</code> and <code>2 KUTU</code> stop the build.</p>" & vbLf
     s = s & "<hr />" & vbLf
     s = s & "<h2 id=""5-what-it-builds"">5. What it builds</h2>" & vbLf
     s = s & "<ul>" & vbLf
     s = s & "<li><strong>Frame:</strong> origin at the footing centre = pier centre; X along the bridge (footing Boy), Y along the cap" & vbLf
     s = s & "  (footing En), Z up; Z = 0 is the footing mid-plane. Column c of n sits at (0, (c - (n+1)/2) x spacing).</li>" & vbLf
     s = s & "<li><strong>Footing:</strong> thick plates on a regular grid built from fixed lines (outline, pile axes, pile inscribed" & vbLf
-    s = s & "  squares, column outlines).</li>" & vbLf
+    s = s & "  squares, column outlines, 45-degree points of round and oval columns).</li>" & vbLf
     s = s & "<li><strong>Piles:</strong> a centred grid <code>T_KAZIK_ADET_X</code> x <code>T_KAZIK_ADET_Y</code>, weightless frame elements of" & vbLf
     s = s & "  <code>T_KAZIK_ELEMAN</code> length with the soil springs of &#167;3, a rigid link from the footing node to each pile top.</li>" & vbLf
     s = s & "<li><strong>Pier load nodes:</strong> one per column at the footing top, rigidly linked to the footing nodes of the wall" & vbLf
@@ -2983,13 +2985,13 @@ Private Function P6_2() As String
     s = s & "</tr>" & vbLf
     s = s & "<tr>" & vbLf
     s = s & "<td>FZ</td>" & vbLf
-    s = s & "<td>-Pu</td>" & vbLf
-    s = s & "</tr>" & vbLf
     P6_2 = s
 End Function
 
 Private Function P6_3() As String
     Dim s As String
+    s = s & "<td>-Pu</td>" & vbLf
+    s = s & "</tr>" & vbLf
     s = s & "<tr>" & vbLf
     s = s & "<td>MX</td>" & vbLf
     s = s & "<td>-Mz</td>" & vbLf
@@ -3009,8 +3011,8 @@ Private Function P6_3() As String
     s = s & "<h2 id=""8-not-run-yet"">8. Not run yet</h2>" & vbLf
     s = s & "<p>The window path (button click and question boxes), load setup 3 live, a GSD read in setup 2 (more head" & vbLf
     s = s & "rows than the GSD load table takes, so elements must be chosen), setup 1 for a group of 7 piers (too slow" & vbLf
-    s = s & "live, retest pending), p-y springs live with real curves, and the shapes OVAL and round with a wall (the" & vbLf
-    s = s & "build stops with ""not built yet"").</p>" & vbLf
+    s = s & "live, retest pending), p-y springs live with real curves, an OVAL column live in Civil NX, and the round" & vbLf
+    s = s & "column with a wall (the build stops with ""not built yet"").</p>" & vbLf
     s = s & "</main>" & vbLf
     s = s & "</div>" & vbLf
     s = s & "</body>" & vbLf

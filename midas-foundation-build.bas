@@ -29,7 +29,8 @@ Option Explicit
 '  Frame (F1): origin = footing centre = pier centre; X along the bridge (Temel Boy), Y along the cap (Temel En), Z up,
 '  z = 0 = footing mid-plane. Column c (of n) at (0, (c - (n+1)/2) x spacing); En runs along Y, Boy along X.
 '  Footing (F2, F3): thick plates STYPE 3, thickness 1 = h, material 2; regular grid from fixed lines (outline, pile
-'  axes, pile inscribed squares, column outer and inner outlines), each gap in round(gap / (1.1 x mesh)) parts.
+'  axes, pile inscribed squares, column outer and inner outlines, 45-degree points of round and OVAL
+'  columns), each gap in round(gap / (1.1 x mesh)) parts.
 '  Piles (F6, F7, F8): grid T_KAZIK_ADET_X x _Y centred; node / element 14000 + nP x level + p, p = nY x i + j (i along
 '  X, j along Y); weightless material 3, section SR = pile diameter; springs kh x D x segment (full length at the end
 '  nodes too), tip kv x pi D^2 / 4, boundary group Statik; rigid link footing node (master) -> pile top.
@@ -90,8 +91,9 @@ Option Explicit
 ' ============================================================================
 
 Private Const SCRIPT_ID As String = "midas-foundation-build"
-Private Const SCRIPT_VERSION As String = "2026-12-19a"
-Private Const SCRIPT_CHANGELOG As String = "Run from the project input app, the app gives the file (the Excel file window stays for every other start). 2026-12-18a: Pile length per pier (owner 2026-12-18): T_KAZIK_BOY_AYAK beside T_GRUP_NO, empty = the group's T_KAZIK_BOY; setup 3 builds the picked pier's own length, setups 1 / 2 ask which length when the piers differ (scripted: last argument pileLen, else a stop); payloads as 2026-12-14a when all are empty. 2026-12-14a: kh layers and pile tip kv from the EK-2 spring group of this foundation group (KIN_YAY_GRUBU map, sheet YAY_GRUP); T_ZEMIN_TABAKA / T_KAZIK_UC_KV no longer read; stop when EK-2, the Yay grubu or its block is missing. " & _
+Private Const SCRIPT_VERSION As String = "2026-12-21a"
+Private Const SCRIPT_CHANGELOG As String = "OVAL columns (owner 2026-12-21): solid, round ends on the longer side, footing mesh lines also at the 45-degree points of the round ends; the other shapes unchanged. " & _
+    "2026-12-19a: Run from the project input app, the app gives the file (the Excel file window stays for every other start). 2026-12-18a: Pile length per pier (owner 2026-12-18): T_KAZIK_BOY_AYAK beside T_GRUP_NO, empty = the group's T_KAZIK_BOY; setup 3 builds the picked pier's own length, setups 1 / 2 ask which length when the piers differ (scripted: last argument pileLen, else a stop); payloads as 2026-12-14a when all are empty. 2026-12-14a: kh layers and pile tip kv from the EK-2 spring group of this foundation group (KIN_YAY_GRUBU map, sheet YAY_GRUP); T_ZEMIN_TABAKA / T_KAZIK_UC_KV no longer read; stop when EK-2, the Yay grubu or its block is missing. " & _
     "2026-12-11a: p-y bands from the EK-2 file next to this one (its Kaynak 8'8 row), stop when D / sX / sY differ; 8'8 PY not read. 2026-12-03b: Zemin yaylari 4 = p-y initial (p1 / y1 of the first point with y > 0 of each p-y, t-z and Q-z curve, one set for every model, as MIDAS_KOPRU Yay tipi 1; no y / z needed). 2026-12-03a: Window: Pm shows only where a p-y spring set uses it (PANEL 2026-12-03a). 2026-12-01a: Pm choice (owner 2026-12-01): window field Pm (Kazik), 1 Satir (gercek) = the row factors from the front as before, 2 Ortalama = one typed Pm X / Pm Y of the PY band (block A, Ort.) on every pile; p-y springs: window field Zemin yaylari (1 Dogrusal = 2026-11-30a, 2 p-y: static kh + EQ secant, 3 p-y: static and EQ secant) from the PY sheet: nearest curve, row factors from the front, t-z shaft, Q-z tip; Karma with two spring sets YAY_ST / YAY_EQ (measured live on scratch models)"
 Private Const SCRIPT_NEEDS As String = "midas-core"   ' UPDATE adds this module when the workbook lacks it
 ' macro-window row(s) of this module (PANEL reads them): order|group|title|macro|sheet|text|fields[|modules]
@@ -422,12 +424,10 @@ Private Sub ReadInputs(ByVal grp As Long)
             ' plan F4: with a wall t also the inner circle (MIDAS_KOPRU builds DAIRESEL as a solid SR section)
             hollow = (cT > EPS)
             ' owner 2026-11-30: only the solid round column is built for now; the hollow one is coded but not tested
-            If hollow Then Err.Raise vbObjectError + 35, , "DAIRESEL pier " & pierNm(1) & " has a wall (Kalinlik " & JN(cT) & " m): a hollow round column is not built yet (solid round, KUTU and DIKDORTGEN only)."
+            If hollow Then Err.Raise vbObjectError + 35, , "DAIRESEL pier " & pierNm(1) & " has a wall (Kalinlik " & JN(cT) & " m): a hollow round column is not built yet (solid round, OVAL, KUTU and DIKDORTGEN only)."
         Case "OVAL"
             If cEn <= 0 Or cBoy <= 0 Then Err.Raise vbObjectError + 34, , "OVAL pier " & pierNm(1) & ": En and Boy must be > 0."
-            hollow = False   ' MIDAS_KOPRU builds OVAL as the solid STRK section
-            ' owner 2026-11-30: OVAL is coded but not tested; it is built later
-            Err.Raise vbObjectError + 35, , "OVAL pier " & pierNm(1) & ": the OVAL column is not built yet (KUTU, DIKDORTGEN and solid DAIRESEL only)."
+            hollow = False   ' solid, round ends on the longer side (MIDAS_KOPRU builds OVAL as the solid STRK section)
         Case Else
             Err.Raise vbObjectError + 35, , "Section type '" & CellTxt(t(i, COL_SEC)) & "' of group " & grpNo & " is not built (KUTU, DIKDORTGEN, DAIRESEL, OVAL only; ALTIGEN and 2 KUTU are not built by MIDAS_KOPRU either)."
     End Select
@@ -1164,6 +1164,9 @@ Private Function ColOffsets(ByVal alongX As Boolean) As Variant
             o = h - Min2(cBoy, cEn) / 2#     ' end of the straight part along the long side (plan F4: (En - Boy) / 2)
             PushV a, n, -h: PushV a, n, h
             If o > EPS Then PushV a, n, -o: PushV a, n, o
+            ' 45-degree points of the round ends, as DAIRESEL (owner 2026-12-21)
+            ri = Min2(cBoy, cEn) / 2# / Sqr(2#)
+            PushV a, n, -(o + ri): PushV a, n, o + ri
     End Select
     ReDim Preserve a(1 To n)
     ColOffsets = a
