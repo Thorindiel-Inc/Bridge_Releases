@@ -18,13 +18,16 @@ Option Explicit
 '  EK2_YAY_NL_TEMIZLE (window, owner 2026-12-21: bridges with linear springs only) / EK2_YAY_NL_TEMIZLE_RUN reportFile (no
 '  question): KKZE sheets of HAYIR rows deleted (KKZE_GRUP_TXT), PY bands cleared, p-y / t-z / Q-z points of YAY_GRUP emptied.
 '  A filled row whose Kinematik is not HAYIR stops it. kh layers, tip kv, shallow kv / kh and the map are not touched.
+'  Sheet YAY_INPUT (owner 2026-12-22, docs/plans/ek2-linear-table-plan.md): the linear springs are typed there, soils 1-24 side
+'  by side; every run makes the sheet when it is missing, moves the typed linear cells of a YAY_GRUP block into an empty soil
+'  column and links the block to it (empty = empty text). A typed block cell that differs from the table is listed and kept.
 '  EK2_YAY_TOHUM_RUN reportFile, folder: one-off seed. Empty column V filled by equal soil: 8'8 rows first in No
 '  order, then KA rows; spring group numbers in that order; kh layers / tip kv from 8'8 T_ZEMIN_TABAKA /
 '  T_KAZIK_UC_KV, KA_ZEMIN_TABAKA / KA_KAZIK_UC_KV; shallow kv / kh from KA_TEMEL_KV / _KH; then the update.
 ' ============================================================================
 Private Const SCRIPT_ID As String = "ek2-yay"
-Private Const SCRIPT_VERSION As String = "2026-12-21f"
-Private Const SCRIPT_CHANGELOG As String = "New row: clear the nonlinear springs (p-y / t-z / Q-z points, PY bands, KKZE sheets of groups with Kinematik HAYIR); kh layers and tip kv stay (owner 2026-12-21). 2026-12-21e: Up to 16 kh layers per EK-2 spring group. One window row 'Tablodan guncelle' runs PY bands, the optional geometry pull, the spring groups and the KKZE sheets in turn and stops at the first stop (owner 2026-12-14; the single rows of EK2_PY, EK2_YAY and KKZE_GRUP removed). 2026-12-14b: Labels rewritten on every run (ASCII-safe text), map column found next to KIN_GRUP_TABLO. 2026-12-14a: New: spring groups in EK-2 (sheet YAY_GRUP, map INPUT V 'Yay grubu', PY soil cells linked to their spring group)"
+Private Const SCRIPT_VERSION As String = "2026-12-22a"
+Private Const SCRIPT_CHANGELOG As String = "New sheet YAY_INPUT: the linear springs of up to 24 spring groups side by side (name, tip kv, shallow kv / kh, 16 layers, check line, kh by depth); the linear cells of YAY_GRUP are links to it, their place is unchanged (owner 2026-12-22). 2026-12-21f: New row: clear the nonlinear springs (p-y / t-z / Q-z points, PY bands, KKZE sheets of groups with Kinematik HAYIR); kh layers and tip kv stay (owner 2026-12-21). 2026-12-21e: Up to 16 kh layers per EK-2 spring group. One window row 'Tablodan guncelle' runs PY bands, the optional geometry pull, the spring groups and the KKZE sheets in turn and stops at the first stop (owner 2026-12-14; the single rows of EK2_PY, EK2_YAY and KKZE_GRUP removed). 2026-12-14b: Labels rewritten on every run (ASCII-safe text), map column found next to KIN_GRUP_TABLO. 2026-12-14a: New: spring groups in EK-2 (sheet YAY_GRUP, map INPUT V 'Yay grubu', PY soil cells linked to their spring group)"
 Private Const MSG_TITLE As String = "EK2_YAY"
 '@TOOL 38|Girdiler|Tablodan g\u00FCncelle|EK2_YAY.EK2_YAY_TABLODAN||INPUT'taki KKZE Gruplar\u0131 tablosu ve 'Yay grubu' s\u00FCtunu de\u011Fi\u015Ftikten sonra \u00E7al\u0131\u015Ft\u0131r\u0131n. S\u0131rayla: PY bantlar\u0131n\u0131 g\u00FCnceller (tablodan \u00E7\u0131kan bir No'nun band\u0131nda yaz\u0131lm\u0131\u015F de\u011Fer varsa \u00F6nce sorar), istenirse bantlar\u0131n kaz\u0131k \u00E7ap\u0131 D ve aral\u0131klar\u0131n\u0131 sX / sY 8'8 / KA dosyalar\u0131ndan \u00E7eker, yay gruplar\u0131n\u0131 kurup bantlar\u0131 ba\u011Flar, KKZE veri ve EK-2 rapor sayfalar\u0131n\u0131 kurar (kald\u0131r\u0131lan grubun sayfalar\u0131n\u0131 sorup siler) ve rapor sayfalar\u0131n\u0131 g\u00FCnceller. Bir ad\u0131m durursa sonrakiler \u00E7al\u0131\u015Fmaz.|geo~Geometriyi de \u00E7ek (8'8 / KA)~c~Hay\u0131r/Evet
 '@TOOL 46|Girdiler|Do\u011Frusal olmayan yaylar\u0131 temizle|EK2_YAY.EK2_YAY_NL_TEMIZLE||Yaln\u0131z do\u011Frusal yay kullan\u0131lan k\u00F6pr\u00FCler i\u00E7in. Yay gruplar\u0131n\u0131n p-y, t-z ve Q-z noktalar\u0131n\u0131 bo\u015Falt\u0131r, PY sayfas\u0131ndaki bantlar\u0131 temizler, Kinematik'i HAYIR olan gruplar\u0131n KKZE ve EK-2 rapor sayfalar\u0131n\u0131 siler. Silmeden \u00F6nce sorar. kh tabakalar\u0131, kaz\u0131k ucu kv ve 'Yay grubu' s\u00FCtunu de\u011Fi\u015Fmez. Kinematik'i HAYIR olmayan bir grup varsa durur.
@@ -54,6 +57,19 @@ Private Const SH_IN As String = "INPUT"
 Private Const N_TABLE As String = "KIN_GRUP_TABLO"
 Private Const N_MAP As String = "KIN_YAY_GRUBU"
 Private Const N_KEY As String = "M_YAY_GRUP"
+' ---- YAY_INPUT: soil n in columns 2n, 2n+1 (tools/project_input/reader.py reads the same cells)
+Private Const SH_YI As String = "YAY_INPUT"
+Private Const YI_NG As Long = 24
+Private Const YI_NO As Long = 4
+Private Const YI_AD As Long = 5
+Private Const YI_USE As Long = 6
+Private Const YI_KV As Long = 7                 ' tip kv, shallow kv, shallow kh = rows 7, 8, 9
+Private Const YI_CHK As Long = 10
+Private Const YI_HDR As Long = 11
+Private Const YI_L1 As Long = 12
+Private Const YI_NL As Long = 16
+Private Const YI_D1 As Long = 31                ' kh by depth, 1 m per row
+Private Const YI_ND As Long = 60
 
 Private lg As String
 Private askUser As Boolean
@@ -325,6 +341,7 @@ Private Sub UpdateTop()
     Set mp = ThisWorkbook.Names(N_MAP).RefersToRange
     Set py = ThisWorkbook.Worksheets(SH_PY)
     Set yg = EnsureSheet()
+    LinearTable yg
     Set used = CreateObject("Scripting.Dictionary")
     For i = 1 To tb.Rows.Count
         If IsNum(tb.Cells(i, 1).Value) And Len(Trim$(CStr(tb.Cells(i, 2).Value))) > 0 Then
@@ -337,7 +354,10 @@ Private Sub UpdateTop()
             Else
                 used(CLng(s)) = used(CLng(s)) & IIf(Len(used(CLng(s))) > 0, ", ", "") & CStr(tb.Cells(i, 2).Value)
                 g = BlockCol(yg, CLng(s), True)
-                yg.Cells(R_HDR, g + 1).Value = "Yay grubu " & CLng(s) & ": " & used(CLng(s))
+                If CLng(s) > YI_NG Then
+                    yg.Cells(R_HDR, g + 1).Value = "Yay grubu " & CLng(s) & ": " & used(CLng(s))
+                    Note "! No " & no & ": Yay grubu " & CLng(s) & " is above " & YI_NG & ", it has no column in " & SH_YI & " (its linear springs stay in " & SH_YG & ")"
+                End If
                 c = BandCol(py, no)
                 If c = 0 Then
                     Note "No " & no & ": no PY band (run 'PY bantlarini guncelle'); spring group " & CLng(s) & " kept"
@@ -348,9 +368,12 @@ Private Sub UpdateTop()
         End If
     Next i
     For c = 1 To LastCol(yg) Step BW
-        If IsNum(yg.Cells(R_HDR, c).Value) Then WriteLabels yg, c
         If IsNum(yg.Cells(R_HDR, c).Value) Then
-            If Not used.Exists(CLng(yg.Cells(R_HDR, c).Value)) Then Note "Spring group " & yg.Cells(R_HDR, c).Value & " is used by no row (kept)"
+            If used.Exists(CLng(yg.Cells(R_HDR, c).Value)) Then
+                WriteLabels yg, c
+            ElseIf Not IsEmptyCell(yg.Cells(L_R1, c + 1).Value) Then
+                Note "Spring group " & yg.Cells(R_HDR, c).Value & " is used by no row (kept)"
+            End If
         End If
     Next c
 End Sub
@@ -427,11 +450,11 @@ Private Function EnsureSheet() As Worksheet
     If EnsureSheet Is Nothing Then
         Set EnsureSheet = ThisWorkbook.Worksheets.Add(After:=ThisWorkbook.Worksheets(SH_PY))
         EnsureSheet.Name = SH_YG
-        EnsureSheet.Cells(1, 1).Value = U("Yay gruplar\u0131 (EK-2). Zemin yaylar\u0131 burada yaz\u0131l\u0131r; PY bantlar\u0131 kendi yay grubuna ba\u011Fl\u0131d\u0131r (INPUT V 'Yay grubu').")
+        EnsureSheet.Cells(1, 1).Value = U("Yay gruplar\u0131 (EK-2). Do\u011Frusal yaylar YAY_INPUT sayfas\u0131nda, p-y / t-z / Q-z burada yaz\u0131l\u0131r; PY bantlar\u0131 kendi yay grubuna ba\u011Fl\u0131d\u0131r (INPUT V 'Yay grubu').")
         EnsureSheet.Cells(1, 1).Font.Bold = True
         Note "sheet " & SH_YG & " added"
     End If
-    EnsureSheet.Cells(1, 1).Value = U("Yay gruplar\u0131 (EK-2). Zemin yaylar\u0131 burada yaz\u0131l\u0131r; PY bantlar\u0131 kendi yay grubuna ba\u011Fl\u0131d\u0131r (INPUT 'Yay grubu').")
+    EnsureSheet.Cells(1, 1).Value = U("Yay gruplar\u0131 (EK-2). Do\u011Frusal yaylar YAY_INPUT sayfas\u0131nda, p-y / t-z / Q-z burada yaz\u0131l\u0131r; PY bantlar\u0131 kendi yay grubuna ba\u011Fl\u0131d\u0131r (INPUT 'Yay grubu').")
     If Not HasName(N_KEY) Then ThisWorkbook.Names.Add Name:=N_KEY, RefersTo:="='" & SH_YG & "'!$2:$2"
 End Function
 
@@ -455,13 +478,13 @@ End Function
 
 Private Sub WriteBlock(ws As Worksheet, ByVal c As Long, ByVal s As Long)
     ws.Cells(R_HDR, c).Value = s
-    WriteLabels ws, c
+    LinearLabels ws, c                          ' the curve labels come when a row uses the group (UpdateTop)
 End Sub
 
-Private Sub WriteLabels(ws As Worksheet, ByVal c As Long)
-    Dim n As Long, r As Long
+Private Sub LinearLabels(ws As Worksheet, ByVal c As Long)
+    Dim n As Long
     ws.Cells(R_HDR, c).Font.Bold = True
-    ws.Cells(L_HDR - 1, c).Value = U("Do\u011Frusal yaylar. Derinlik kaz\u0131k ba\u015F\u0131ndan (m).")
+    ws.Cells(L_HDR - 1, c).Value = U("Do\u011Frusal yaylar YAY_INPUT sayfas\u0131ndan gelir, orada yaz\u0131l\u0131r.")
     ws.Cells(L_HDR - 1, c).Font.Bold = True
     ws.Cells(L_HDR, c).Value = "Tabaka": ws.Cells(L_HDR, c + 1).Value = "Alt (m)": ws.Cells(L_HDR, c + 2).Value = U("kh (kN/m\u00B3)")
     For n = 1 To NKH
@@ -469,12 +492,225 @@ Private Sub WriteLabels(ws As Worksheet, ByVal c As Long)
         ws.Cells(L_R1 + n - 1, c + 8).Value = NKH + n
     Next n
     ws.Cells(L_HDR, c + 8).Value = "Tabaka": ws.Cells(L_HDR, c + 9).Value = "Alt (m)": ws.Cells(L_HDR, c + 10).Value = U("kh (kN/m\u00B3)")
-    Typed ws.Range(ws.Cells(L_R1, c + 9), ws.Cells(L_R1 + NKH - 1, c + 10))
-    Typed ws.Range(ws.Cells(L_R1, c + 1), ws.Cells(L_R1 + NKH - 1, c + 2))
     ws.Cells(R_KV, c + 4).Value = U("Kaz\u0131k ucu kv (kN/m)")
     ws.Cells(R_SKV, c + 4).Value = U("Y\u00FCzeysel temel kv (kN/m\u00B3)")
     ws.Cells(R_SKH, c + 4).Value = U("Y\u00FCzeysel temel kh (kN/m\u00B3)")
-    Typed ws.Range(ws.Cells(R_KV, c + 7), ws.Cells(R_SKH, c + 7))
+End Sub
+
+' ---------------------------------------------------------------- YAY_INPUT, the typing table of the linear springs
+Private Sub LinearTable(yg As Worksheet)
+    Dim yi As Worksheet, n As Long, g As Long, i As Long, a As Range, b As Range, nT As Long, nD As Long, nY As Long, t As String, f As String, p As Long
+    Set yi = FindSheet(SH_YI)
+    If yi Is Nothing Then
+        For i = 1 To LastCol(yg)
+            If InStr(1, yg.Cells(L_R1, i).Formula, "#REF!", vbBinaryCompare) > 0 Then Err.Raise vbObjectError + 30, , "Sheet " & SH_YI & " was deleted: its values are lost. Close without saving or take it from a backup."
+        Next i
+        Set yi = MakeTable(yg)
+    End If
+    For n = 1 To YI_NG
+        g = BlockCol(yg, n, True)
+        nT = 0: nD = 0: nY = 0
+        For i = 1 To 2 * YI_NL + 3
+            LinCell yi, yg, n, g, i, a, b
+            If Not IsEmptyCell(a.Value) Then nY = nY + 1
+            If Not IsLink(b) And Not IsEmptyCell(b.Value) Then
+                nT = nT + 1
+                If Not SameVal(a.Value, b.Value) Then nD = nD + 1
+            End If
+        Next i
+        If nT > 0 And nY = 0 Then
+            For i = 1 To 2 * YI_NL + 3
+                LinCell yi, yg, n, g, i, a, b
+                If Not IsLink(b) And Not IsEmptyCell(b.Value) Then a.Value = b.Value
+            Next i
+            t = CStr(yg.Cells(R_HDR, g + 1).Value)
+            p = InStr(1, t, "(zemin:", vbBinaryCompare)
+            If p > 0 And IsEmptyCell(yi.Cells(YI_AD, 2 * n).Value) Then yi.Cells(YI_AD, 2 * n).Value = Replace(Mid$(t, p + 1), ")", "")
+            Note "spring group " & n & ": " & nT & " linear cells moved to " & SH_YI & " (old title: " & t & ")"
+            nD = 0
+        End If
+        If nD > 0 Then Note "! spring group " & n & ": " & nD & " typed linear cells of " & SH_YG & " differ from " & SH_YI & " and are kept. The macros read " & SH_YG & ": empty those cells, then run again"
+        For i = 1 To 2 * YI_NL + 3
+            LinCell yi, yg, n, g, i, a, b
+            If nD = 0 Or IsLink(b) Or IsEmptyCell(b.Value) Or SameVal(a.Value, b.Value) Then
+                f = SH_YI & "!" & a.Address(False, False)
+                f = "=IF(" & f & "="""",""""," & f & ")"
+                If b.Formula <> f Then b.Formula = f
+                b.Interior.Color = RGB(238, 241, 245)
+            End If
+        Next i
+        f = "=" & UsersText(n)
+        If yg.Cells(R_HDR + 1, g + 1).Formula <> f Then yg.Cells(R_HDR + 1, g + 1).Formula = f
+        yg.Cells(R_HDR + 1, g + 1).Font.Color = RGB(150, 150, 150)
+        f = "=""Yay grubu " & n & ": ""&" & SH_YI & "!" & yi.Cells(YI_USE, 2 * n).Address(False, False)
+        If yg.Cells(R_HDR, g + 1).Formula <> f Then yg.Cells(R_HDR, g + 1).Formula = f
+        TableFormulas yi, yg, n, g
+    Next n
+End Sub
+
+' the i-th linear value of soil n: a = its cell in YAY_INPUT, b = in the YAY_GRUP block at column g
+Private Sub LinCell(yi As Worksheet, yg As Worksheet, ByVal n As Long, ByVal g As Long, ByVal i As Long, ByRef a As Range, ByRef b As Range)
+    Dim k As Long, j As Long
+    If i > 2 * YI_NL Then
+        k = i - 2 * YI_NL - 1
+        Set a = yi.Cells(YI_KV + k, 2 * n): Set b = yg.Cells(R_KV + k, g + 7)
+    Else
+        k = (i - 1) \ 2: j = (i - 1) Mod 2
+        Set a = yi.Cells(YI_L1 + k, 2 * n + j): Set b = yg.Cells(L_R1 + k Mod NKH, g + 1 + j + 8 * (k \ NKH))
+    End If
+End Sub
+
+Private Function IsLink(b As Range) As Boolean
+    If b.HasFormula Then IsLink = InStr(1, b.Formula, SH_YI & "!", vbBinaryCompare) > 0
+End Function
+
+' 'Grup adi' of every row that uses soil n, each followed by ", " (no array formula, no TEXTJOIN)
+Private Function UsersText(ByVal n As Long) As String
+    Dim tb As Range, mp As Range, i As Long
+    Set tb = ThisWorkbook.Names(N_TABLE).RefersToRange
+    Set mp = ThisWorkbook.Names(N_MAP).RefersToRange
+    For i = 1 To tb.Rows.Count
+        UsersText = UsersText & IIf(i > 1, "&", "") & "IF(AND(" & SH_IN & "!" & mp.Cells(i, 1).Address & "=" & n & "," & SH_IN & "!" & tb.Cells(i, 2).Address & "<>"""")," & SH_IN & "!" & tb.Cells(i, 2).Address & "&"", "","""")"
+    Next i
+End Function
+
+Private Function FindSheet(ByVal nm As String) As Worksheet
+    On Error Resume Next
+    Set FindSheet = ThisWorkbook.Worksheets(nm)
+End Function
+
+Private Sub TableFormulas(yi As Worksheet, yg As Worksheet, ByVal n As Long, ByVal g As Long)
+    Dim q As String, a As String, k As String, d As String, f As String, t As String, i As Long, z1 As Long, z2 As Long
+    z1 = YI_L1: z2 = YI_L1 + YI_NL - 1
+    q = SH_YG & "!" & yg.Cells(R_HDR + 1, g + 1).Address(False, False)
+    f = "=IF(LEN(" & q & ")>2,LEFT(" & q & ",LEN(" & q & ")-2),"""")"
+    If yi.Cells(YI_USE, 2 * n).Formula <> f Then yi.Cells(YI_USE, 2 * n).Formula = f
+    a = yi.Range(yi.Cells(z1, 2 * n), yi.Cells(z2, 2 * n)).Address(False, False)
+    k = yi.Range(yi.Cells(z1, 2 * n + 1), yi.Cells(z2, 2 * n + 1)).Address(False, False)
+    ' the block of YAY_GRUP must show what is typed here
+    t = "SUMPRODUCT(--(" & yi.Range(yi.Cells(z1, 2 * n), yi.Cells(z1 + 7, 2 * n + 1)).Address(False, False) & "&""""<>" & SH_YG & "!" & yg.Range(yg.Cells(L_R1, g + 1), yg.Cells(L_R1 + 7, g + 2)).Address(False, False) & "&""""))" & _
+        "+SUMPRODUCT(--(" & yi.Range(yi.Cells(z1 + 8, 2 * n), yi.Cells(z2, 2 * n + 1)).Address(False, False) & "&""""<>" & SH_YG & "!" & yg.Range(yg.Cells(L_R1, g + 9), yg.Cells(L_R1 + 7, g + 10)).Address(False, False) & "&""""))" & _
+        "+SUMPRODUCT(--(" & yi.Range(yi.Cells(YI_KV, 2 * n), yi.Cells(YI_KV + 2, 2 * n)).Address(False, False) & "&""""<>" & SH_YG & "!" & yg.Range(yg.Cells(R_KV, g + 7), yg.Cells(R_SKH, g + 7)).Address(False, False) & "&""""))"
+    d = yi.Range(yi.Cells(z1, 2 * n), yi.Cells(z2, 2 * n + 1)).Address(False, False)
+    f = "=IF(" & t & ">0,""! YAY_GRUP" & U("'a ba\u011Fl\u0131 de\u011Fil") & """,IF(COUNTA(" & d & ")=0,IF(" & yi.Cells(YI_USE, 2 * n).Address(False, False) & "="""","""",""! tabaka yok"")," & _
+        "IF(COUNTA(" & d & ")<>COUNTIF(" & d & ","">0""),""! " & U("say\u0131 > 0 olmal\u0131") & """,IF(SUMPRODUCT(--((" & a & "="""")<>(" & k & "="""")))>0,""! " & U("Alt ya da kh bo\u015F") & """," & _
+        "IF(SUMPRODUCT((" & yi.Range(yi.Cells(z1 + 1, 2 * n), yi.Cells(z2, 2 * n)).Address(False, False) & "<>"""")*(" & yi.Range(yi.Cells(z1, 2 * n), yi.Cells(z2 - 1, 2 * n)).Address(False, False) & "=""""))>0,""! " & U("bo\u015F sat\u0131r") & ""","""")&" & _
+        "IF(SUMPRODUCT((" & yi.Range(yi.Cells(z1 + 1, 2 * n), yi.Cells(z2, 2 * n)).Address(False, False) & "<>"""")*(" & yi.Range(yi.Cells(z1 + 1, 2 * n), yi.Cells(z2, 2 * n)).Address(False, False) & "<=" & yi.Range(yi.Cells(z1, 2 * n), yi.Cells(z2 - 1, 2 * n)).Address(False, False) & "))>0,""! " & U("Alt artm\u0131yor") & """,""""))))" & _
+        "&IF(AND(COUNTA(" & d & ")>0," & yi.Cells(YI_KV, 2 * n).Address(False, False) & "=""""),""! " & U("u\u00E7 kv bo\u015F") & """,""""))"
+    If yi.Cells(YI_CHK, 2 * n).Formula <> f Then yi.Cells(YI_CHK, 2 * n).Formula = f
+    ' kh at the middle of every metre
+    a = yi.Range(yi.Cells(z1, 2 * n), yi.Cells(z2, 2 * n)).Address(True, False)
+    k = yi.Range(yi.Cells(z1, 2 * n + 1), yi.Cells(z2, 2 * n + 1)).Address(True, False)
+    f = "=IF(MAX(" & a & ")<ROW()-" & YI_D1 & "+0.5,"""",INDEX(" & k & ",COUNTIF(" & a & ",""<""&(ROW()-" & YI_D1 & "+0.5))+1))"
+    With yi.Range(yi.Cells(YI_D1, 2 * n), yi.Cells(YI_D1 + YI_ND - 1, 2 * n))
+        If .Cells(1, 1).Formula <> f Then .Formula = f
+    End With
+    With yi.Range(yi.Cells(YI_D1, 2 * n + 1), yi.Cells(YI_D1 + YI_ND - 1, 2 * n + 1))
+        f = "=" & yi.Cells(YI_D1, 2 * n).Address(False, False)
+        If .Cells(1, 1).Formula <> f Then .Formula = f
+    End With
+End Sub
+
+Private Function MakeTable(yg As Worksheet) As Worksheet
+    Dim ws As Worksheet, act As Object, n As Long, i As Long, c As Long, rg As Range, lb As Variant, x As Variant, fc As Object, navy As Long
+    Set act = ThisWorkbook.ActiveSheet
+    Set ws = ThisWorkbook.Worksheets.Add(Before:=yg)
+    ws.Name = SH_YI
+    ws.Activate
+    navy = RGB(31, 58, 95)
+    c = 2 * YI_NG + 1
+    ws.Cells.Font.Name = "Arial": ws.Cells.Font.Size = 10
+    ws.Cells(1, 1).Value = U("Do\u011Frusal zemin yaylar\u0131 (EK-2)"): ws.Cells(1, 1).Font.Bold = True: ws.Cells(1, 1).Font.Size = 14
+    ws.Cells(2, 1).Value = U("Sar\u0131 h\u00FCcrelere yaz\u0131l\u0131r. Derinlik kaz\u0131k ba\u015F\u0131ndan (m). Hangi temelin hangi grubu kulland\u0131\u011F\u0131: INPUT 'Yay grubu'. p-y, t-z, Q-z: YAY_GRUP.")
+    lb = Array("Yay grubu", U("Zemin ad\u0131 / not"), "Kullanan ayaklar", U("Kaz\u0131k ucu kv (kN/m)"), U("Y\u00FCzeysel temel kv (kN/m\u00B3)"), U("Y\u00FCzeysel temel kh (kN/m\u00B3)"), "Kontrol", "Tabaka")
+    For i = 0 To 7
+        ws.Cells(YI_NO + i, 1).Value = lb(i)
+    Next i
+    For i = 1 To YI_NL
+        ws.Cells(YI_L1 + i - 1, 1).Value = i
+    Next i
+    ws.Cells(YI_D1 - 1, 1).Value = U("kh, derinli\u011Fe g\u00F6re (kN/m\u00B3)")
+    For i = 1 To YI_ND
+        ws.Cells(YI_D1 + i - 1, 1).Value = U((i - 1) & " \u2013 " & i & " m")
+    Next i
+    ws.Columns(1).ColumnWidth = 27
+    ws.Range(ws.Columns(2), ws.Columns(c)).ColumnWidth = 8.5
+    With ws.Range(ws.Cells(YI_NO, 1), ws.Cells(YI_L1 + YI_NL - 1, c))
+        .Borders.LineStyle = xlContinuous: .Borders.Color = RGB(201, 206, 214): .VerticalAlignment = xlCenter
+    End With
+    For Each x In Array(ws.Range(ws.Cells(YI_NO, 1), ws.Cells(YI_NO, c)), ws.Range(ws.Cells(YI_HDR, 1), ws.Cells(YI_HDR, c)), ws.Range(ws.Cells(YI_D1 - 1, 1), ws.Cells(YI_D1 - 1, c)))
+        x.Interior.Color = navy: x.Font.Color = vbWhite: x.Font.Bold = True
+    Next x
+    With ws.Range(ws.Cells(YI_AD, 1), ws.Cells(YI_CHK, 1))
+        .Interior.Color = RGB(238, 241, 245): .Font.Bold = True
+    End With
+    With ws.Range(ws.Cells(YI_L1, 1), ws.Cells(YI_L1 + YI_NL - 1, 1))
+        .Interior.Color = RGB(238, 241, 245): .HorizontalAlignment = xlCenter
+    End With
+    ws.Range(ws.Cells(YI_D1, 1), ws.Cells(YI_D1 + YI_ND - 1, 1)).HorizontalAlignment = xlCenter
+    For n = 1 To YI_NG
+        For i = YI_NO To YI_CHK
+            ws.Range(ws.Cells(i, 2 * n), ws.Cells(i, 2 * n + 1)).Merge
+        Next i
+        ws.Cells(YI_NO, 2 * n).Value = n
+        ws.Cells(YI_HDR, 2 * n).Value = "Alt (m)"
+        ws.Cells(YI_HDR, 2 * n + 1).Value = U("kh (kN/m\u00B3)")
+        ws.Range(ws.Cells(YI_NO, 2 * n), ws.Cells(YI_NO, 2 * n + 1)).HorizontalAlignment = xlCenter
+        ws.Range(ws.Cells(YI_D1 - 1, 2 * n), ws.Cells(YI_D1 - 1, 2 * n)).Value = n
+        ws.Range(ws.Cells(YI_NO, 2 * n), ws.Cells(YI_L1 + YI_NL - 1, 2 * n)).Borders(xlEdgeLeft).Color = navy
+        ws.Range(ws.Cells(YI_NO, 2 * n), ws.Cells(YI_L1 + YI_NL - 1, 2 * n)).Borders(xlEdgeLeft).Weight = xlMedium
+    Next n
+    ws.Rows(YI_HDR).HorizontalAlignment = xlCenter
+    ws.Cells(YI_HDR, 1).HorizontalAlignment = xlLeft
+    ws.Range(ws.Cells(YI_HDR, 2), ws.Cells(YI_HDR, c)).Font.Size = 8
+    Typed ws.Range(ws.Cells(YI_AD, 2), ws.Cells(YI_AD, c))
+    Typed ws.Range(ws.Cells(YI_KV, 2), ws.Cells(YI_KV + 2, c))
+    Typed ws.Range(ws.Cells(YI_L1, 2), ws.Cells(YI_L1 + YI_NL - 1, c))
+    ws.Range(ws.Cells(YI_AD, 2), ws.Cells(YI_USE, c)).HorizontalAlignment = xlLeft
+    With ws.Range(ws.Cells(YI_USE, 2), ws.Cells(YI_USE, c))
+        .WrapText = True: .Font.Size = 8: .VerticalAlignment = xlTop: .Interior.Color = RGB(238, 241, 245)
+    End With
+    ws.Rows(YI_USE).RowHeight = 68
+    ws.Rows(YI_CHK).RowHeight = 24
+    With ws.Range(ws.Cells(YI_CHK, 2), ws.Cells(YI_CHK, c))
+        .WrapText = True: .Font.Size = 8: .Font.Bold = True: .Font.Color = RGB(192, 0, 0): .HorizontalAlignment = xlLeft
+    End With
+    ws.Range(ws.Cells(YI_KV, 2), ws.Cells(YI_KV + 2, c)).NumberFormat = "#,##0"
+    For n = 1 To YI_NG
+        ws.Range(ws.Cells(YI_L1, 2 * n + 1), ws.Cells(YI_L1 + YI_NL - 1, 2 * n + 1)).NumberFormat = "#,##0"
+    Next n
+    ' the picture: colour by kh, the number only where it changes
+    Set rg = ws.Range(ws.Cells(YI_D1, 2), ws.Cells(YI_D1 + YI_ND - 1, c))
+    rg.Font.Size = 8: rg.HorizontalAlignment = xlCenter: rg.RowHeight = 11
+    For n = 1 To YI_NG
+        ws.Range(ws.Cells(YI_D1, 2 * n), ws.Cells(YI_D1 + YI_ND - 1, 2 * n)).NumberFormat = ";;;"
+        ws.Range(ws.Cells(YI_D1, 2 * n + 1), ws.Cells(YI_D1 + YI_ND - 1, 2 * n + 1)).NumberFormat = "#,##0"
+        With ws.Range(ws.Cells(YI_D1 - 1, 2 * n), ws.Cells(YI_D1 + YI_ND - 1, 2 * n)).Borders(xlEdgeLeft)
+            .LineStyle = xlContinuous: .Color = vbWhite: .Weight = xlThick
+        End With
+        ws.Cells(YI_D1 + 1, 2 * n + 1).Select       ' a relative formula of a format condition counts from the active cell
+        With ws.Range(ws.Cells(YI_D1 + 1, 2 * n + 1), ws.Cells(YI_D1 + YI_ND - 1, 2 * n + 1))
+            Set fc = .FormatConditions.Add(Type:=xlExpression, Formula1:="=" & ws.Cells(YI_D1 + 1, 2 * n + 1).Address(False, False) & "=" & ws.Cells(YI_D1, 2 * n + 1).Address(False, False))
+            fc.NumberFormat = ";;;": fc.StopIfTrue = False      ' the colour scale still paints the cell
+        End With
+    Next n
+    Set fc = rg.FormatConditions.AddColorScale(3)
+    fc.ColorScaleCriteria(1).FormatColor.Color = RGB(250, 240, 220)
+    fc.ColorScaleCriteria(2).FormatColor.Color = RGB(222, 184, 122)
+    fc.ColorScaleCriteria(3).FormatColor.Color = RGB(176, 122, 62)
+    ActiveWindow.DisplayGridlines = False
+    ActiveWindow.FreezePanes = False
+    ActiveWindow.ScrollRow = 1: ActiveWindow.ScrollColumn = 1
+    ws.Cells(YI_AD, 2).Select
+    ActiveWindow.FreezePanes = True
+    act.Activate
+    Set MakeTable = ws
+    Note "sheet " & SH_YI & " added (" & YI_NG & " spring groups, " & YI_NL & " layers)"
+End Function
+
+Private Sub WriteLabels(ws As Worksheet, ByVal c As Long)
+    Dim n As Long, r As Long
+    LinearLabels ws, c
     ws.Cells(B0, c).Value = U("p-y e\u011Frileri (statik). Derinlik kaz\u0131k ba\u015F\u0131ndan; y m, p kN/m.")
     ws.Cells(B0, c).Font.Bold = True
     For n = 1 To NCURVE

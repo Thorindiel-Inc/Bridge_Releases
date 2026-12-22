@@ -8,8 +8,8 @@ Option Explicit
 ' ============================================================================
 
 Private Const SCRIPT_ID As String = "manuals"
-Private Const SCRIPT_VERSION As String = "2026-12-22a"
-Private Const SCRIPT_CHANGELOG As String = "2026-12-22a: MIDAS_KOPRU 2026-12-22b: combined RTI runs of the live load list (full, small model, short) and how MIDAS_RTI 2026-12-22a reads them, page 3 drawn by the macro. 2026-12-21g: MIDAS_KAZIK 2026-12-21c: kinematic pile forces read into the second phase (DD1) foundation workbook; TEMEL_GRUP 2026-12-21a: group sheets of that workbook. 2026-12-21f: EK2 page: up to 16 kh layers per spring group. 2026-12-21e: MIDAS_KOPRU 2026-12-21d: window field Kolon rijitligi, column bending stiffness from moment-curvature in the second phase (DD1) model."
+Private Const SCRIPT_VERSION As String = "2026-12-22b"
+Private Const SCRIPT_CHANGELOG As String = "2026-12-22b: EK2 page: sheet YAY_INPUT, the table of the linear springs (EK2_YAY 2026-12-22a), and the button that clears the nonlinear springs. 2026-12-22a: MIDAS_KOPRU 2026-12-22b: combined RTI runs of the live load list (full, small model, short) and how MIDAS_RTI 2026-12-22a reads them, page 3 drawn by the macro. 2026-12-21g: MIDAS_KAZIK 2026-12-21c: kinematic pile forces read into the second phase (DD1) foundation workbook; TEMEL_GRUP 2026-12-21a: group sheets of that workbook. 2026-12-21f: EK2 page: up to 16 kh layers per spring group."
 
 Public Sub KILAVUZ_AC()
     Dim d As String
@@ -112,13 +112,20 @@ Private Function P1_1() As String
     s = s & "<li><a href=""#after-the-import"">After the import</a></li>" & vbLf
     s = s & "</ul>" & vbLf
     s = s & "</li>" & vbLf
-    s = s & "<li><a href=""#6-yay-gruplar-ek2_yay-2026-12-21e"">6. Yay gruplar&#305; (EK2_YAY, 2026-12-21e)</a></li>" & vbLf
+    s = s & "<li><a href=""#6-yay-gruplar-ek2_yay-2026-12-22a"">6. Yay gruplar&#305; (EK2_YAY, 2026-12-22a)</a><ul>" & vbLf
+    s = s & "<li><a href=""#yay_input-the-table-of-the-linear-springs"">YAY_INPUT, the table of the linear springs</a></li>" & vbLf
+    s = s & "<li><a href=""#order-of-work"">Order of work</a></li>" & vbLf
+    s = s & "<li><a href=""#first-run-in-an-older-ek-2"">First run in an older EK-2</a></li>" & vbLf
+    s = s & "<li><a href=""#dogrusal-olmayan-yaylar-temizle"">Do&#287;rusal olmayan yaylar&#305; temizle</a></li>" & vbLf
+    s = s & "<li><a href=""#versions-that-belong-together"">Versions that belong together</a></li>" & vbLf
+    s = s & "</ul>" & vbLf
+    s = s & "</li>" & vbLf
     s = s & "<li><a href=""#7-ek-2-report-template"">7. EK-2 report template</a></li>" & vbLf
     s = s & "</ul>" & vbLf
     s = s & "</nav>" & vbLf
     s = s & "<main>" & vbLf
     s = s & "<h1 id=""ek2_py-reference-manual"">EK2_PY - reference manual</h1>" & vbLf
-    s = s & "<p>Macro <code>scripts/global_toc/EK2_PY.bas</code>, version <strong>2026-12-14a</strong> (SCRIPT_ID <code>ek2-py</code>)." & vbLf
+    s = s & "<p>Macro <code>scripts/global_toc/EK2_PY.bas</code>, version <strong>2026-12-19a</strong> (SCRIPT_ID <code>ek2-py</code>)." & vbLf
     s = s & "It keeps the sheet <code>PY</code> of the EK-2 workbook (<code>global/EK2_GEN_XXXXX_ALT_KKZE.xlsm</code>). That sheet is the <strong>only place" & vbLf
     s = s & "of the p-y, t-z and Q-z inputs</strong> of the bridge: pier foundation groups and abutments. You run it from the" & vbLf
     s = s & "MAKROLAR window of the EK-2 workbook.</p>" & vbLf
@@ -224,6 +231,11 @@ Private Function P1_1() As String
     s = s & "<code>KA_YAY_CEK</code> by the Kaynak KAn row of the abutment type.</p>" & vbLf
     s = s & "<hr />" & vbLf
     s = s & "<h2 id=""3-the-py-sheet"">3. The PY sheet</h2>" & vbLf
+    P1_1 = s
+End Function
+
+Private Function P1_2() As String
+    Dim s As String
     s = s & "<p>The sheet <code>PY</code> sits right after <code>INPUT</code>. It holds one band per filled table row, side by side, 11 columns wide. A band" & vbLf
     s = s & "starts in the column whose row 2 holds its No, and the cell next to it shows the group name. The workbook name" & vbLf
     s = s & "<code>M_PY_GRUP</code> marks row 2, so the macros find a band by its No, never by an address. Bands may leave gaps (a cleared" & vbLf
@@ -231,11 +243,6 @@ Private Function P1_1() As String
     s = s & "<p>Cells you type are shaded light yellow. Everything else is computed, except D, sX and sY (section 4).</p>" & vbLf
     s = s & "<h3 id=""block-a-group-factors-and-pm"">Block A - group factors and Pm</h3>" & vbLf
     s = s & "<div class=""tw""><table>" & vbLf
-    P1_1 = s
-End Function
-
-Private Function P1_2() As String
-    Dim s As String
     s = s & "<thead>" & vbLf
     s = s & "<tr>" & vbLf
     s = s & "<th>Part</th>" & vbLf
@@ -409,6 +416,11 @@ Private Function P1_2() As String
     s = s & "<p>It ends with the cells still empty for you to type: y_ST / y_EQ, z_ST / z_EQ, and curves or layers without points.</p>" & vbLf
     s = s & "<h3 id=""after-the-import"">After the import</h3>" & vbLf
     s = s & "<ol>" & vbLf
+    P1_2 = s
+End Function
+
+Private Function P1_3() As String
+    Dim s As String
     s = s & "<li>Type y_ST / y_EQ for each curve and z_ST / z_EQ for each layer and for Q-z. For Pm = Ortalama, also type the" & vbLf
     s = s & "   average Pm.</li>" & vbLf
     s = s & "<li>Save EK-2.</li>" & vbLf
@@ -416,22 +428,157 @@ Private Function P1_2() As String
     s = s & "   builder reads the pulled copies, so any later save of EK-2 makes them stale and the build stops until you pull" & vbLf
     s = s & "   again. <code>MIDAS_TEMEL</code> in 8'8 reads EK-2 directly and needs no pull.</li>" & vbLf
     s = s & "</ol>" & vbLf
-    P1_2 = s
-End Function
-
-Private Function P1_3() As String
-    Dim s As String
-    s = s & "<h2 id=""6-yay-gruplar-ek2_yay-2026-12-21e"">6. Yay gruplar&#305; (EK2_YAY, 2026-12-21e)</h2>" & vbLf
-    s = s & "<p>EK-2 is the springs workbook. Sheet <code>YAY_GRUP</code> holds one block per spring group: up to 16 kh layers (bottom" & vbLf
-    s = s & "depth from the pile head and kh; layers 1-8 at the left of the block, 9-16 beside them at its right end), pile tip kv, shallow footing kv / kh, and the p-y / t-z / Q-z points." & vbLf
-    s = s & "INPUT column V 'Yay grubu' (<code>KIN_YAY_GRUBU</code>) gives each row of the KKZE group table its spring group;" & vbLf
-    s = s & "several foundations may share one. Step 3 of 'Tablodan g&#252;ncelle' builds the blocks and links the soil cells of" & vbLf
-    s = s & "every PY band to its group (Pm, D / sX / sY and y / z stay typed per foundation in PY). Run 'Tablodan g&#252;ncelle' again after" & vbLf
-    s = s & "adding a point in <code>YAY_GRUP</code> or changing the map. <code>MIDAS_TEMEL</code>, <code>MIDAS_KENARAYAK</code>, <code>TEMEL_YAY_CEK</code> and" & vbLf
-    s = s & "<code>KA_YAY_CEK</code> (2026-12-14a) read the springs here; the old 8'8 / KA spring cells are gone.</p>" & vbLf
-    s = s & "<p>More than 6 layers need the 2026-12-21 versions in every workbook: UPDATE EK-2, the main workbook, 8'8 and the KA" & vbLf
-    s = s & "files together, press 'Tablodan g&#252;ncelle' in EK-2 once (it writes the labels of layers 9-16), then pull again. An" & vbLf
-    s = s & "older <code>MIDAS_KOPRU</code> (before 2026-12-21f) reads only the first 6 pier layers and gives no message.</p>" & vbLf
+    s = s & "<h2 id=""6-yay-gruplar-ek2_yay-2026-12-22a"">6. Yay gruplar&#305; (EK2_YAY, 2026-12-22a)</h2>" & vbLf
+    s = s & "<p>EK-2 is the springs workbook. A <strong>spring group</strong> (Yay grubu) is one soil; several foundations may share it.</p>" & vbLf
+    s = s & "<div class=""tw""><table>" & vbLf
+    s = s & "<thead>" & vbLf
+    s = s & "<tr>" & vbLf
+    s = s & "<th>Sheet</th>" & vbLf
+    s = s & "<th>What you do there</th>" & vbLf
+    s = s & "</tr>" & vbLf
+    s = s & "</thead>" & vbLf
+    s = s & "<tbody>" & vbLf
+    s = s & "<tr>" & vbLf
+    s = s & "<td><code>INPUT</code>, column 'Yay grubu' (<code>KIN_YAY_GRUBU</code>)</td>" & vbLf
+    s = s & "<td>Type the spring group number of each row of the KKZE group table</td>" & vbLf
+    s = s & "</tr>" & vbLf
+    s = s & "<tr>" & vbLf
+    s = s & "<td><code>YAY_INPUT</code></td>" & vbLf
+    s = s & "<td>Type the <strong>linear</strong> springs: kh layers, pile tip kv, shallow footing kv / kh</td>" & vbLf
+    s = s & "</tr>" & vbLf
+    s = s & "<tr>" & vbLf
+    s = s & "<td><code>YAY_GRUP</code></td>" & vbLf
+    s = s & "<td>Type the <strong>nonlinear</strong> points: p-y, t-z, Q-z. Its linear cells are links to <code>YAY_INPUT</code>, do not type there</td>" & vbLf
+    s = s & "</tr>" & vbLf
+    s = s & "<tr>" & vbLf
+    s = s & "<td><code>PY</code></td>" & vbLf
+    s = s & "<td>The soil cells of each band are links to its spring group. Pm, D / sX / sY and y / z stay per foundation</td>" & vbLf
+    s = s & "</tr>" & vbLf
+    s = s & "</tbody>" & vbLf
+    s = s & "</table></div>" & vbLf
+    s = s & "<h3 id=""yay_input-the-table-of-the-linear-springs"">YAY_INPUT, the table of the linear springs</h3>" & vbLf
+    s = s & "<p>The sheet sits before <code>YAY_GRUP</code> and has room for <strong>24 spring groups</strong> side by side, two columns each. Yellow cells are" & vbLf
+    s = s & "typed, the rest is computed.</p>" & vbLf
+    s = s & "<div class=""tw""><table>" & vbLf
+    s = s & "<thead>" & vbLf
+    s = s & "<tr>" & vbLf
+    s = s & "<th>Row</th>" & vbLf
+    s = s & "<th>Kind</th>" & vbLf
+    s = s & "<th>Content</th>" & vbLf
+    s = s & "</tr>" & vbLf
+    s = s & "</thead>" & vbLf
+    s = s & "<tbody>" & vbLf
+    s = s & "<tr>" & vbLf
+    s = s & "<td>Yay grubu</td>" & vbLf
+    s = s & "<td>fixed</td>" & vbLf
+    s = s & "<td>Number 1 to 24, the number you type in the column 'Yay grubu' of <code>INPUT</code></td>" & vbLf
+    s = s & "</tr>" & vbLf
+    s = s & "<tr>" & vbLf
+    s = s & "<td>Zemin ad&#305; / not</td>" & vbLf
+    s = s & "<td>typed</td>" & vbLf
+    s = s & "<td>A name for the soil. No macro calculates with it</td>" & vbLf
+    s = s & "</tr>" & vbLf
+    s = s & "<tr>" & vbLf
+    s = s & "<td>Kullanan ayaklar</td>" & vbLf
+    s = s & "<td>computed</td>" & vbLf
+    s = s & "<td>The foundations of the KKZE group table that use this group</td>" & vbLf
+    s = s & "</tr>" & vbLf
+    s = s & "<tr>" & vbLf
+    s = s & "<td>Kaz&#305;k ucu kv (kN/m)</td>" & vbLf
+    s = s & "<td>typed</td>" & vbLf
+    s = s & "<td>Vertical spring at the pile tip</td>" & vbLf
+    s = s & "</tr>" & vbLf
+    s = s & "<tr>" & vbLf
+    s = s & "<td>Y&#252;zeysel temel kv, kh (kN/m&#179;)</td>" & vbLf
+    s = s & "<td>typed</td>" & vbLf
+    s = s & "<td>Springs of a shallow footing; leave empty for pile foundations</td>" & vbLf
+    s = s & "</tr>" & vbLf
+    s = s & "<tr>" & vbLf
+    s = s & "<td>Kontrol</td>" & vbLf
+    s = s & "<td>computed</td>" & vbLf
+    s = s & "<td>The check line, see below</td>" & vbLf
+    s = s & "</tr>" & vbLf
+    s = s & "<tr>" & vbLf
+    s = s & "<td>Tabaka 1 to 16</td>" & vbLf
+    s = s & "<td>typed</td>" & vbLf
+    s = s & "<td>One layer per row from the top: Alt (m), the bottom depth from the <strong>pile head</strong>, and kh (kN/m&#179;)</td>" & vbLf
+    s = s & "</tr>" & vbLf
+    s = s & "<tr>" & vbLf
+    s = s & "<td>kh, derinli&#287;e g&#246;re</td>" & vbLf
+    s = s & "<td>computed</td>" & vbLf
+    s = s & "<td>A picture of kh per metre of depth down to 60 m, darker = stiffer. No macro reads it</td>" & vbLf
+    s = s & "</tr>" & vbLf
+    s = s & "</tbody>" & vbLf
+    s = s & "</table></div>" & vbLf
+    s = s & "<p>The check line is empty when the group is in order. Its messages:</p>" & vbLf
+    s = s & "<div class=""tw""><table>" & vbLf
+    s = s & "<thead>" & vbLf
+    s = s & "<tr>" & vbLf
+    s = s & "<th>Kontrol</th>" & vbLf
+    s = s & "<th>Meaning</th>" & vbLf
+    s = s & "</tr>" & vbLf
+    s = s & "</thead>" & vbLf
+    s = s & "<tbody>" & vbLf
+    s = s & "<tr>" & vbLf
+    s = s & "<td>! YAY_GRUP'a ba&#287;l&#305; de&#287;il</td>" & vbLf
+    s = s & "<td>A cell of <code>YAY_GRUP</code> does not show what is typed here. The macros read <code>YAY_GRUP</code>: see 'A linear value typed in YAY_GRUP'</td>" & vbLf
+    s = s & "</tr>" & vbLf
+    s = s & "<tr>" & vbLf
+    s = s & "<td>! tabaka yok</td>" & vbLf
+    s = s & "<td>A foundation uses the group, but it has no layer</td>" & vbLf
+    s = s & "</tr>" & vbLf
+    s = s & "<tr>" & vbLf
+    s = s & "<td>! say&#305; &gt; 0 olmal&#305;</td>" & vbLf
+    s = s & "<td>A layer cell holds a text, a zero or a negative number</td>" & vbLf
+    s = s & "</tr>" & vbLf
+    s = s & "<tr>" & vbLf
+    s = s & "<td>! Alt ya da kh bo&#351;</td>" & vbLf
+    s = s & "<td>A layer has only one of its two values</td>" & vbLf
+    s = s & "</tr>" & vbLf
+    s = s & "<tr>" & vbLf
+    s = s & "<td>! bo&#351; sat&#305;r</td>" & vbLf
+    s = s & "<td>An empty row between two layers</td>" & vbLf
+    s = s & "</tr>" & vbLf
+    s = s & "<tr>" & vbLf
+    s = s & "<td>! Alt artm&#305;yor</td>" & vbLf
+    s = s & "<td>A bottom depth is not deeper than the one above</td>" & vbLf
+    s = s & "</tr>" & vbLf
+    s = s & "<tr>" & vbLf
+    s = s & "<td>! u&#231; kv bo&#351;</td>" & vbLf
+    s = s & "<td>The group has layers but no pile tip kv</td>" & vbLf
+    s = s & "</tr>" & vbLf
+    s = s & "</tbody>" & vbLf
+    s = s & "</table></div>" & vbLf
+    s = s & "<p>The check line only warns: no macro reads it.</p>" & vbLf
+    s = s & "<h3 id=""order-of-work"">Order of work</h3>" & vbLf
+    s = s & "<ol>" & vbLf
+    s = s & "<li>Type the soil in the next free column of <code>YAY_INPUT</code>, and its number in 'Yay grubu' of <code>INPUT</code>.</li>" & vbLf
+    s = s & "<li>Run <strong>Tablodan g&#252;ncelle</strong> after a change of 'Yay grubu', after a new row of the KKZE group table and after adding a" & vbLf
+    s = s & "   p-y / t-z / Q-z point. A changed number in <code>YAY_INPUT</code> needs no run: the links carry it.</li>" & vbLf
+    s = s & "<li>Save EK-2. In the main workbook press <strong>Temel yaylar&#305; (8'8'den &#231;ek)</strong> and <strong>Kenar ayak yaylar&#305; (KA'dan &#231;ek)</strong> again;" & vbLf
+    s = s & "   until then the bridge builder stops on the old copies. <code>MIDAS_TEMEL</code> and <code>MIDAS_KENARAYAK</code> read EK-2 directly.</li>" & vbLf
+    s = s & "</ol>" & vbLf
+    s = s & "<p>The Bridge Inputs app writes the same cells ('New soil' on its Springs page takes the next free number). An app from" & vbLf
+    s = s & "before 2026-12-22 refuses to write the linked cells; update the app on that computer.</p>" & vbLf
+    s = s & "<h3 id=""first-run-in-an-older-ek-2"">First run in an older EK-2</h3>" & vbLf
+    s = s & "<p>The first <strong>Tablodan g&#252;ncelle</strong> with this version adds the sheet <code>YAY_INPUT</code>, moves the linear values of every block of" & vbLf
+    s = s & "<code>YAY_GRUP</code> into it and puts links in their place. The values stay the same, and so do the cells the other macros" & vbLf
+    s = s & "read. A later run changes nothing. Do not delete the sheet: the links lose their values, and the macro then stops and" & vbLf
+    s = s & "tells you to close without saving or to take a backup.</p>" & vbLf
+    s = s & "<p><strong>A linear value typed in YAY_GRUP</strong> over a link is not overwritten when it differs from the table. The report lists the" & vbLf
+    s = s & "group and the check line shows it. Empty that cell in <code>YAY_GRUP</code>, then run <strong>Tablodan g&#252;ncelle</strong> again.</p>" & vbLf
+    s = s & "<p>A group number above 24 still works, but it has no column in <code>YAY_INPUT</code>: its linear springs stay in <code>YAY_GRUP</code>.</p>" & vbLf
+    s = s & "<h3 id=""dogrusal-olmayan-yaylar-temizle"">Do&#287;rusal olmayan yaylar&#305; temizle</h3>" & vbLf
+    s = s & "<p>For bridges with linear springs only. After one question it empties the p-y, t-z and Q-z points of <code>YAY_GRUP</code>, clears the" & vbLf
+    s = s & "bands of <code>PY</code> and deletes the KKZE and EK-2 report sheets of the groups whose Kinematik is HAYIR. The layers, the kv and" & vbLf
+    s = s & "kh values and the column 'Yay grubu' stay. It stops and changes nothing when a filled row of the KKZE group table has a" & vbLf
+    s = s & "Kinematik other than HAYIR. There is no undo: close without saving to get the old state back. Afterwards save, and pull" & vbLf
+    s = s & "the springs again in the main workbook.</p>" & vbLf
+    s = s & "<h3 id=""versions-that-belong-together"">Versions that belong together</h3>" & vbLf
+    s = s & "<p><code>MIDAS_TEMEL</code>, <code>MIDAS_KENARAYAK</code>, <code>TEMEL_YAY_CEK</code> and <code>KA_YAY_CEK</code> read the springs from EK-2 since 2026-12-14a; the" & vbLf
+    s = s & "old spring cells of 8'8 and KA are gone. More than 6 layers need the 2026-12-21 versions in every workbook: UPDATE EK-2," & vbLf
+    s = s & "the main workbook, 8'8 and the KA files together, press <strong>Tablodan g&#252;ncelle</strong> in EK-2 once, then pull again. An older" & vbLf
+    s = s & "<code>MIDAS_KOPRU</code> (before 2026-12-21f) reads only the first 6 pier layers and gives no message.</p>" & vbLf
     s = s & "<p>Before UPDATE brings these readers to another copy, install <code>EK2_YAY</code> in its EK-2 by hand and run the" & vbLf
     s = s & "one-off fill <code>EK2_YAY_TOHUM_RUN</code> (or type the map and the groups): the readers stop without them.</p>" & vbLf
     s = s & "<h2 id=""7-ek-2-report-template"">7. EK-2 report template</h2>" & vbLf
