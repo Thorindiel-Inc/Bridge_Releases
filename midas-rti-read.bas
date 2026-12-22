@@ -24,6 +24,14 @@ Private Declare PtrSafe Function ShowWindow Lib "user32" (ByVal h As LongPtr, By
 '       window min + TU+ or TU- + LM71 min,  window max + LM71 max + TU+ or TU-
 '       D5 = largest of the four sums (tension +), D6 = smallest (compression -);
 '       Beam Stress table, axial column (N / A), kN/m2 / 1000 = N/mm2.
+'       COMBINED RUN (MIDAS_KOPRU 2026-12-21b, stages <window>_TP / _TM = train + LM71 + TU+ / TU- in one stage):
+'       D5 / D6 = largest / smallest value of these stages; no sum of separate cases.
+'       SMALL MODEL (MIDAS_KOPRU 2026-12-21b2, bridges with more than 25 piers): only the governing stages of the
+'       full run; D5-D7 (ballast: D10, D11) must equal the record <model>_TAM.txt of the full run, else nothing is written.
+'       SHORT RUN (MIDAS_KOPRU 2026-12-22b): the open model is the second one, with the stages chosen by the ranking. D5 / D6
+'       from its combined stages; D7 (ballast: D10, D11) and TU+ / TU- must equal the record <model>_SIRA.txt.
+'  Page 3 (combined models): five rail stress diagrams drawn from the values, see PAGE 3 below; other models keep the
+'  places for pictures pasted by hand.
 '  D7 dB   per window, deck end movement along the track: |left - right| at a pier,
 '          |end| at an abutment (ground fixed); largest.
 '  D8 dH   LM71 moving load, same difference from the envelopes (upper bound: the
@@ -46,8 +54,11 @@ Private Declare PtrSafe Function ShowWindow Lib "user32" (ByVal h As LongPtr, By
 ' ============================================================================
 
 Private Const SCRIPT_ID As String = "midas-rti-read"
-Private Const SCRIPT_VERSION As String = "2026-12-03a"
-Private Const SCRIPT_CHANGELOG As String = "Window: the picture size shows only when pictures are taken (PANEL 2026-12-03a). 2026-11-24a: The picture sheet is found by the name M_RTI_SON_SAYFA, so it may be renamed (3-5_RTI_Y); Its macro-window row is declared in this module ('@TOOL line), so a changed or new tool needs no PANEL release; Cells read and written found by M_ names (MIDAS_CORE McAnchor), created at the old address when missing; Shared helpers (key, HTTP, JSON, files) are in the module MIDAS_CORE, which UPDATE adds; MAPI key order: G_MAPI_KEY, INPUT!T3, MIDAS_MAPI_KEY, prompt; Model pictures (pages 1 and 2) get a thin black border, as the owner frames them; Rail stress page: each place gets only its short label, on top of the picture in the corner away from the governing element; pictures there are never deleted (pasted by hand or captured earlier), an empty place gets a grey picture to replace"
+Private Const SCRIPT_VERSION As String = "2026-12-22a"
+Private Const SCRIPT_CHANGELOG As String = "Second model of the short ranked run of MIDAS_KOPRU 2026-12-22b (owner 2026-12-22): read as a combined model, dB and the temperature stages compared with its record (_SIRA.txt), warning when a governing position stands low in its list. Page 3 of a combined model is drawn from the values read: LM71, TU+, TU-, worst tension, worst compression with limits and train; pictures pasted by hand go only after a yes. " & _
+    "2026-12-21b: Small model of MIDAS_KOPRU 2026-12-21b2 (owner 2026-12-21): its values are compared with the record of the full run beside the model (_TAM.txt), a difference stops the macro before anything is written; the stamp says that every stage was searched. A full combined model with more than 25 piers is refused: make the small model first. " & _
+    "2026-12-21a: Combined run of MIDAS_KOPRU 2026-12-21b (owner 2026-12-21): with stages <window>_TP / _TM in the model the rail stress is the largest and smallest of these stages, nothing is added from separate cases; dB (du, dabs) from the braking stages, dH and dV from the LM71 envelope as before. Other models are read as before. " & _
+    "2026-12-03a: Window: the picture size shows only when pictures are taken (PANEL 2026-12-03a). 2026-11-24a: The picture sheet is found by the name M_RTI_SON_SAYFA, so it may be renamed (3-5_RTI_Y); Its macro-window row is declared in this module ('@TOOL line), so a changed or new tool needs no PANEL release; Cells read and written found by M_ names (MIDAS_CORE McAnchor), created at the old address when missing; Shared helpers (key, HTTP, JSON, files) are in the module MIDAS_CORE, which UPDATE adds; MAPI key order: G_MAPI_KEY, INPUT!T3, MIDAS_MAPI_KEY, prompt; Model pictures (pages 1 and 2) get a thin black border, as the owner frames them; Rail stress page: each place gets only its short label, on top of the picture in the corner away from the governing element; pictures there are never deleted (pasted by hand or captured earlier), an empty place gets a grey picture to replace"
 Private Const SCRIPT_NEEDS As String = "midas-core"   ' UPDATE adds this module when the workbook lacks it
 ' macro-window row(s) of this module (PANEL reads them): order|group|title|macro|sheet|text|fields[|modules]
 '@TOOL 90|MIDAS sonu\u00E7lar\u0131|RTI sonu\u00E7lar\u0131|MIDAS_RTI_OKU||Civil NX'teki RTI modelinden ray gerilmesini ve yer de\u011Fi\u015Ftirmeleri RTI_SONUC'a, resimleri RTI yatay sayfas\u0131na yazar. Sonu\u00E7lar\u0131 de\u011Fi\u015Ftirmez.|islem~\u0130\u015Flem~c~Oku + resimle/Yaln\u0131z resimle/Yaln\u0131z oku;res~\u00C7\u00F6z\u00FCn\u00FCrl\u00FCk (px)~c~4000 px/3000 px/2000 px/Ekran boyutu~islem=1,2
@@ -77,8 +88,19 @@ Private Const PIC_PREFIX As String = "RTI_RESIM_"
 Private Const LBL_PREFIX As String = "RTI_ETIKET_"
 Private Const LIMIT_PCT As Double = 0.01             ' values: MinMax Only, Min & Max, Limit Scale 0.01 % (owner's GUI)
 Private Const SLOT_PREFIX As String = "RTI_YER_"     ' place for a stage picture pasted by hand
+Private Const DRAW_PREFIX As String = "RTI_CIZIM_"   ' drawing of page 3
+Private Const TRAIN_L As Double = 300                ' m, braking train = BRAKE_L of MIDAS_KOPRU
+Private Const RANK_LOW As Long = 10                  ' short run: warning when the governing position stands below this place
 Private Const FRAME_TAG As String = "RTI_FRAME"      ' frame of a page, kept in the alternative text
 
+Private Const BIG_PIERS As Long = 25                 ' more piers: full run + small model (owner 2026-12-21, as CB_PIERS of MIDAS_KOPRU)
+Private Const TOL_SAX As Double = 0.05               ' N/mm2, small model against the full run
+Private Const TOL_MM As Double = 0.01                ' mm
+Private mShort As Boolean, mAsk As Boolean, mPage3 As Boolean, mPj As String   ' short run; questions allowed; test: draw page 3 over pasted pictures; db/PJCF
+Private p3() As Double   ' page 3, kN/m2 per element end: 1 / 2 LM71 max / min, 3 TU+, 4 TU-, 5 worst tension stage, 6 worst compression stage
+Private dNm() As String, dN As Long   ' shapes of the drawing
+Private dPre As String
+Private mSmall As Boolean, mFull As Object           ' small model; record of the full run: key -> fields of its line
 Private mRec As String, mPlay As String, mSeq As Long
 
 ' rail element ends: index k = (element index - 1) * 2 + 1 (end I) or + 2 (end J)
@@ -89,6 +111,7 @@ Private tuP() As Double, tuN() As Double, lmMax() As Double, lmMin() As Double
 Private nId() As Long, nN As Long, ndIx As Object
 Private nX() As Double, nY() As Double, tX() As Double, tY() As Double
 Private wNm() As String, nW As Long
+Private cNm() As String, nCb As Long        ' combined stages (<window>_TP / _TM); 0 = separate run, values are added
 Private nKind() As Long, pairIx() As Long   ' kind: t = rail node of track t, -t = track node, 0 = deck end
 Private mDeGr As String, hasTUp As Boolean, hasTUn As Boolean
 Private uX() As Double, uY() As Double
@@ -108,7 +131,7 @@ Private mDiag As Double       ' diagram scale of a rail stress capture (1; page 
 Public Sub MIDAS_RTI_OKU()
     Dim msg As String
     On Error GoTo Fail
-    mRec = "": mPlay = "": mSeq = 0
+    mRec = "": mPlay = "": mSeq = 0: mPage3 = False
     ' field islem: 1 read + pictures, 2 pictures only (windows from RTI_SONUC), 3 read only
     mPics = (UiIdx("islem", 1) <> 3): mOnly = (UiIdx("islem", 1) = 2)
     mResW = ResWidth(UiIdx("res", 1))
@@ -124,7 +147,7 @@ End Sub
 ' live run that also saves every request and answer to folder (for the offline test)
 Public Function MIDAS_RTI_RECORD(ByVal folder As String, Optional ByVal withPics As Boolean = False, Optional ByVal resW As Long = 4000, Optional ByVal onlyPics As Boolean = False) As String
     On Error GoTo Fail
-    mRec = folder: mPlay = "": mSeq = 0: mPics = withPics Or onlyPics: mOnly = onlyPics: mResW = resW: mDiag = 1
+    mRec = folder: mPlay = "": mSeq = 0: mPage3 = False: mPics = withPics Or onlyPics: mOnly = onlyPics: mResW = resW: mDiag = 1
     MIDAS_RTI_RECORD = RunAll(False)
     mRec = ""
     Exit Function
@@ -135,8 +158,9 @@ Fail:
 End Function
 
 ' offline run on a folder saved by MIDAS_RTI_RECORD (pictures: only the requests are listed)
-Public Function MIDAS_RTI_TEST(ByVal folder As String, Optional ByVal withPics As Boolean = False, Optional ByVal resW As Long = 4000, Optional ByVal onlyPics As Boolean = False) As String
+Public Function MIDAS_RTI_TEST(ByVal folder As String, Optional ByVal withPics As Boolean = False, Optional ByVal resW As Long = 4000, Optional ByVal onlyPics As Boolean = False, Optional ByVal page3 As Boolean = False) As String
     On Error GoTo Fail
+    mPage3 = page3       ' True: page 3 is drawn also over pictures pasted by hand (test copies only)
     mPlay = folder: mRec = "": mSeq = 0: mPics = withPics Or onlyPics: mOnly = onlyPics: mResW = resW: mDiag = 1
     MIDAS_RTI_TEST = RunAll(False)
     mPlay = ""
@@ -186,19 +210,37 @@ Private Function RunAll(ByVal ask As Boolean) As String
         End If
     End If
     tag = ModelTag(pj)
+    mAsk = ask: mPj = pj
+    If InStr(1, pj, "RTI combined ranking step", vbBinaryCompare) > 0 Then RunAll = "STOPPED: this is the first model of the short ranked run, it only ranks the train positions. Open the second one (without _SIRALAMA). Nothing was written.": Exit Function
+    mShort = (InStr(1, pj, "RTI combined short run", vbBinaryCompare) > 0)
+    If mShort Then tag = tag & " (" & JStr(pj, "FILE_NAME") & ")"
 
+    mSmall = (InStr(1, pj, "RTI combined small", vbBinaryCompare) > 0)
+    If mSmall And Not mOnly Then
+        If Not ReadFullRecord(pj, msg) Then RunAll = "STOPPED: " & msg: Exit Function
+    End If
+    If mShort And Not mOnly Then
+        If Not ReadRankRecord(pj, msg) Then RunAll = "STOPPED: " & msg: Exit Function
+    End If
     ReadGeometry
     If mOnly Then RunAll = PicturesOnly(ask, pj): Application.StatusBar = False: Exit Function
     ReadStages
+    If nCb > 0 And Not mSmall And Not mShort And PierCount() > BIG_PIERS Then
+        Application.StatusBar = False
+        RunAll = "STOPPED: this is the full combined model of a bridge with " & PierCount() & " piers. Above " & BIG_PIERS & " piers make the small model first: MIDAS_KOPRU, live load entry 'K" & ChrW(252) & ChrW(231) & ChrW(252) & "k model', then run this on the small model, or use the short ranked run. Nothing was written."
+        Exit Function
+    End If
     If ask Then
-        If UiMsg("RTI results: " & nEl & " rail elements, " & (nN) & " nodes, " & nW & " windows." & vbCrLf & _
-                 "Reading takes several minutes and keeps Civil NX busy." & IIf(mPics, vbCrLf & "Then 2 model pictures go into " & FigName() & ", and 5 labelled places for the rail stress pictures pasted by hand: Civil NX shows each view.", "") & vbCrLf & "Continue?", vbYesNo + vbQuestion, MSG_TITLE) <> vbYes Then
+        If UiMsg("RTI results: " & nEl & " rail elements, " & (nN) & " nodes, " & nW & " windows" & IIf(nCb > 0, ", " & nCb & " combined stages", "") & "." & vbCrLf & _
+                 "Reading takes several minutes and keeps Civil NX busy." & IIf(mPics, vbCrLf & "Then 2 model pictures go into " & FigName() & IIf(nCb > 0, ", and page 3 is drawn from the values", ", and 5 labelled places for the rail stress pictures pasted by hand") & ": Civil NX shows each view.", "") & vbCrLf & "Continue?", vbYesNo + vbQuestion, MSG_TITLE) <> vbYes Then
             RunAll = "Stopped: nothing was written.": Exit Function
         End If
     End If
     ReadRailStress
     ReadWindowDisp
     msg = Evaluate_(ballast, tag)
+    If Left$(msg, 7) = "STOPPED" Then RunAll = msg: Application.StatusBar = False: Exit Function
+    If mShort Then msg = msg & vbCrLf & RankText()
     If mPics Then msg = msg & vbCrLf & Pictures()
     Application.StatusBar = False
     RunAll = msg & vbCrLf & "  Read time " & Format$((Timer - t0) / 60#, "0.0") & " min."
@@ -341,6 +383,7 @@ Private Sub ReadStages()
     If Not Api("GET", "db/STAG", "", s) Then Err.Raise vbObjectError + 12, , "No construction stages in the model. " & Left$(s, 200)
     s = Compact(s)
     nW = 0: ReDim wNm(1 To 1)
+    nCb = 0: ReDim cNm(1 To 1)
     hasTUp = False: hasTUn = False
     p = 1
     Do
@@ -353,7 +396,11 @@ Private Sub ReadStages()
             Case "TU-": hasTUn = True
             Case "END"
             Case Else
-                If Left$(nm, 3) <> "LL_" Then
+                If Right$(nm, 3) = "_TP" Or Right$(nm, 3) = "_TM" Then
+                    nCb = nCb + 1
+                    If nCb > UBound(cNm) Then ReDim Preserve cNm(1 To 2 * nCb)
+                    cNm(nCb) = nm
+                ElseIf Left$(nm, 3) <> "LL_" Then
                     nW = nW + 1
                     ReDim Preserve wNm(1 To nW)
                     wNm(nW) = nm
@@ -372,6 +419,7 @@ Private Sub ReadRailStress()
     ReDim fMax(1 To 2 * nEl): ReDim fMin(1 To 2 * nEl): ReDim fMaxW(1 To 2 * nEl): ReDim fMinW(1 To 2 * nEl)
     ReDim tuP(1 To 2 * nEl): ReDim tuN(1 To 2 * nEl): ReDim lmMax(1 To 2 * nEl): ReDim lmMin(1 To 2 * nEl)
     For k = 1 To 2 * nEl: fMax(k) = -BIG: fMin(k) = BIG: Next k
+    If nCb > 0 Then ReadCombinedStress: Exit Sub
     For w = 1 To nW: steps = steps & IIf(w = 1, "", ",") & """" & wNm(w) & ":001(last)""": Next w
 
     ' windows
@@ -419,6 +467,37 @@ Private Sub ReadRailStress()
     Next i0
 End Sub
 
+' combined run: largest and smallest rail stress of the combined stages, per element end. The stage names go in
+' parts, so one request stays below CHUNK_ROWS rows; every value must have come at the end
+Private Sub ReadCombinedStress()
+    Dim i0 As Long, i1 As Long, w0 As Long, w1 As Long, w As Long, stp As Long, chunk As Long, steps As String, body As String, resp As String, d As Variant, n As Long, r As Long, k As Long, v As Double, got As Double, nReq As Long, iReq As Long
+    stp = 400: If stp > nCb Then stp = nCb
+    chunk = CHUNK_ROWS \ (2 * stp): If chunk < 1 Then chunk = 1
+    nReq = ((nCb - 1) \ stp + 1) * ((nEl - 1) \ chunk + 1)
+    For w0 = 1 To nCb Step stp
+        w1 = Min_(w0 + stp - 1, nCb)
+        steps = ""
+        For w = w0 To w1: steps = steps & IIf(w = w0, "", ",") & """" & cNm(w) & ":001(last)""": Next w
+        For i0 = 1 To nEl Step chunk
+            i1 = Min_(i0 + chunk - 1, nEl)
+            Note 10 + 58 * iReq / nReq, "read rail stress, combined stages: " & iReq + 1 & " / " & nReq
+            iReq = iReq + 1
+            body = StressBody(i0, i1, """OPT_CS"":true,""LOAD_CASE_NAMES"":[""Summation(CS)""],""STAGE_STEP"":[" & steps & "]")
+            If Not Api("POST", "post/TABLE", body, resp) Then Err.Raise vbObjectError + 13, , "Rail stress of the combined stages could not be read (has the model been analysed?). " & Left$(resp, 300)
+            d = TableData(resp, Array("Elem", "Stage", "Part", "Axial"), n)
+            For r = 1 To n
+                k = EndIx(d(r, 0), d(r, 2))
+                If k > 0 Then
+                    v = Val(d(r, 3)): got = got + 1
+                    If v > fMax(k) Then fMax(k) = v: fMaxW(k) = d(r, 1)
+                    If v < fMin(k) Then fMin(k) = v: fMinW(k) = d(r, 1)
+                End If
+            Next r
+        Next i0
+    Next w0
+    If got <> 2# * nEl * nCb Then Err.Raise vbObjectError + 13, , "Combined stages: " & got & " rail stress values came, " & 2# * nEl * nCb & " expected (analysis not finished?). Nothing was written."
+End Sub
+
 Private Function StressBody(ByVal i1 As Long, ByVal i2 As Long, ByVal tail As String) As String
     Dim i As Long, keys As String
     For i = i1 To i2: keys = keys & IIf(i = i1, "", ",") & eId(i): Next i
@@ -436,7 +515,7 @@ End Function
 ' ---- displacements in the windows ----
 Private Sub ReadWindowDisp()
     Dim i0 As Long, chunk As Long, i As Long, keys As String, resp As String, body As String, steps As String
-    Dim d As Variant, n As Long, r As Long, k As Long, w As Long, wIx As Object
+    Dim d As Variant, n As Long, r As Long, k As Long, w As Long, wIx As Object, got As Double
     Set wIx = CreateObject("Scripting.Dictionary")
     For w = 1 To nW: wIx(wNm(w)) = w: steps = steps & IIf(w = 1, "", ",") & """" & wNm(w) & ":001(last)""": Next w
     ReDim uX(1 To nN, 1 To nW): ReDim uY(1 To nN, 1 To nW)
@@ -453,10 +532,11 @@ Private Sub ReadWindowDisp()
             k = ndIx(CLng(Val(d(r, 0))))
             If wIx.Exists(d(r, 1)) Then
                 w = wIx(d(r, 1))
-                uX(k, w) = Val(d(r, 2)): uY(k, w) = Val(d(r, 3))
+                uX(k, w) = Val(d(r, 2)): uY(k, w) = Val(d(r, 3)): got = got + 1
             End If
         Next r
     Next i0
+    If mShort And got <> CDbl(nN) * nW Then Err.Raise vbObjectError + 14, , "Displacements: " & got & " values came, " & CDbl(nN) * nW & " expected. Nothing was written."
 End Sub
 
 ' ---- the values ----
@@ -474,6 +554,12 @@ Private Function Evaluate_(ByVal ballast As Boolean, ByVal tag As String) As Str
     gTenE = 0: gCmpE = 0: gTenWin = "": gCmpWin = "": gDbAx = "": gDhAx = "": gDaAx = ""
     For k = 1 To 2 * nEl
         If fMax(k) = -BIG Then fMax(k) = 0: fMin(k) = 0
+        If nCb > 0 Then
+            ' one stage holds every load: nothing to add
+            If fMax(k) > best Then best = fMax(k): bk = k: bj = 3
+            If fMin(k) < worst Then worst = fMin(k): wk = k: wj = 1
+            GoTo NextK
+        End If
         s(1) = fMin(k) + tuP(k) + lmMin(k)
         s(2) = fMin(k) + tuN(k) + lmMin(k)
         s(3) = fMax(k) + lmMax(k) + tuP(k)
@@ -482,6 +568,7 @@ Private Function Evaluate_(ByVal ballast As Boolean, ByVal tag As String) As Str
             If s(j) > best Then best = s(j): bk = k: bj = j
             If s(j) < worst Then worst = s(j): wk = k: wj = j
         Next j
+NextK:
     Next k
 
     ' deck ends: label -> node index
@@ -542,13 +629,22 @@ Private Function Evaluate_(ByVal ballast As Boolean, ByVal tag As String) As Str
     Next ax
 
     gDbWin = dBw: gDaWin = dAw
+    If mSmall Then
+        Evaluate_ = FullDiff(best / 1000#, worst / 1000#, dB * 1000#, dU * 1000#, dA * 1000#, ballast)
+        If Evaluate_ <> "" Then Exit Function
+    End If
+    If nCb > 0 And (mPics Or mShort) Then
+        Evaluate_ = ReadPage3(best, worst)
+        If Evaluate_ = "" And mShort Then Evaluate_ = ShortDiff(dB * 1000#, dU * 1000#, dA * 1000#, ballast)
+        If Evaluate_ <> "" Then Evaluate_ = "STOPPED: " & Evaluate_ & vbCrLf & "Nothing was written.": Exit Function
+    End If
     ' write
     sTxt = Array("", "pencere min + TU+ + LM71 min", "pencere min + TU- + LM71 min", "pencere maks + LM71 maks + TU+", "pencere maks + LM71 maks + TU-")
     Set ws = ThisWorkbook.Worksheets(OUT_SHEET)
     ResultBlock().Range("C3:E9").ClearContents
-    ResultBlock().Cells(1, 1).Value = "MIDAS: " & tag & " / " & Format$(Now, "yyyy-mm-dd hh:nn") & " / " & nW & " pencere, " & nEl & " ray eleman" & ChrW(305)
-    PutRow ws, 5, best / 1000#, EndText(bk), IIf(bj <= 2, fMinW(bk), fMaxW(bk)) & ": " & sTxt(bj)
-    PutRow ws, 6, worst / 1000#, EndText(wk), IIf(wj <= 2, fMinW(wk), fMaxW(wk)) & ": " & sTxt(wj)
+    ResultBlock().Cells(1, 1).Value = "MIDAS: " & tag & " / " & Format$(Now, "yyyy-mm-dd hh:nn") & " / " & IIf(mSmall, FullStamp(), "") & ShortStamp() & nW & " pencere, " & IIf(nCb > 0, nCb & " birle" & ChrW(351) & "ik a" & ChrW(351) & "ama, ", "") & nEl & " ray eleman" & ChrW(305)
+    PutRow ws, 5, best / 1000#, EndText(bk), IIf(bj <= 2, fMinW(bk), fMaxW(bk)) & ": " & IIf(nCb > 0, CbWhat(fMaxW(bk)), sTxt(bj))
+    PutRow ws, 6, worst / 1000#, EndText(wk), IIf(wj <= 2, fMinW(wk), fMaxW(wk)) & ": " & IIf(nCb > 0, CbWhat(fMinW(wk)), sTxt(wj))
     PutRow ws, 7, dB * 1000#, dBe, dBw
     PutRow ws, 8, dH * 1000#, dHe, "LM71 zarf" & ChrW(305) & ", " & ChrW(252) & "st s" & ChrW(305) & "n" & ChrW(305) & "r"
     PutRow ws, 9, dV * 1000#, dVe, "LM71 zarf" & ChrW(305) & ", " & ChrW(252) & "st s" & ChrW(305) & "n" & ChrW(305) & "r"
@@ -558,10 +654,565 @@ Private Function Evaluate_(ByVal ballast As Boolean, ByVal tag As String) As Str
     End If
     Application.Calculate
 
-    Evaluate_ = "Done: RTI results written to " & OUT_SHEET & " (" & nW & " windows, " & nEl & " rail elements, " & deK.Count & " axes)." & vbCrLf & _
+    Evaluate_ = "Done: RTI results written to " & OUT_SHEET & " (" & nW & " windows, " & IIf(nCb > 0, nCb & " combined stages, ", "") & nEl & " rail elements, " & deK.Count & " axes)." & vbCrLf & _
         "  Rail stress  max " & Format$(best / 1000#, "0.00") & " / min " & Format$(worst / 1000#, "0.00") & " N/mm2" & vbCrLf & _
         "  dB " & Format$(dB * 1000#, "0.000") & " mm, dH " & Format$(dH * 1000#, "0.000") & " mm, dV " & Format$(dV * 1000#, "0.000") & " mm" & vbCrLf & _
         IIf(ballast, "  du " & Format$(dU * 1000#, "0.000") & " mm, dabs " & Format$(dA * 1000#, "0.000") & " mm", "  Slab track: du and dabs are not checked (left empty).")
+    If mSmall Then Evaluate_ = Evaluate_ & vbCrLf & "  Small model: equal to the full run (all " & mFull("STAGES")(1) & " stages searched)." & vbCrLf & _
+        "  Full run, for information only: dV braking " & Format$(Val(mFull("DV")(1)), "0.000") & " mm (" & mFull("DV")(2) & "); combined stages dV " & Format$(Val(mFull("DVC")(1)), "0.000") & " mm (" & mFull("DVC")(2) & "), dH " & Format$(Val(mFull("DHC")(1)), "0.000") & " mm (" & mFull("DHC")(2) & ")."
+End Function
+
+' ---- small model (MIDAS_KOPRU 2026-12-21b2) ----
+' piers of the model: every pier has a deck end on its left
+Private Function PierCount() As Long
+    Dim nm As Variant
+    For Each nm In GroupNames(mDeGr, "DE_P")
+        If Right$(nm, 2) = "_L" Then PierCount = PierCount + 1
+    Next nm
+End Function
+
+' record of the full run beside the model: lines key|value|stage|place. A recording keeps a copy for the replay
+Private Function ReadFullRecord(ByVal pj As String, ByRef msg As String) As Boolean
+    Dim f As String, s As String, ln As Variant, a As Variant, k As Variant
+    If mPlay <> "" Then
+        f = mPlay & "\small_record.txt"
+    Else
+        f = Replace(JStr(pj, "DIR"), "\\", "\")
+        If Right$(f, 1) <> "\" Then f = f & "\"
+        f = f & JStr(pj, "FILE_NAME") & "_TAM.txt"
+    End If
+    If Not CreateObject("Scripting.FileSystemObject").FileExists(f) Then msg = "the small model needs the values of its full run, but there is no file " & f & ". Nothing was written.": Exit Function
+    s = Replace(ReadUtf8(f), ChrW(&HFEFF), "")
+    Set mFull = CreateObject("Scripting.Dictionary")
+    For Each ln In Split(Replace(s, vbCr, ""), vbLf)
+        a = Split(ln, "|")
+        If UBound(a) >= 1 Then mFull(a(0)) = a
+    Next ln
+    For Each k In Array("RTI_TAM_COZUM", "STAGES", "SAXMAX", "SAXMIN", "DB", "DV", "DU", "DABS", "DVC", "DHC")
+        If Not mFull.Exists(k) Then msg = "the file " & f & " has no line " & k & ". Nothing was written.": Exit Function
+        If k <> "RTI_TAM_COZUM" And UBound(mFull(k)) < 3 Then msg = "the line " & k & " of " & f & " is not complete. Nothing was written.": Exit Function
+    Next k
+    If mRec <> "" Then WriteUtf8 mRec & "\small_record.txt", s
+    ReadFullRecord = True
+End Function
+
+' "" when the small model gives the values of the full run
+Private Function FullDiff(ByVal sMax As Double, ByVal sMin As Double, ByVal b As Double, ByVal u As Double, ByVal da As Double, ByVal ballast As Boolean) As String
+    Dim s As String
+    s = OneDiff("SAXMAX", "rail stress max", sMax, TOL_SAX) & OneDiff("SAXMIN", "rail stress min", sMin, TOL_SAX) & OneDiff("DB", "dB", b, TOL_MM)
+    If ballast Then s = s & OneDiff("DU", "du", u, TOL_MM) & OneDiff("DABS", "dabs", da, TOL_MM)
+    If s <> "" Then FullDiff = "STOPPED: the small model does not give the values of the full run. Nothing was written." & s & vbCrLf & "Were the inputs, or one of the two models, changed after the full run?"
+End Function
+
+Private Function OneDiff(ByVal key As String, ByVal what As String, ByVal v As Double, ByVal tol As Double) As String
+    Dim f As Double
+    f = Val(mFull(key)(1))
+    If Abs(v - f) > tol Then OneDiff = vbCrLf & "  " & what & ": " & Format$(v, "0.000") & " here, " & Format$(f, "0.000") & " in the full run (" & mFull(key)(2) & ")"
+End Function
+
+' stamp: every train position was searched in the full run, this model holds the governing stages
+Private Function FullStamp() As String
+    If Not mSmall Then Exit Function          ' IIf works out both of its values
+    FullStamp = "t" & ChrW(252) & "m tren konumlar" & ChrW(305) & " tam " & ChrW(231) & ChrW(246) & "z" & ChrW(252) & "mde arand" & ChrW(305) & " (" & mFull("STAGES")(1) & " a" & ChrW(351) & "ama: " & mFull("STAGES")(2) & " fren, " & _
+        mFull("STAGES")(3) & " birle" & ChrW(351) & "ik), en elveri" & ChrW(351) & "siz a" & ChrW(351) & "amalar bu modelde: "
+End Function
+
+' ---- short ranked run (MIDAS_KOPRU 2026-12-22b) ----
+' record of the first model beside the second: DB / DV / DU / DABS / TUP / TUN, and the two lists T:<position>|place|sum, C:...
+Private Function ReadRankRecord(ByVal pj As String, ByRef msg As String) As Boolean
+    Dim f As String, s As String, ln As Variant, a As Variant, k As Variant
+    If mPlay <> "" Then
+        f = mPlay & "\short_record.txt"
+    Else
+        f = Replace(JStr(pj, "DIR"), "\\", "\")
+        If Right$(f, 1) <> "\" Then f = f & "\"
+        f = f & JStr(pj, "FILE_NAME") & "_SIRA.txt"
+    End If
+    If Not CreateObject("Scripting.FileSystemObject").FileExists(f) Then msg = "the short run needs the lists of its first model, but there is no file " & f & ". Nothing was written.": Exit Function
+    s = Replace(ReadUtf8(f), ChrW(&HFEFF), "")
+    Set mFull = CreateObject("Scripting.Dictionary")
+    For Each ln In Split(Replace(s, vbCr, ""), vbLf)
+        a = Split(ln, "|")
+        If UBound(a) >= 1 Then mFull(a(0)) = a
+    Next ln
+    For Each k In Array("RTI_KISA_COZUM", "STAGES", "N", "DB", "DU", "DABS", "TUP", "TUN")
+        If Not mFull.Exists(k) Then msg = "the file " & f & " has no line " & k & ". Nothing was written.": Exit Function
+        If k <> "RTI_KISA_COZUM" And k <> "N" And UBound(mFull(k)) < 2 Then msg = "the line " & k & " of " & f & " is not complete. Nothing was written.": Exit Function
+    Next k
+    If mRec <> "" Then WriteUtf8 mRec & "\short_record.txt", s
+    ReadRankRecord = True
+End Function
+
+' "" when the second model gives the values of the first one where both have the stage
+Private Function ShortDiff(ByVal b As Double, ByVal u As Double, ByVal da As Double, ByVal ballast As Boolean) As String
+    Dim s As String, q As Long, k As Long, hi As Double, lo As Double, key As String
+    s = OneDiff("DB", "dB", b, TOL_MM)
+    If ballast Then s = s & OneDiff("DU", "du", u, TOL_MM) & OneDiff("DABS", "dabs", da, TOL_MM)
+    For q = 3 To 4
+        hi = -BIG: lo = BIG: key = IIf(q = 3, "TUP", "TUN")
+        For k = 1 To 2 * nEl
+            If p3(q, k) > hi Then hi = p3(q, k)
+            If p3(q, k) < lo Then lo = p3(q, k)
+        Next k
+        If Abs(hi / 1000# - Val(mFull(key)(1))) > TOL_SAX Or Abs(lo / 1000# - Val(mFull(key)(2))) > TOL_SAX Then s = s & vbCrLf & "  rail stress " & IIf(q = 3, "TU+", "TU-") & ": " & Format$(hi / 1000#, "0.00") & " / " & Format$(lo / 1000#, "0.00") & " here, " & mFull(key)(1) & " / " & mFull(key)(2) & " in the first model"
+    Next q
+    If s <> "" Then ShortDiff = "the second model of the short run does not give the values of the first one." & Replace(s, "in the full run", "in the first model") & vbCrLf & "Were the inputs, or one of the two models, changed after the ranking?"
+End Function
+
+' place of a governing stage in its list: 0 = acceleration (no list), -1 = not chosen by the list of its sign
+Private Function RankOf(ByVal nm As String, ByVal tension As Boolean) As Long
+    Dim k As String
+    If InStr(nm, "_T_T") > 0 Then Exit Function
+    RankOf = -1
+    If Right$(nm, 3) <> IIf(tension, "_TM", "_TP") Then Exit Function
+    k = IIf(tension, "T:", "C:") & Left$(nm, Len(nm) - 3)
+    If mFull.Exists(k) Then RankOf = CLng(Val(mFull(k)(1)))
+End Function
+
+Private Function RankText() As String
+    Dim i As Long, r As Long, s As String, w As String, nm As String
+    For i = 1 To 2
+        nm = IIf(i = 1, gTenWin, gCmpWin): r = RankOf(nm, i = 1)
+        s = s & IIf(i = 1, "tension ", ", compression ") & nm & IIf(r > 0, " place " & r, IIf(r = 0, " (acceleration, by rule)", " (not from its own list)"))
+        If r > RANK_LOW Then w = w & vbCrLf & "  ! WARNING: " & nm & " stands at place " & r & " of its list, below " & RANK_LOW & ": the ranking is weak for this bridge. Take more positions or make the full run."
+        If r < 0 Then w = w & vbCrLf & "  ! WARNING: " & nm & " governs but was chosen for the other sign: the ranking is weak for this bridge. Take more positions or make the full run."
+    Next i
+    RankText = "  Short run: " & mFull("STAGES")(2) & " positions ranked, first " & mFull("N")(1) & " of each list solved. Governing: " & s & "." & w
+End Function
+
+Private Function ShortStamp() As String
+    Dim a As Long, b As Long
+    If Not mShort Then Exit Function
+    a = RankOf(gTenWin, True): b = RankOf(gCmpWin, False)
+    ShortStamp = UTxt("k\u0131sa ko\u015Fu: ") & mFull("STAGES")(2) & UTxt(" fren konumu s\u0131raland\u0131, her listeden ilk ") & mFull("N")(1) & UTxt(" konum \u00E7\u00F6z\u00FCld\u00FC (\u00E7ekme ") & IIf(a > 0, a & UTxt(". s\u0131ra"), IIf(a = 0, "ivme", UTxt("liste d\u0131\u015F\u0131"))) & UTxt(", bas\u0131n\u00E7 ") & IIf(b > 0, b & UTxt(". s\u0131ra"), IIf(b = 0, "ivme", UTxt("liste d\u0131\u015F\u0131"))) & "): "
+End Function
+
+' ============================================================================
+'  PAGE 3 (owner 2026-12-22: 'lets do the drawing instead of figures'; layout B, order LM71, TU+, TU-, worst tension,
+'  worst compression). Combined models only: axial rail stress along the bridge, drawn from the values read, one group of
+'  shapes. The largest and smallest value of the two worst diagrams must equal D5 / D6 of RTI_SONUC.
+' ============================================================================
+Private Function IsComb() As Boolean
+    IsComb = (Right$(gTenWin, 3) = "_TP" Or Right$(gTenWin, 3) = "_TM") And (Right$(gCmpWin, 3) = "_TP" Or Right$(gCmpWin, 3) = "_TM")
+End Function
+
+' \uXXXX -> letter
+Private Function UTxt(ByVal s As String) As String
+    Dim p As Long
+    p = InStr(s, "\u")
+    Do While p > 0
+        s = Left$(s, p - 1) & ChrW(CLng("&H" & Mid$(s, p + 2, 4))) & Mid$(s, p + 6)
+        p = InStr(p, s, "\u")
+    Loop
+    UTxt = s
+End Function
+
+' values of the five diagrams; best / worst = D5 / D6 in kN/m2; "" = all there and equal to them
+Private Function ReadPage3(ByVal best As Double, ByVal worst As Double) As String
+    Dim nm(3 To 6) As String, steps As String, nS As Long, q As Long, i0 As Long, i1 As Long, chunk As Long, resp As String, d As Variant, n As Long, r As Long, k As Long, v As Double, got As Double, gotM As Double, hi As Double, lo As Double
+    ReDim p3(1 To 6, 1 To 2 * nEl)
+    nm(3) = "TU+": nm(4) = "TU-": nm(5) = gTenWin: nm(6) = gCmpWin
+    For q = 3 To 6
+        If Not (q = 6 And nm(6) = nm(5)) Then nS = nS + 1: steps = steps & IIf(steps = "", "", ",") & """" & nm(q) & ":001(last)"""
+    Next q
+    chunk = CHUNK_ROWS \ 8
+    For i0 = 1 To nEl Step chunk
+        i1 = Min_(i0 + chunk - 1, nEl)
+        Note 96, "read rail stress for page 3: elements " & i0 & "-" & i1
+        If Not Api("POST", "post/TABLE", StressBody(i0, i1, """OPT_CS"":true,""LOAD_CASE_NAMES"":[""Summation(CS)""],""STAGE_STEP"":[" & steps & "]"), resp) Then ReadPage3 = "the rail stress of page 3 could not be read. " & Left$(resp, 300): Exit Function
+        d = TableData(resp, Array("Elem", "Stage", "Part", "Axial"), n)
+        For r = 1 To n
+            k = EndIx(d(r, 0), d(r, 2))
+            If k > 0 Then
+                For q = 3 To 6
+                    If d(r, 1) = nm(q) Then p3(q, k) = Val(d(r, 3)): If Not (q = 6 And nm(6) = nm(5)) Then got = got + 1
+                Next q
+            End If
+        Next r
+        If Not Api("POST", "post/TABLE", StressBody(i0, i1, """LOAD_CASE_NAMES"":[""LM71(MV:max)"",""LM71(MV:min)""]"), resp) Then ReadPage3 = "no LM71 moving load rail stress. " & Left$(resp, 300): Exit Function
+        d = TableData(resp, Array("Elem", "Load", "Part", "Axial"), n)
+        For r = 1 To n
+            k = EndIx(d(r, 0), d(r, 2))
+            If k > 0 Then
+                If InStr(1, d(r, 1), "max", vbTextCompare) > 0 Then
+                    p3(1, k) = Val(d(r, 3)): gotM = gotM + 1
+                ElseIf InStr(1, d(r, 1), "min", vbTextCompare) > 0 Then
+                    p3(2, k) = Val(d(r, 3)): gotM = gotM + 1
+                End If
+            End If
+        Next r
+    Next i0
+    If got <> 2# * nEl * nS Then ReadPage3 = "page 3: " & got & " stage values came, " & 2# * nEl * nS & " expected.": Exit Function
+    If gotM <> 4# * nEl Then ReadPage3 = "page 3: " & gotM & " LM71 values came, " & 4# * nEl & " expected.": Exit Function
+    hi = -BIG: lo = BIG
+    For k = 1 To 2 * nEl
+        If p3(5, k) > hi Then hi = p3(5, k)
+        If p3(6, k) < lo Then lo = p3(6, k)
+    Next k
+    If Abs(hi - best) > 1 Or Abs(lo - worst) > 1 Then ReadPage3 = "page 3: the worst stages give " & Format$(hi / 1000#, "0.000") & " / " & Format$(lo / 1000#, "0.000") & " N/mm2, the sheet has " & Format$(best / 1000#, "0.000") & " / " & Format$(worst / 1000#, "0.000") & "."
+End Function
+
+' limit beside the value in the RTI sheet: column O of the row whose column K reads RTI_SONUC cell adr
+Private Function LimitOf(ByVal adr As String, ByVal def As Double) As Double
+    Dim c As Range, ws As Worksheet
+    LimitOf = def
+    On Error Resume Next
+    Set ws = ThisWorkbook.Names("M_RTI_SAYFA").RefersToRange.Worksheet
+    If ws Is Nothing Then Exit Function
+    Set c = ws.Columns("K").Find(What:=OUT_SHEET & "!" & adr, LookIn:=xlFormulas, LookAt:=xlPart)
+    If c Is Nothing Then Exit Function
+    If VarType(c.Offset(0, 4).Value) = vbDouble Then If c.Offset(0, 4).Value > 0 Then LimitOf = c.Offset(0, 4).Value
+End Function
+
+' frame of the drawing: the white page of the last drawing (also after it was moved), else the pictures as they stand now.
+' The frame kept in the alternative text is not used: it is wrong after the pictures were moved. Never over the caption row
+Private Function DrawFrame(ws As Worksheet, ByVal capRow As Long) As Variant
+    Dim shp As Shape, fr As Variant, b As Double, t As Double
+    For Each shp In ws.Shapes
+        If shp.Type = msoGroup And Left$(shp.Name, Len(DRAW_PREFIX & "3_")) = DRAW_PREFIX & "3_" Then
+            With shp.GroupItems(1)
+                fr = Array(CDbl(.Left), CDbl(.Top), CDbl(.Width), CDbl(.Height))
+            End With
+            Exit For
+        End If
+    Next shp
+    If IsEmpty(fr) Then fr = PageFrame(ws, 3, capRow, False)
+    If IsEmpty(fr) Then Exit Function
+    b = ws.Rows(capRow).Top - 2: t = ws.Rows(capRow - 27).Top
+    If fr(1) + fr(3) > b Then fr(1) = b - fr(3)
+    If fr(1) < t Then fr(1) = t: If fr(3) > b - t Then fr(3) = b - t
+    DrawFrame = fr
+End Function
+
+Private Function DrawPage3(ws As Worksheet, ByVal capRow As Long) As String
+    Dim fr As Variant, shp As Shape, old As New Collection, nHand As Long, r As Long, g As Shape, scr As Boolean
+    fr = DrawFrame(ws, capRow)
+    If IsEmpty(fr) Then DrawPage3 = "no picture on the page (rows " & capRow - 27 & "-" & capRow - 1 & "), nothing drawn": Exit Function
+    For Each shp In ws.Shapes
+        r = 0
+        On Error Resume Next
+        r = shp.TopLeftCell.Row
+        On Error GoTo 0
+        If Left$(shp.Name, Len(DRAW_PREFIX & "3_")) = DRAW_PREFIX & "3_" Or Left$(shp.Name, Len(LBL_PREFIX & "3_")) = LBL_PREFIX & "3_" Then
+            old.Add shp
+        ElseIf IsPic(shp) And (IsOurs(shp.Name, 3) Or (r >= capRow - 27 And r < capRow)) Then
+            ' a pasted picture, or a place that may have been filled by hand
+            old.Add shp: nHand = nHand + 1
+        End If
+    Next shp
+    If nHand > 0 And Not mPage3 Then
+        If Not mAsk Then DrawPage3 = nHand & " pictures pasted by hand are on the page: not drawn, nothing deleted": Exit Function
+        If UiMsg("Page 3 of " & ws.Name & " holds " & nHand & " pictures pasted by hand." & vbCrLf & vbCrLf & "YES = delete them and draw the five rail stress diagrams there." & vbCrLf & "NO = leave the page as it is.", vbYesNo + vbQuestion + vbDefaultButton2, MSG_TITLE) <> vbYes Then DrawPage3 = "left as it was (pictures pasted by hand)": Exit Function
+    End If
+    Note 98, "draw page 3"
+    scr = Application.ScreenUpdating
+    dN = 0: ReDim dNm(0 To 511)
+    dPre = "RTI_C3_" & Format$(Now, "yymmddhhnnss") & "_"      ' own names per run: the shapes inside the last drawing answer to their names too
+    On Error GoTo Bad
+    Application.ScreenUpdating = False
+    DrawAll ws, CDbl(fr(0)), CDbl(fr(1)), CDbl(fr(2)), CDbl(fr(3))
+    ReDim Preserve dNm(0 To dN - 1)
+    Set g = ws.Shapes.Range(dNm).Group
+    g.Name = DRAW_PREFIX & "3_1": g.Placement = 1: g.AlternativeText = FrameTag(fr)
+    For Each shp In old
+        shp.Delete
+    Next shp
+    Application.ScreenUpdating = scr
+    Exit Function
+Bad:
+    DrawPage3 = "not drawn (" & Err.Description & "); the page was not changed"
+    On Error Resume Next
+    For r = 0 To dN - 1: ws.Shapes(dNm(r)).Delete: Next r
+    Application.ScreenUpdating = scr
+End Function
+
+' stations along track t: the rail elements in order (o), their two ends (s1, s2), the rail nodes (nS: node -> station)
+Private Sub RailStations(ByVal t As Long, o() As Long, s1() As Double, s2() As Double, ByRef m As Long, nS As Object)
+    Dim nx As Object, isB As Object, e As Long, k As Long, a As Long, b As Long, s As Double, key As Variant, l As Double, cnt As Long
+    Set nx = CreateObject("Scripting.Dictionary"): Set isB = CreateObject("Scripting.Dictionary"): Set nS = CreateObject("Scripting.Dictionary")
+    For e = 1 To nEl
+        If eTrk(e) = t Then k = aeIx(eId(e)): nx(aeA(k)) = e: isB(aeB(k)) = 1: cnt = cnt + 1
+    Next e
+    ReDim o(1 To cnt): ReDim s1(1 To cnt): ReDim s2(1 To cnt)
+    m = 0: a = 0
+    For Each key In nx.keys
+        If Not isB.Exists(key) Then a = key: Exit For
+    Next key
+    nS(a) = 0#
+    Do While nx.Exists(a)
+        e = nx(a): b = aeB(aeIx(eId(e))): l = Sqr((gnX(gnIx(b)) - gnX(gnIx(a))) ^ 2 + (gnY(gnIx(b)) - gnY(gnIx(a))) ^ 2)
+        m = m + 1: If m > cnt Then Exit Do
+        o(m) = e: s1(m) = s: s = s + l: s2(m) = s: nS(b) = s: a = b
+    Loop
+    If m <> cnt Then Err.Raise vbObjectError + 21, , "the rail elements of track " & t & " are not one line"
+End Sub
+
+' the axes in order with their stations: the rail node nearest to the deck ends
+Private Sub AxisStations(nS As Object, lab() As String, st() As Double, ByRef n As Long)
+    Dim key As Variant, k As Variant, x As Double, y As Double, d As Double, bd As Double, bs As Double, i As Long, j As Long, ts As Double, tl As String
+    ReDim lab(1 To mDeK.Count): ReDim st(1 To mDeK.Count): n = 0
+    For Each key In mDeK.keys
+        If AxisPoint(CStr(key), x, y) Then
+            bd = BIG
+            For Each k In nS.keys
+                d = (gnX(gnIx(k)) - x) ^ 2 + (gnY(gnIx(k)) - y) ^ 2
+                If d < bd Then bd = d: bs = nS(k)
+            Next k
+            n = n + 1: lab(n) = key: st(n) = bs
+        End If
+    Next key
+    For i = 2 To n
+        ts = st(i): tl = lab(i): j = i - 1
+        Do While j >= 1
+            If st(j) <= ts Then Exit Do
+            st(j + 1) = st(j): lab(j + 1) = lab(j): j = j - 1
+        Loop
+        st(j + 1) = ts: lab(j + 1) = tl
+    Next i
+End Sub
+
+' the five strips in the frame l, t, w, h (points)
+Private Sub DrawAll(ws As Worksheet, ByVal l As Double, ByVal t As Double, ByVal w As Double, ByVal h As Double)
+    Dim i As Long, q As Long, k As Long, y As Double, f As Double, hh As Variant, big As Boolean, tt As String, trk As Long, r1 As Double, hi As Double, lo As Double, lT As Double, lC As Double, nT As Long, xl As Double, xr As Double, nm As String, br As String
+    lT = LimitOf("D5", 92): lC = LimitOf("D6", 72)
+    f = h / 404.1: hh = Array(58, 56, 56, 104, 104): y = t + 2 * f
+    xl = l + 24: xr = l + w - 36
+    For i = 1 To nEl
+        If eTrk(i) > nT Then nT = eTrk(i)
+    Next i
+    For q = 1 To 4
+        For k = 1 To 2 * nEl
+            If Abs(p3(q, k)) / 1000# > r1 Then r1 = Abs(p3(q, k)) / 1000#
+        Next k
+    Next q
+    For i = 5 To 6
+        For k = 1 To 2 * nEl
+            If p3(i, k) / 1000# > hi Then hi = p3(i, k) / 1000#
+            If p3(i, k) / 1000# < lo Then lo = p3(i, k) / 1000#
+        Next k
+    Next i
+    r1 = 1.5 * r1: If r1 < 10 Then r1 = 10
+    If hi < lT Then hi = lT
+    If lo > -lC Then lo = -lC
+    ' white page under the strips
+    DBox ws, l, t, w, h, RGB(255, 255, 255), 0, -1
+    DBox ws, xr - 118, t + 4 * f, 7, 4.6, RGB(37, 125, 224), 0.45, -1
+    DText ws, xr - 109, t + 1.5 * f, 40, 9, UTxt("\u00E7ekme (+)"), 6, False, 1, RGB(102, 102, 102)
+    DBox ws, xr - 72, t + 4 * f, 7, 4.6, RGB(236, 70, 71), 0.45, -1
+    DText ws, xr - 63, t + 1.5 * f, 40, 9, UTxt("bas\u0131n\u00E7 (\u2212)"), 6, False, 1, RGB(102, 102, 102)
+    DText ws, l + w - 66, t + 1.5 * f, 60, 9, UTxt("Sax (N/mm\u00B2)"), 6.2, False, 3, RGB(102, 102, 102)
+    For i = 1 To 5
+        big = (i >= 4)
+        Select Case i
+            Case 1: tt = UTxt("LM71 (hareketli y\u00FCk, dinamik katsay\u0131 dahil): en b\u00FCy\u00FCk / en k\u00FC\u00E7\u00FCk"): nm = "": trk = BigTrack(1, 2)
+            Case 2: tt = "TU+": trk = BigTrack(3, 3)
+            Case 3: tt = UTxt("TU\u2212"): trk = BigTrack(4, 4)
+            Case Else
+                nm = IIf(i = 4, gTenWin, gCmpWin): trk = eTrk(IIf(i = 4, gTenE, gCmpE))
+                br = IIf(InStr(nm, "_T_T") > 0, "ivme", "fren")
+                tt = UTxt(IIf(i = 4, "En b\u00FCy\u00FCk \u00E7ekme: ", "En b\u00FCy\u00FCk bas\u0131n\u00E7: ")) & nm & "  (" & br & UTxt(" + dinamik katsay\u0131s\u0131z LM71 + ") & IIf(Right$(nm, 3) = "_TP", "TU+", UTxt("TU\u2212")) & ")"
+        End Select
+        If nT > 1 Then tt = tt & ", hat " & trk
+        DText ws, xl, y - 1.5 * f, 420, 11, tt, 7, True, 1, RGB(25, 25, 25)
+        DrawStrip ws, i, trk, nm, xl, xr, y + 10.5 * f, y + (hh(i - 1) - IIf(big, 9.5, 2.5)) * f, IIf(big, hi + 20, r1), IIf(big, lo - 24, -r1), lT, lC
+        y = y + (hh(i - 1) + 5.4) * f
+    Next i
+End Sub
+
+' track that holds the largest absolute value of the sets q1 to q2
+Private Function BigTrack(ByVal q1 As Long, ByVal q2 As Long) As Long
+    Dim q As Long, k As Long, v As Double
+    v = -1
+    For q = q1 To q2
+        For k = 1 To 2 * nEl
+            If Abs(p3(q, k)) > v Then v = Abs(p3(q, k)): BigTrack = eTrk((k + 1) \ 2)
+        Next k
+    Next q
+End Function
+
+Private Sub DrawStrip(ws As Worksheet, ByVal i As Long, ByVal trk As Long, ByVal nm As String, ByVal xl As Double, ByVal xr As Double, ByVal yt As Double, ByVal yb As Double, ByVal vT As Double, ByVal vB As Double, ByVal lT As Double, ByVal lC As Double)
+    Dim o() As Long, s1() As Double, s2() As Double, m As Long, nS As Object, lab() As String, st() As Double, nA As Long, j As Long, k As Long, q As Long, e As Long, n As Long, px() As Double, py() As Double, pz() As Double, sL As Double, fx As Double, fy As Double, y0 As Double, v As Double, tk As Double, c As Long, big As Boolean
+    Dim hi As Double, lo As Double, eH As Long, eL As Long, sH As Double, sLo As Double, a As Variant, s As Double, x1 As Double, x2 As Double, dirn As Long, yy As Double, pl As String, sg As Long
+    Const INK As Long = 1644825, GREY As Long = 6710886
+    big = (i >= 4)
+    RailStations trk, o, s1, s2, m, nS
+    AxisStations nS, lab, st, nA
+    sL = s2(m): fx = (xr - xl) / sL: fy = (yb - yt) / (vT - vB): y0 = yt + vT * fy
+    ' embankments, axes, grid
+    If st(1) > 1 Then DBox ws, xl, yt, st(1) * fx, yb - yt, RGB(243, 243, 243), 0, -1
+    If sL - st(nA) > 1 Then DBox ws, xl + st(nA) * fx, yt, (sL - st(nA)) * fx, yb - yt, RGB(243, 243, 243), 0, -1
+    ReDim px(1 To 2 * nA): ReDim py(1 To 2 * nA)
+    For j = 1 To nA
+        px(2 * j - 1) = xl + st(j) * fx: px(2 * j) = px(2 * j - 1)
+        py(2 * j - 1) = IIf(j Mod 2 = 1, yb, yt): py(2 * j) = IIf(j Mod 2 = 1, yt, yb)
+    Next j
+    DPoly ws, px, py, 2 * nA, False, 0, 0, RGB(228, 228, 228), 0.45
+    tk = IIf(-vB >= 50, 50, IIf(-vB >= 25, 25, 10))
+    For v = tk * Int(vB / tk) To vT Step tk
+        If v > vB And v < vT Then
+            If Abs(v) > 0.001 Then DLine ws, xl, y0 - v * fy, xr, y0 - v * fy, RGB(221, 221, 221), 0.45, False
+            DText ws, xl - 24, y0 - v * fy - 4.5, 21.5, 9, IIf(v < 0, ChrW(8722), "") & Format$(Abs(v), "0"), 5.8, False, 3, GREY
+        End If
+    Next v
+    If big Then
+        ' train: braking or driving force on the rail toward +station (F) or - (B); same places as BuildWindows of MIDAS_KOPRU
+        a = Split(nm, "_"): pl = a(2): s = -1
+        For j = 1 To nA
+            If lab(j) = pl Then s = st(j)
+        Next j
+        If s < 0 And Left$(pl, 1) = "S" Then j = CLng(Val(Mid$(pl, 2))): If j >= 1 And j < nA Then s = (st(j) + st(j + 1)) / 2
+        If s < 0 Then Err.Raise vbObjectError + 21, , "train position " & nm & " not found on the axes"
+        sg = IIf(a(0) = "F", 1, -1)
+        If (a(0) = "F") = (a(1) = "BAS") Then x1 = s - TRAIN_L: x2 = s Else x1 = s: x2 = s + TRAIN_L
+        If x1 < 0 Then x1 = 0
+        If x2 > sL Then x2 = sL
+        x1 = xl + x1 * fx: x2 = xl + x2 * fx
+        DBox ws, x1, yt, x2 - x1, yb - yt, RGB(242, 166, 0), 0.87, -1
+        DLine ws, xl, y0 - lT * fy, xr, y0 - lT * fy, GREY, 0.9, True
+        DLine ws, xl, y0 + lC * fy, xr, y0 + lC * fy, GREY, 0.9, True
+        DText ws, xr + 1.5, y0 - lT * fy - 4.5, 36, 9, UTxt("s\u0131n\u0131r +") & Format$(lT, "0"), 5.6, False, 1, GREY
+        DText ws, xr + 1.5, y0 + lC * fy - 4.5, 36, 9, UTxt("s\u0131n\u0131r \u2212") & Format$(lC, "0"), 5.6, False, 1, GREY
+    End If
+    ' values: area above zero blue, below red, then the line
+    ReDim px(1 To 2 * m + 2): ReDim py(1 To 2 * m + 2): ReDim pz(1 To 2 * m)
+    For q = IIf(i = 1, 1, i + 1) To IIf(i = 1, 2, i + 1)
+        hi = -BIG: lo = BIG
+        For j = 1 To m
+            e = o(j)
+            For k = 0 To 1
+                v = p3(q, 2 * e - 1 + k) / 1000#: n = 2 * j - 1 + k
+                px(n) = xl + IIf(k = 0, s1(j), s2(j)) * fx: pz(n) = v
+                If v > hi Then hi = v: eH = e: sH = px(n)
+                If v < lo Then lo = v: eL = e: sLo = px(n)
+            Next k
+        Next j
+        px(2 * m + 1) = px(2 * m): px(2 * m + 2) = px(1): py(2 * m + 1) = y0: py(2 * m + 2) = y0
+        For c = 1 To 2
+            If (c = 1 And hi > 0) Or (c = 2 And lo < 0) Then
+                For n = 1 To 2 * m
+                    If (c = 1 And pz(n) > 0) Or (c = 2 And pz(n) < 0) Then py(n) = y0 - pz(n) * fy Else py(n) = y0
+                Next n
+                DPoly ws, px, py, 2 * m + 2, True, IIf(c = 1, RGB(37, 125, 224), RGB(236, 70, 71)), 0.68, -1, 0
+            End If
+        Next c
+        For n = 1 To 2 * m: py(n) = y0 - pz(n) * fy: Next n
+        DPoly ws, px, py, 2 * m, False, 0, 0, IIf(i > 1, INK, IIf(q = 1, RGB(37, 125, 224), RGB(236, 70, 71))), 0.75
+        If i > 1 Or q = 1 Then DMark ws, sH, y0 - hi * fy, True, hi, eH, nS, lab, st, nA, xr, yt, yb
+        If i > 1 Or q = 2 Then DMark ws, sLo, y0 - lo * fy, False, lo, eL, nS, lab, st, nA, xr, yt, yb
+    Next q
+    DLine ws, xl, y0, xr, y0, INK, 0.7, False
+    If big Then
+        yy = IIf(i = 4, yb - 4.2, yt + 4.2)
+        DBox ws, x1, yy - 2.8, x2 - x1, 5.6, RGB(138, 93, 0), 0, -1
+        ' a train at the end of the drawing: no room for the arrow, its text has one
+        If (sg > 0 And x2 + 17 < xr) Or (sg < 0 And x1 - 17 > xl) Then DArrow ws, IIf(sg > 0, x2, x1), yy, IIf(sg > 0, x2, x1) + sg * 17, RGB(138, 93, 0)
+        DText ws, x1, yy - 4.5, x2 - x1, 9, "tren " & Format$(TRAIN_L, "0") & " m, " & IIf(InStr(nm, "_T_T") > 0, "ivme ", "fren ") & ChrW(IIf(sg > 0, 8594, 8592)), 5.2, False, 2, RGB(255, 255, 255)
+    End If
+    DBox ws, xl, yt, xr - xl, yb - yt, -1, 0, RGB(153, 153, 153)
+    If big Then
+        n = Int(nA / 12) + 1: If n > 2 Then n = 5 * Int((n + 4) / 5)
+        For j = 1 To nA
+            If j = 1 Or j = nA Or ((j - 1) Mod n = 0 And (nA - j) * n > 0 And (st(nA) - st(j)) * fx > 13) Then
+                DText ws, xl + st(j) * fx - 12, yb + 0.5, 24, 8, lab(j), 5.5, False, 2, GREY
+            End If
+        Next j
+    End If
+End Sub
+
+' dot at an extreme value and its text: value, nearest axis, element; above / below it when there is room, else beside it
+Private Sub DMark(ws As Worksheet, ByVal x As Double, ByVal y As Double, ByVal up As Boolean, ByVal v As Double, ByVal e As Long, nS As Object, lab() As String, st() As Double, ByVal nA As Long, ByVal xr As Double, ByVal yt As Double, ByVal yb As Double)
+    Dim j As Long, b As Long, s As Double, tx As String, rt As Boolean, room As Boolean, tl As Double, tp As Double, sh As Shape
+    s = (nS(aeA(aeIx(eId(e)))) + nS(aeB(aeIx(eId(e))))) / 2: b = 1
+    For j = 2 To nA
+        If Abs(st(j) - s) < Abs(st(b) - s) Then b = j
+    Next j
+    tx = IIf(v > 0, "+", IIf(v < 0, ChrW(8722), "")) & Format$(Abs(v), "0.0") & "  (" & lab(b) & ", el. " & eId(e) & ")"
+    Set sh = ws.Shapes.AddShape(msoShapeOval, x - 1.9, y - 1.9, 3.8, 3.8)
+    sh.Fill.ForeColor.RGB = IIf(up, RGB(37, 125, 224), RGB(236, 70, 71))
+    sh.Line.ForeColor.RGB = RGB(255, 255, 255): sh.Line.Weight = 0.6
+    DAdd sh
+    rt = (x < xr - 95)
+    If up Then room = (y - yt > 9.5) Else room = (yb - y > 9.5)
+    If room Then
+        tp = IIf(up, y - 10.5, y + 1.5): tl = IIf(rt, x, x - 90)
+    Else
+        tp = y - 4.5: tl = IIf(rt, x + 3.5, x - 93.5)
+    End If
+    b = 2.75 * Len(tx)      ' white behind the text, so the curves do not run through it
+    DBox ws, IIf(rt, tl - 0.5, tl + 90.5 - b), tp + 0.8, b, 7.4, RGB(255, 255, 255), 0.2, -1
+    DText ws, tl, tp, 90, 9, tx, 6.6, True, IIf(rt, 1, 3), RGB(25, 25, 25)
+End Sub
+
+' ---- shapes of the drawing: every one is named and kept in dNm ----
+Private Sub DAdd(shp As Shape)
+    shp.Name = dPre & Format$(dN, "000")
+    If dN > UBound(dNm) Then ReDim Preserve dNm(0 To 2 * dN)
+    dNm(dN) = shp.Name: dN = dN + 1
+End Sub
+
+' filled box; fillC -1 = no fill, lineC -1 = no line
+Private Sub DBox(ws As Worksheet, ByVal l As Double, ByVal t As Double, ByVal w As Double, ByVal h As Double, ByVal fillC As Long, ByVal transp As Double, ByVal lineC As Long)
+    Dim s As Shape
+    If w < 0.1 Then w = 0.1
+    Set s = ws.Shapes.AddShape(msoShapeRectangle, l, t, w, h)
+    If fillC < 0 Then s.Fill.Visible = msoFalse Else s.Fill.ForeColor.RGB = fillC: s.Fill.Transparency = transp
+    If lineC < 0 Then s.Line.Visible = msoFalse Else s.Line.ForeColor.RGB = lineC: s.Line.Weight = 0.5
+    s.Shadow.Visible = msoFalse
+    DAdd s
+End Sub
+
+Private Sub DLine(ws As Worksheet, ByVal x1 As Double, ByVal y1 As Double, ByVal x2 As Double, ByVal y2 As Double, ByVal c As Long, ByVal w As Double, ByVal dash As Boolean)
+    Dim s As Shape
+    Set s = ws.Shapes.AddLine(x1, y1, x2, y2)
+    s.Line.ForeColor.RGB = c: s.Line.Weight = w
+    If dash Then s.Line.DashStyle = msoLineDash
+    s.Shadow.Visible = msoFalse
+    DAdd s
+End Sub
+
+Private Sub DArrow(ws As Worksheet, ByVal x1 As Double, ByVal y As Double, ByVal x2 As Double, ByVal c As Long)
+    Dim s As Shape
+    Set s = ws.Shapes.AddLine(x1, y, x2, y)
+    s.Line.ForeColor.RGB = c: s.Line.Weight = 1.1: s.Line.EndArrowheadStyle = msoArrowheadTriangle
+    s.Shadow.Visible = msoFalse
+    DAdd s
+End Sub
+
+' line or closed area through n points
+Private Sub DPoly(ws As Worksheet, x() As Double, y() As Double, ByVal n As Long, ByVal area As Boolean, ByVal fillC As Long, ByVal transp As Double, ByVal lineC As Long, ByVal w As Double)
+    Dim b As FreeformBuilder, i As Long, s As Shape
+    Set b = ws.Shapes.BuildFreeform(msoEditingAuto, x(1), y(1))
+    For i = 2 To n: b.AddNodes msoSegmentLine, msoEditingAuto, x(i), y(i): Next i
+    If area Then b.AddNodes msoSegmentLine, msoEditingAuto, x(1), y(1)
+    Set s = b.ConvertToShape
+    If area Then s.Fill.ForeColor.RGB = fillC: s.Fill.Transparency = transp Else s.Fill.Visible = msoFalse
+    If lineC < 0 Then s.Line.Visible = msoFalse Else s.Line.ForeColor.RGB = lineC: s.Line.Weight = w
+    s.Shadow.Visible = msoFalse
+    DAdd s
+End Sub
+
+' text in a fixed box; al 1 left, 2 middle, 3 right
+Private Sub DText(ws As Worksheet, ByVal l As Double, ByVal t As Double, ByVal w As Double, ByVal h As Double, ByVal tx As String, ByVal sz As Double, ByVal bold As Boolean, ByVal al As Long, ByVal c As Long)
+    Dim s As Shape
+    Set s = ws.Shapes.AddTextbox(1, l, t, w, h)
+    s.Line.Visible = msoFalse: s.Fill.Visible = msoFalse
+    With s.TextFrame2
+        .WordWrap = msoFalse: .AutoSize = 0
+        .MarginLeft = 0: .MarginRight = 0: .MarginTop = 0: .MarginBottom = 0
+        .VerticalAnchor = msoAnchorMiddle
+        .TextRange.Text = tx
+        .TextRange.Font.Size = sz: .TextRange.Font.Name = "Calibri"
+        .TextRange.Font.Bold = IIf(bold, msoTrue, msoFalse)
+        .TextRange.Font.Fill.ForeColor.RGB = c
+        .TextRange.ParagraphFormat.Alignment = al
+    End With
+    s.Left = l: s.Top = t: s.Width = w: s.Height = h
+    DAdd s
+End Sub
+
+' text of a combined stage: what acts together in it
+Private Function CbWhat(ByVal nm As String) As String
+    CbWhat = IIf(InStr(nm, "_T_T") > 0, "ivme", "fren") & " + LM71 + " & IIf(Right$(nm, 3) = "_TP", "TU+", "TU-") & " birlikte (toplama yok)"
 End Function
 
 ' r = row of the original layout (5..11); the block M_RTI_SONUC starts at its stamp row 3
@@ -921,6 +1572,7 @@ End Function
 Private Function PicturePage(ws As Worksheet, ByVal page As Long, ByVal capRow As Long, ByVal folder As String) As String
     Dim fr As Variant, n As Long, i As Long, f() As String, lbl() As String, res As String, man() As Boolean
     Dim rgt() As Boolean, axn As String, hand As Boolean
+    If page = 3 And IsComb() Then PicturePage = DrawPage3(ws, capRow): Exit Function
     fr = PageFrame(ws, page, capRow)
     If IsEmpty(fr) Then PicturePage = "no picture on the page (rows " & capRow - 27 & "-" & capRow - 1 & "), nothing captured": Exit Function
     n = Choose(page, 1, 1, 5)
@@ -1294,10 +1946,10 @@ End Function
 ' frame of a page: kept by the macro in the alternative text of its shapes (RTI_FRAME|l|t|w|h);
 ' first run: the box around the pictures and picture groups in rows capRow-27 .. capRow-1; Empty
 ' when there is none
-Private Function PageFrame(ws As Worksheet, ByVal page As Long, ByVal capRow As Long) As Variant
+Private Function PageFrame(ws As Worksheet, ByVal page As Long, ByVal capRow As Long, Optional ByVal tagged As Boolean = True) As Variant
     Dim shp As Shape, r As Long, l0 As Double, t0 As Double, l1 As Double, t1 As Double, n As Long, v As Variant
     For Each shp In ws.Shapes
-        If IsOurs(shp.Name, page) Then
+        If tagged And IsOurs(shp.Name, page) Then
             v = Split(shp.AlternativeText, "|")
             If UBound(v) = 4 Then
                 If v(0) = FRAME_TAG Then PageFrame = Array(Val(v(1)), Val(v(2)), Val(v(3)), Val(v(4))): Exit Function
@@ -1328,7 +1980,7 @@ End Function
 
 Private Function IsOurs(ByVal nm As String, ByVal page As Long) As Boolean
     Dim pre As Variant
-    For Each pre In Array(PIC_PREFIX, LBL_PREFIX, SLOT_PREFIX)
+    For Each pre In Array(PIC_PREFIX, LBL_PREFIX, SLOT_PREFIX, DRAW_PREFIX)
         If Left$(nm, Len(pre & page & "_")) = pre & page & "_" Then IsOurs = True: Exit Function
     Next pre
 End Function
@@ -1360,7 +2012,7 @@ Private Function PlaceStrips(ws As Worksheet, ByVal page As Long, ByVal capRow A
         r = shp.TopLeftCell.Row
         On Error GoTo 0
         If IsOurs(shp.Name, page) Then
-            If Not (hand And IsPic(shp)) Then old.Add shp
+            If Not (hand And IsPic(shp)) Or Left$(shp.Name, Len(DRAW_PREFIX)) = DRAW_PREFIX Then old.Add shp
             If Left$(shp.Name, Len(PIC_PREFIX)) = PIC_PREFIX Then plc = shp.Placement
         ElseIf firstRun And IsPic(shp) And r >= capRow - 27 And r < capRow Then
             ' a page of hand places keeps strip pictures pasted by hand: only a picture of the
@@ -1464,13 +2116,18 @@ End Function
 ' short label of a place for a rail stress picture pasted by hand (page 3, strips 1-5); onRight =
 ' the label goes to the right corner, away from the governing element (A1 at the left of the
 ' picture, as in the owner's layout 2026-11-10); axn = the axis near the governing element
+Private Function WinWhat(ByVal nm As String) As String
+    WinWhat = "Fren + ivme"
+    If Right$(nm, 3) = "_TP" Or Right$(nm, 3) = "_TM" Then WinWhat = "Birle" & ChrW(351) & "ik"
+End Function
+
 Private Function SlotText(ByVal i As Long, ByRef onRight As Boolean, ByRef axn As String) As String
     Dim e As Long, stg As String, what As String, cx As Double, cy As Double, trk As Long, bb As String
     bb = "en b" & ChrW(252) & "y" & ChrW(252) & "k "
     Select Case i
         Case 1: e = gTenE: stg = "PostCS": what = "LM71"
-        Case 2: e = gTenE: stg = gTenWin: what = "Fren + ivme, " & stg & " (" & bb & ChrW(231) & "ekme)"
-        Case 3: e = gCmpE: stg = gCmpWin: what = "Fren + ivme, " & stg & " (" & bb & "bas" & ChrW(305) & "n" & ChrW(231) & ")"
+        Case 2: e = gTenE: stg = gTenWin: what = WinWhat(stg) & ", " & stg & " (" & bb & ChrW(231) & "ekme)"
+        Case 3: e = gCmpE: stg = gCmpWin: what = WinWhat(stg) & ", " & stg & " (" & bb & "bas" & ChrW(305) & "n" & ChrW(231) & ")"
         Case 4: e = gTenE: stg = "TU+": what = "TU+"
         Case Else: e = gCmpE: stg = "TU-": what = "TU-"
     End Select
@@ -1655,10 +2312,14 @@ Private Function PicturesOnly(ByVal ask As Boolean, ByVal pj As String) As Strin
         If UiMsg(msg & vbCrLf & vbCrLf & "Take the pictures with these windows anyway?", vbYesNo + vbExclamation + vbDefaultButton2, MSG_TITLE) <> vbYes Then PicturesOnly = "Stopped: nothing was captured.": Exit Function
     End If
     If ask Then
-        If UiMsg("Pictures only: 2 model pictures and 5 places for the rail stress pictures go into " & FigName() & ", windows and places from " & OUT_SHEET & " (" & gTenWin & ", " & gCmpWin & ", " & gDbWin & ")." & vbCrLf & _
+        If UiMsg("Pictures only: 2 model pictures and " & IIf(IsComb(), "the drawn page 3", "5 places for the rail stress pictures") & " go into " & FigName() & ", windows and places from " & OUT_SHEET & " (" & gTenWin & ", " & gCmpWin & ", " & gDbWin & ")." & vbCrLf & _
                  "Civil NX shows each view. Continue?", vbYesNo + vbQuestion, MSG_TITLE) <> vbYes Then PicturesOnly = "Stopped: nothing was captured.": Exit Function
     End If
     Set mDeK = DeckEnds()
+    If IsComb() Then
+        r = ReadPage3(ResultBlock().Cells(3, 3).Value * 1000#, ResultBlock().Cells(4, 3).Value * 1000#)
+        If r <> "" Then PicturesOnly = "STOPPED: " & r & vbCrLf & "Nothing was captured.": Exit Function
+    End If
     r = Pictures()
     PicturesOnly = IIf(InStr(r, "!") > 0, "Finished with problems: ", "Done: ") & "pictures from the windows in " & OUT_SHEET & "." & vbCrLf & r
 End Function

@@ -1,5 +1,11 @@
 Attribute VB_Name = "MIDAS_KOPRU"
 Option Explicit
+' file calls for the result file of a big RTI run (over 2 GB, which Open ... For Binary cannot address); read only
+Private Declare PtrSafe Function NfCreate Lib "kernel32" Alias "CreateFileW" (ByVal f As LongPtr, ByVal acc As Long, ByVal shr As Long, ByVal sec As LongPtr, ByVal disp As Long, ByVal flg As Long, ByVal tmpl As LongPtr) As LongPtr
+Private Declare PtrSafe Function NfGetSize Lib "kernel32" Alias "GetFileSizeEx" (ByVal h As LongPtr, ByRef n As Currency) As Long
+Private Declare PtrSafe Function NfSetPos Lib "kernel32" Alias "SetFilePointerEx" (ByVal h As LongPtr, ByVal d As Currency, ByRef p As Currency, ByVal how As Long) As Long
+Private Declare PtrSafe Function NfRead Lib "kernel32" Alias "ReadFile" (ByVal h As LongPtr, ByRef buf As Any, ByVal n As Long, ByRef got As Long, ByVal ov As LongPtr) As Long
+Private Declare PtrSafe Function NfCloseH Lib "kernel32" Alias "CloseHandle" (ByVal h As LongPtr) As Long
 ' ============================================================================
 '  MIDAS_KOPRU - builds the general whole-bridge model in MIDAS Civil NX through the MAPI
 '  REST API (reference models/ALTYAPI.mct). Runs from the 1-3A workbook.
@@ -81,8 +87,14 @@ Option Explicit
 ' ============================================================================
 
 Private Const SCRIPT_ID As String = "midas-bridge-build"
-Private Const SCRIPT_VERSION As String = "2026-12-21f"
-Private Const SCRIPT_CHANGELOG As String = "Up to 16 kh layers per EK-2 spring group. Second phase column stiffness (owner 2026-12-21): Sismik with DD1 takes the bending stiffness of every column from moment-curvature (TKDY 5.4.3.2, EK 5B: 8'7 steel, dead load axial, N-M window, pulled by KOLON_RIJITLIK_CEK), one factor along and one across the bridge, as element stiffness factors (db/ESSF, sections unchanged); window field Kolon rijitligi Moment-egrilik / 0.5 (sabit). A missing or stale factor stops the build. Every other model unchanged. " & _
+Private Const SCRIPT_VERSION As String = "2026-12-22b"
+Private Const SCRIPT_CHANGELOG As String = "Short ranked run (owner 2026-12-22), new entry of the live load list: a first model with TU+, TU- and braking alone at the axes is solved, the train positions are ranked, a second model with only the worst ones is built and solved. The full run stays. " & _
+    "2026-12-22a: Combined run and small model: vertical rail link rigid again, as in the other RTI models (owner 2026-12-22), no pad springs. " & _
+    "2026-12-21b2: RTI small model (owner 2026-12-21), fourth entry of the live load list, for bridges with more than 25 piers after the solve of the combined run: reads every stage from the solver's file, builds, solves and saves a new model with only the governing stages and writes their values beside it for MIDAS_RTI. " & _
+    "2026-12-21b: RTI combined run (owner 2026-12-21), new entry of the live load list: braking or traction + LM71 (four axles, alpha, no dynamic factor) + deck temperature in one stage per train position, temperature first (the build solves TU+ / TU- once and starts the loaded track springs at that slip); rail pads 60 kN/mm at 0.65 m in this run; asks a folder and writes two new model files there, the open model is not changed. The other runs are unchanged. " & _
+    "2026-12-21a: RTI nonlinear live load stages (owner 2026-12-21): LM71 with four real axle loads of 250 kN x alpha x phi, 1.6 m apart at the middle of the span, instead of a line load over 6.4 m; the uniform load stops over these 6.4 m (new load groups LU_<span> fill the gap where a span has no axles); total unchanged, every other model unchanged. " & _
+    "2026-12-21f: Up to 16 kh layers per EK-2 spring group. " & _
+    "2026-12-21d: Second phase column stiffness (owner 2026-12-21): Sismik with DD1 takes the bending stiffness of every column from moment-curvature (TKDY 5.4.3.2, EK 5B: 8'7 steel, dead load axial, N-M window, pulled by KOLON_RIJITLIK_CEK), one factor along and one across the bridge, as element stiffness factors (db/ESSF, sections unchanged); window field Kolon rijitligi Moment-egrilik / 0.5 (sabit). A missing or stale factor stops the build. Every other model unchanged. " & _
     "2026-12-21c: OVAL piers on pile footings (owner 2026-12-21): with Temel = Kazik grubu an OVAL pier no longer stops the build; solid oval, round ends on the longer side, every footing node inside it linked to the column base, footing mesh lines also at the 45-degree points of the round ends, as MIDAS_TEMEL. An OVAL pier with Boy >= En stops before Civil NX, which refuses that section. Every other pier type unchanged. " & _
     "2026-12-19a: Structure groups per pier (owner 2026-12-18): with Temel = Kazik grubu every KAZIKLI pier also gets SG_KAZIK_P<n> (its piles) and SG_TEMEL_P<n> (its footing plates) after the existing groups, for MIDAS_KINEMATIK; SG_KAZIK / SG_TEMEL and every other table unchanged. " & _
     "2026-12-18d: RTI build by one MCT (owner 2026-12-18): linear RTI writes the whole model as one MCT and imports it in one call (52 spans 204 s against 4685 s by API); PJCF, STCT, DYNF and colours by API after it; an unknown record form falls back to the API path; the dry run writes 00_RTI_whole.mct. " & _
@@ -91,7 +103,7 @@ Private Const SCRIPT_CHANGELOG As String = "Up to 16 kh layers per EK-2 spring g
     "2026-12-18a: RTI on slab track (G_HAT_TIPI Slab-Track, owner 2026-12-18): no stop any more; deck springs UIC 774-3 1.2.2 0.5 mm 40 / 60 kN/m, embankment ballast 2 mm 12 / 60, deck-end node = sum of both halves; ballast payloads unchanged. 2026-12-17a: Kenar ayak Kazikli model: earth pressures on the abutment walls in the H-TKDY Y combinations (EHA x 1, EQ-X x 0.3, EQ-Y both ways in one envelope, window field Enine dinamik itki Var / Yok) and the envelope ENV_DEP_Y for the abutment piles; needs a pull by KA_YAY_CEK 2026-12-17a; without that gate payloads unchanged. 2026-12-14a: kh layers and tip kv come from EK-2 too (EK-2 spring groups, D15): the EK-2 stale-stamp stop (EK-2 saved after the pull) now applies to every Yay tipi, Lineer kh included; messages name EK-2; payloads unchanged. 2026-12-11c: Messages name the PY sheet of EK-2 (text only). 2026-12-11b: Abutments by type (KA_YAY_CEK"
 Private Const SCRIPT_NEEDS As String = "midas-core,column-stiffness-pull"   ' UPDATE adds this module when the workbook lacks it
 ' macro-window row(s) of this module (PANEL reads them): order|group|title|macro|sheet|text|fields[|modules]
-'@TOOL 60|MIDAS modelleri|K\u00F6pr\u00FC genel modeli|MIDAS_KOPRU_OLUSTUR||Civil NX'te a\u00E7\u0131k modele k\u00F6pr\u00FC modelini kurar. A\u00E7\u0131k model silinir.|model~Model~c~Statik/Sismik/RTI;mesh~Eleman boyu (m)~n~1.5;link~Mesnet link boyu (m)~n~0.35;kfix~Sabit yatay rijitlik kh (kN/m)~n~100000;ll~Hareketli y\u00FCk (RTI)~c~Do\u011Frusal (MV)/Do\u011Frusal olmayan~model=3;dd~Deprem d\u00FCzeyi (Sismik)~c~DD2a/DD1/DD2/DD3~model=2;kr~Kolon rijitli\u011Fi~c~Moment-e\u011Frilik/0.5 (sabit)~dd=2;temel~Temel (Statik/Sismik)~c~Sabit/Kaz\u0131k grubu~model=1,2;tmesh~Temel a\u011F boyu (m)~n~1~temel=2;kenar~Kenar ayak (Sismik)~c~Sabit/Kaz\u0131kl\u0131 model~model=2;kmesh~Kenar ayak a\u011F boyu (m)~n~1~kenar=2;eqy~Enine dinamik itki (EQ-Y)~c~Var (dolgu k\u00FCtlesi + EQ-Y)/Yok (yaln\u0131z dolgu k\u00FCtlesi)~kenar=2;yay~Yay tipi (Kaz\u0131k)~c~p-y ba\u015Flang\u0131\u00E7/Sekant/Lineer kh~temel=2/kenar=2;pm~Pm (Kaz\u0131k)~c~Sat\u0131r (ger\u00E7ek)/Ortalama~yay=1,2
+'@TOOL 60|MIDAS modelleri|K\u00F6pr\u00FC genel modeli|MIDAS_KOPRU_OLUSTUR||A\u00E7\u0131k modeli siler, yenisini kurar.|model~Model~c~Statik/Sismik/RTI;mesh~Eleman boyu (m)~n~1.5;link~Mesnet link boyu (m)~n~0.35;kfix~Sabit yatay rijitlik kh (kN/m)~n~100000;ll~Hareketli y\u00FCk (RTI)~c~Do\u011Frusal (MV)/Do\u011Frusal olmayan/Birle\u015Fik: tam/Birle\u015Fik: k\u00FC\u00E7\u00FCk model/Birle\u015Fik: k\u0131sa~model=3;dd~Deprem d\u00FCzeyi (Sismik)~c~DD2a/DD1/DD2/DD3~model=2;kr~Kolon rijitli\u011Fi~c~Moment-e\u011Frilik/0.5 (sabit)~dd=2;temel~Temel (Statik/Sismik)~c~Sabit/Kaz\u0131k grubu~model=1,2;tmesh~Temel a\u011F boyu (m)~n~1~temel=2;kenar~Kenar ayak (Sismik)~c~Sabit/Kaz\u0131kl\u0131 model~model=2;kmesh~Kenar ayak a\u011F boyu (m)~n~1~kenar=2;eqy~Enine dinamik itki (EQ-Y)~c~Var (dolgu k\u00FCtlesi + EQ-Y)/Yok (yaln\u0131z dolgu k\u00FCtlesi)~kenar=2;yay~Yay tipi (Kaz\u0131k)~c~p-y ba\u015Flang\u0131\u00E7/Sekant/Lineer kh~temel=2/kenar=2;pm~Pm (Kaz\u0131k)~c~Sat\u0131r (ger\u00E7ek)/Ortalama~yay=1,2
 
 Private Const MSG_TITLE As String = "MIDAS_KOPRU"
 Private Const DEF_MESH As Double = 1.5          ' deck element length (m)
@@ -123,6 +135,7 @@ Private Const RTI_EMB As Double = 100#         ' embankment each side (UIC 774-3
 Private Const LM71_Q As Double = 80#            ' kN/m per track, LM71 uniform load (nonlinear live load stages)
 Private Const LM71_AX As Double = 1000#         ' kN per track, four 250 kN axles
 Private Const LM71_AXL As Double = 6.4          ' m, length the axles replace the uniform load on
+Private Const LM71_AXS As Double = 1.6          ' m, axle spacing (EN 1991-2 Figure 6.1)
 Private Const TRK_U0 As Double = 0.002          ' m, ballast track law: displacement at the plateau
 Private Const TRK_Q_UNL As Double = 12#         ' kN/m per track, unloaded, moderate maintenance (owner 2026-11-05)
 Private Const TRK_Q_LOAD As Double = 60#        ' kN/m per track, loaded
@@ -130,6 +143,12 @@ Private Const MIN_JOINT_GAP As Double = 0.025   ' m, smallest deck gap at a pier
 Private Const TRK_SLAB_U0 As Double = 0.0005    ' m, slab track on the deck: UIC 774-3 1.2.2 direct fastenings (owner 2026-12-18)
 Private Const TRK_SLAB_Q_UNL As Double = 40#    ' kN/m per track, unloaded slab track
 Private Const TRK_SLAB_Q_LOAD As Double = 60#   ' kN/m per track, loaded slab track
+Private Const CB_AXLE As Double = 28#           ' m, middle of the LM71 axles behind the train head, combined run
+Private Const CB_PIERS As Long = 25             ' more piers than this: full run + small model (owner 2026-12-21)
+Private Const CB_TOP As Long = 30               ' short run: train positions taken from each list; 15 later if the governing ones stand near the top (owner 2026-12-22)
+Private Const CB_ENDS As Long = 4               ' short run: acceleration positions at each end of the bridge (axes and mid-spans)
+Private Const GV_KEYS As String = "SAXMAX,SAXMIN,DB,DV,DU,DABS,DVC,DHC"   ' keys of the record MIDAS_RTI reads
+Private Const SLIP_TOL As Double = 0.000001     ' m, a function point this close to the origin is the origin
 Private Const RAIL_E As Double = 210000000#     ' kN/m2
 Private Const RAIL_SIZE As String = "0.172,0.144,0.033,0.051,0.3,0.015,0,0,0,0" ' m: H, B1, tw, tf1, B2, tf2 of 2 x UIC 60 per track
 Private Const SEC_RAIL As Long = 90
@@ -201,6 +220,10 @@ Private projName As String, clientName As String, bridgeName As String
 Private warnText As String, askUser As Boolean, seisMode As Boolean, rtiMode As Boolean
 Private rigMap As Object, nTrk As Long, rN(1 To 2) As Long, rNode() As Long, rGr() As Long, rSt() As Double, rTr() As Double, rAng() As Double, rOn() As Boolean
 Private rFirst() As Long, rLast() As Long, xNo As Long, xX() As Double, xY() As Double, xZ() As Double, reCnt As Long, rE1() As Long, rE2() As Long, rET() As Long, rEI() As Long
+Private rtiCB As Boolean, cbPhase As Long, cbDry As Boolean, cbSlipFile As String, cbF1 As String, cbF2 As String, cbNStg As Long   ' combined run; phase 1 = temperature stages only, 2 = full model, 3 = small model; cbF1 / cbF2 = the .mcb of each
+Private cbShort As Boolean, cbMir As Boolean, cbTxt As String   ' short ranked run: phase 1 = ranking model, 3 = second model; True = braking the other way is the mirror; lists for the report
+Private slP() As Double, slM() As Double, slOk As Boolean, wL1() As String, wL2() As String   ' slip of every rail spring under TU+ / TU-; axle group of every window
+Private cbNf As String, cbSel As Object, cbRec As String, gvV(1 To 8) As Double, gvS(1 To 8) As String, gvP(1 To 8) As String, nfH As LongPtr, nfLen As Double   ' small model: result file of the full run, chosen stages, record, governing values
 Private rtiNL As Boolean, nLL As Long, lpA() As Long, lpB() As Long, lpX() As Long
 Private nWin As Long, wNm() As String, wA() As Double, wB() As Double, wC() As Double, wD() As Double, wE() As Double, wF() As Double, wBr() As Boolean, wTr() As Boolean, wS() As Long, cut1() As Double, cut2() As Double
 Private bgUsed As Object, lgUsed As Object, railItems As Object, fnIds As Object
@@ -311,7 +334,7 @@ Private kgGX() As Double, kgGY() As Double, kgGZ() As Double
 
 Private payloads As Collection
 ' whole-model RTI MCT writer (RtiMct)
-Private Const MCT_TABLES As String = "|UNIT|STYP|MATL|SECT|NODE|ELEM|GRUP|BNGR|LDGR|STLD|MLFC|SKEW|CONS|ELNK|RIGD|BMLD|ETMP|MVCD|LLAN|MVHL|MVLDeu|DYFG|STAG|"
+Private Const MCT_TABLES As String = "|UNIT|STYP|MATL|SECT|NODE|ELEM|GRUP|BNGR|LDGR|STLD|MLFC|SKEW|CONS|ELNK|RIGD|BMLD|CNLD|ETMP|MVCD|LLAN|MVHL|MVLDeu|DYFG|STAG|"
 Private mctBuf() As String, mctCnt As Long, mctTabs As Object
 Private progStep As Long, progTotal As Long
 Private Const PROG_BAR_WIDTH As Long = 24
@@ -322,8 +345,15 @@ End Sub
 
 Public Sub MIDAS_KOPRU_PAYLOAD(ByVal outDir As String, Optional ByVal seismicModel As Boolean = False, Optional ByVal rtiModel As Boolean = False, Optional ByVal rtiNonlinear As Boolean = False, Optional ByVal eqLvl As String = "", _
         Optional ByVal temel As Long = 0, Optional ByVal yayTip As Long = 2, Optional ByVal tMesh As Double = 1, Optional ByVal pmMode As Long = 1, _
-        Optional ByVal kenar As Long = 0, Optional ByVal kMesh As Double = 1, Optional ByVal eqyMode As Long = 1)
-    rtiNL = rtiNonlinear
+        Optional ByVal kenar As Long = 0, Optional ByVal kMesh As Double = 1, Optional ByVal eqyMode As Long = 1, _
+        Optional ByVal rtiCombined As Boolean = False, Optional ByVal slipFile As String = "")
+    ' slipFile (combined run): lines node;TU+;TU- in m; empty = zero slips; PHASE1 = the temperature model of the first step
+    rtiCB = rtiModel And rtiCombined: cbDry = True: slOk = False
+    cbPhase = IIf(slipFile = "PHASE1", 1, 2): cbSlipFile = IIf(slipFile = "PHASE1", "", slipFile)
+    If rtiCB And Left$(slipFile, 6) = "SMALL:" Then cbPhase = 3: cbSlipFile = "": CbSmallFiles Mid$(slipFile, 7)   ' SMALL:<full model .mcb>
+    cbShort = rtiCB And Left$(slipFile, 5) = "SHORT"      ' SHORT1 = its first model, SHORT:<solved .mcb> = its second model (a full model does too)
+    If cbShort Then cbSlipFile = "": cbPhase = IIf(slipFile = "SHORT1", 1, 3): If cbPhase = 3 Then CbSmallFiles Mid$(slipFile, 7)
+    rtiNL = rtiNonlinear And Not rtiCB
     eqLevel = IIf(eqLvl = "", EQ_FUNC, eqLvl): crReq = 0
     If eqLvl = "DD1 MK" Then eqLevel = "DD1": crReq = 1   ' as the project comment writes it
     fdReq = temel: fdYay = yayTip: fdMesh = tMesh: fdPm = pmMode   ' pmMode 1 Satir (per row), 2 Ortalama (owner G11)
@@ -335,11 +365,17 @@ End Sub
 ' scripted build, no dialogs (tests)
 Public Sub MIDAS_KOPRU_BUILD(ByVal reportFile As String, ByVal apiKey As String, Optional ByVal saveModel As Boolean = True, Optional ByVal seismicModel As Boolean = False, Optional ByVal rtiModel As Boolean = False, Optional ByVal rtiNonlinear As Boolean = False, Optional ByVal eqLvl As String = "", _
         Optional ByVal temel As Long = 0, Optional ByVal yayTip As Long = 2, Optional ByVal tMesh As Double = 1, Optional ByVal pmMode As Long = 1, _
-        Optional ByVal kenar As Long = 0, Optional ByVal kMesh As Double = 1, Optional ByVal eqyMode As Long = 1)
+        Optional ByVal kenar As Long = 0, Optional ByVal kMesh As Double = 1, Optional ByVal eqyMode As Long = 1, _
+        Optional ByVal rtiCombined As Boolean = False, Optional ByVal cbFolder As String = "")
+    ' cbFolder (combined run, needed): existing folder for the two new models, see CbFiles
     Dim rep As String
     On Error GoTo Fail
     warnText = ""
-    seisMode = seismicModel: rtiMode = rtiModel: rtiNL = rtiNonlinear
+    rtiCB = rtiModel And rtiCombined: cbPhase = 1: cbDry = False: slOk = False
+    askUser = False
+    If rtiCB And Left$(cbFolder, 6) = "SMALL:" Then cbPhase = 3: CbSmallFiles Mid$(cbFolder, 7)   ' SMALL:<full model .mcb>
+    cbShort = rtiCB And Left$(cbFolder, 6) = "SHORT:": If cbShort Then cbFolder = Mid$(cbFolder, 7)   ' SHORT:<folder>
+    seisMode = seismicModel: rtiMode = rtiModel: rtiNL = rtiNonlinear And Not rtiCB
     eqLevel = IIf(eqLvl = "", EQ_FUNC, eqLvl): crReq = 0
     If eqLvl = "DD1 MK" Then eqLevel = "DD1": crReq = 1   ' as the project comment writes it
     fdReq = temel: fdYay = yayTip: fdMesh = tMesh: fdPm = pmMode   ' pmMode 1 Satir (per row), 2 Ortalama (owner G11)
@@ -349,7 +385,14 @@ Public Sub MIDAS_KOPRU_BUILD(ByVal reportFile As String, ByVal apiKey As String,
     PrepareModel
     McSetKey apiKey
     askUser = False
-    rep = SendAll(saveModel)
+    If rtiCB And cbPhase = 3 Then
+        rep = SendSmall()
+    ElseIf rtiCB Then
+        CbFiles cbFolder
+        If cbShort Then rep = SendShort() Else rep = SendCombined()
+    Else
+        rep = SendAll(saveModel)
+    End If
     WriteText reportFile, rep
     Application.StatusBar = False
     Exit Sub
@@ -364,6 +407,11 @@ Private Sub PrepareModel()
     BuildModel
     If seisMode Then SeisChecks ThisWorkbook
     BuildLoads
+    If cbShort Then
+        If nTrk > 1 Then Err.Raise vbObjectError + 67, , "RTI short run: not tested on two tracks. Use the full combined run."
+        cbMir = CbMirror()
+    End If
+    If rtiCB And cbPhase = 3 Then CbReadFull
     BuildPayloads
 End Sub
 
@@ -379,6 +427,10 @@ Private Sub RunBuild(ByVal outDir As String, ByVal dry As Boolean, ByVal seismic
         seisMode = (v = 2): rtiMode = (v = 3)
         ' live load gate of the RTI model: 1 moving load (default), 2 moving load + nonlinear stages
         rtiNL = rtiMode And (UiIdx("ll", 1) = 2)
+        ' 3 combined run, temperature first (owner 2026-12-21)
+        ' 4 its small model, after the solve (owner 2026-12-21)
+        rtiCB = rtiMode And (UiIdx("ll", 1) >= 3): cbPhase = IIf(UiIdx("ll", 1) = 4, 3, 1): cbDry = False: slOk = False
+        cbShort = rtiCB And (UiIdx("ll", 1) = 5)     ' 5 short ranked run (owner 2026-12-22)
         ' earthquake level of the seismic model (owner 2026-11-16), first item = DD2a
         v = UiIdx("dd", 1)
         If v < 1 Or v > UBound(Split(EQ_LEVELS, "/")) + 1 Then v = 1
@@ -399,20 +451,49 @@ Private Sub RunBuild(ByVal outDir As String, ByVal dry As Boolean, ByVal seismic
     If Not dry Then
         If Not AskModelValues() Then Exit Sub
     End If
+    If rtiCB And cbPhase = 3 And Not dry Then
+        v = CbAskFull()
+        If v = "" Then Application.StatusBar = False: Exit Sub
+        CbSmallFiles CStr(v)
+    ElseIf rtiCB And Not dry Then
+        v = CbAskFolder()
+        If v = "" Then Application.StatusBar = False: Exit Sub
+        CbFiles CStr(v)
+    End If
     PrepareModel
     If dry Then
         WritePayloads outDir
         Application.StatusBar = False
         Exit Sub
     End If
+    If rtiCB And cbPhase = 3 Then
+        msg = FitBox(Summary(), "kopru_summary", 170) & vbCrLf & vbCrLf & "Governing stages of the full run:" & vbCrLf & CbSmallText() & vbCrLf & _
+              "YES = one NEW model with only these stages is written, analysed and saved:" & vbCrLf & "  " & cbF2 & vbCrLf & _
+              "The model open in Civil NX is closed and not changed: SAVE IT FIRST if you need its last edits." & vbCrLf & _
+              "NO = stop, nothing is sent to Civil NX."
+    ElseIf rtiCB Then
+        msg = FitBox(Summary(), "kopru_summary", 170) & vbCrLf & vbCrLf & _
+              "YES = two NEW models are written, analysed (" & IIf(cbShort, "both; Civil NX is busy for about half an hour on a long bridge", "first one only") & ") and saved:" & vbCrLf & "  1. " & cbF1 & vbCrLf & "  2. " & cbF2 & vbCrLf & _
+              "The model open in Civil NX is closed and not changed: SAVE IT FIRST if you need its last edits." & vbCrLf & _
+              "NO = stop, nothing is sent to Civil NX."
+    Else
     msg = FitBox(Summary(), "kopru_summary", 170) & vbCrLf & vbCrLf & _
           "YES = WIPE the open Civil NX model, rebuild it as the " & ModelName() & " model and SAVE it." & vbCrLf & _
           "NO = stop, nothing is sent to Civil NX."
+    End If
     If UiMsg(msg, vbYesNo + vbQuestion, MSG_TITLE) <> vbYes Then
         Application.StatusBar = False
         Exit Sub
     End If
-    rep = SendAll()
+    If rtiCB And cbPhase = 3 Then
+        rep = SendSmall()
+    ElseIf cbShort Then
+        rep = SendShort()
+    ElseIf rtiCB Then
+        rep = SendCombined()
+    Else
+        rep = SendAll()
+    End If
     Application.StatusBar = False
     UiMsg FitBox(rep, "kopru_report", 0), IIf(InStr(rep, "FAIL") > 0, vbExclamation, vbInformation), MSG_TITLE
     Exit Sub
@@ -1600,7 +1681,7 @@ Private Sub BuildPayloads()
     Add "db/UNIT", "{""Assign"":{""1"":{""FORCE"":""KN"",""DIST"":""M"",""HEAT"":""J"",""TEMPER"":""C""}}}"
     Add "db/STYP", "{""Assign"":{""1"":{""STYP"":0,""MASS"":1,""GRAV"":" & JN(GRAV_STYP) & ",""TEMP"":0,""bALIGNBEAM"":false,""bALIGNSLAB"":false,""bMASSOFFSET"":false,""bSELFWEIGHT"":true,""SMASS"":1}}}"
     Add "db/PJCF", "{""Assign"":{""1"":{""PROJECT"":" & QS(Pj(projName)) & ",""USER"":" & QS(Pj(Application.UserName)) & ",""CLIENT"":" & QS(Pj(clientName)) & _
-        ",""TITLE"":" & QS(Pj(bridgeName)) & ",""COMMENT"":" & QS(Pj(nSp & " spans; " & SCRIPT_ID & " " & SCRIPT_VERSION & IIf(seisMode, " SEISMIC " & eqLevel & IIf(crOn, " MK", ""), IIf(rtiMode, " RTI", "")) & FndTag())) & "}}}"
+        ",""TITLE"":" & QS(Pj(bridgeName)) & ",""COMMENT"":" & QS(Pj(nSp & " spans; " & SCRIPT_ID & " " & SCRIPT_VERSION & IIf(seisMode, " SEISMIC " & eqLevel & IIf(crOn, " MK", ""), IIf(rtiMode, " RTI" & IIf(rtiCB, " combined" & IIf(cbShort, IIf(cbPhase = 1, " ranking step", " short run"), IIf(cbPhase = 1, " temperature step", IIf(cbPhase = 3, " small model", ""))), ""), "")) & FndTag())) & "}}}"
     Dim sMat As String
     If rtiMode Then sMat = "," & RailMat()
     If fndOn Or kaOn Then sMat = sMat & "," & MatJson(MAT_PILE, clsO & " (W=0)", eO, 0)
@@ -1690,6 +1771,7 @@ Private Sub WritePayloads(ByVal dirPath As String)
         If mct <> "" Then WriteText dirPath & "\00_RTI_whole.mct", mct Else WriteText dirPath & "\00_RTI_whole_FALLBACK.txt", why
     End If
     WriteText dirPath & "\summary.txt", Summary()
+    If rtiCB And cbPhase = 3 Then WriteUtf8 dirPath & IIf(cbShort, "\short_record.txt", "\small_record.txt"), cbRec
 End Sub
 
 Private Function SendAll(Optional ByVal saveModel As Boolean = True) As String
@@ -1708,6 +1790,7 @@ Private Function SendAll(Optional ByVal saveModel As Boolean = True) As String
     If rtiMode And Not rtiNL Then
         Prog "writing the whole-model MCT"
         mct = RtiMct(apiIdx, why)
+        If mct = "" And rtiCB Then SendAll = "FAIL: the combined run needs the MCT path (" & why & "). Nothing was written.": Exit Function
         If mct = "" Then mctNote = "MCT path not used (" & why & "): every table by API." & vbCrLf: Set apiIdx = New Collection
     End If
     If mct = "" Then
@@ -1729,7 +1812,7 @@ Private Function SendAll(Optional ByVal saveModel As Boolean = True) As String
         WriteText mctPath, mct
         Prog "whole model (one MCT import, " & Format$(Len(mct) / 1048576#, "0.0") & " MB)"
         tImp = Timer
-        If Not McApi("POST", "doc/IMPORTMXT", "{""Argument"":" & QS(mctPath) & "}", resp, 1, 3600000) Then
+        If Not ApiLong("doc/IMPORTMXT", "{""Argument"":" & QS(mctPath) & "}", resp) Then
             SendAll = cleanRep & vbCrLf & "FAIL: MCT import of the whole model (" & mctPath & "): " & Left$(resp, 300) & vbCrLf & "Model is incomplete; nothing saved."
             Exit Function
         End If
@@ -1768,6 +1851,12 @@ Private Function SendAll(Optional ByVal saveModel As Boolean = True) As String
     End If
     If seisMode Then rep = rep & SecfCheck()
     If fndOn Or kaOn Then rep = rep & FndReadBack()
+    If rtiCB Then
+        ' the import writes the stages last, in order: END as stage number cbNStg = every stage is there
+        resp = ""
+        If Not Api("GET", "db/STAG/" & cbNStg, "", resp) Then resp = ""
+        rep = rep & "  stages: last one is number " & cbNStg & IIf(InStr(Replace(resp, " ", ""), """NAME"":""END""") > 0, " (END)", "  FAIL: not found") & vbCrLf
+    End If
     Prog "save"
     If InStr(rep, "FAIL") > 0 Then
         rep = rep & "NOT SAVED: the read-back failed." & vbCrLf
@@ -1907,12 +1996,16 @@ End Function
 
 Private Function RtiMct(ByVal apiLeft As Collection, ByRef why As String) As String
     Dim i As Long, j As Long, p As Variant, t As String, d As Object, asg As Object, td As Object, k As Variant, r As Object
-    Dim b As Object, a As Variant, x As Object, s As String, v As Variant, lcs As Object, lc As Variant, c As Collection, ln As Variant
+    Dim b As Object, a As Variant, x As Object, s As String, v As Variant, lcs As Object, lc As Variant, c As Collection, ln As Variant, stgIx As Collection, iv As Variant
     why = ""
-    Set mctTabs = CreateObject("Scripting.Dictionary")
+    Set mctTabs = CreateObject("Scripting.Dictionary"): Set stgIx = New Collection
     For i = 1 To payloads.Count
         p = payloads(i): t = Mid$(CStr(p(0)), 4)
-        If InStr(MCT_TABLES, "|" & t & "|") > 0 Then
+        If t = "STAG" Then
+            ' stages are parsed block by block when they are written: 2000 stages at once took over 5 GB
+            stgIx.Add i
+            If Not mctTabs.Exists(t) Then mctTabs.Add t, CreateObject("Scripting.Dictionary")
+        ElseIf InStr(MCT_TABLES, "|" & t & "|") > 0 Then
             Set d = ParseJson(CStr(p(1)))
             If d Is Nothing Then why = "payload " & i & " (" & t & ") does not parse": Exit Function
             If Not d.Exists("Assign") Then why = "payload " & i & " (" & t & ") has no Assign": Exit Function
@@ -2069,7 +2162,7 @@ Private Function RtiMct(ByVal apiLeft As Collection, ByRef why As String) As Str
             Next j
         Next k
     End If
-    For Each v In Array("BMLD", "ETMP")
+    For Each v In Array("BMLD", "CNLD", "ETMP")
         If mctTabs.Exists(v) Then
             Set lcs = CreateObject("Scripting.Dictionary")
             Set td = mctTabs(v)
@@ -2079,7 +2172,9 @@ Private Function RtiMct(ByVal apiLeft As Collection, ByRef why As String) As Str
                     Set x = a(j)
                     If Not lcs.Exists(x("LCNAME")) Then lcs.Add x("LCNAME"), New Collection
                     Set c = lcs(x("LCNAME"))
-                    If v = "ETMP" Then
+                    If v = "CNLD" Then
+                        c.Add "   " & k & ", " & MctN(x("FX")) & ", " & MctN(x("FY")) & ", 0, 0, 0, 0, " & x("GROUP_NAME") & ", "
+                    ElseIf v = "ETMP" Then
                         c.Add "   " & k & ", " & MctN(x("TEMP")) & ", " & x("GROUP_NAME")
                     Else
                         If x("CMD") <> "BEAM" Or CBool(x("USE_ECCEN")) Or CBool(x("USE_ADDITIONAL")) Then why = "beam load " & k & " form": Exit Function
@@ -2093,7 +2188,7 @@ Private Function RtiMct(ByVal apiLeft As Collection, ByRef why As String) As Str
             Next k
             For Each lc In lcs.Keys
                 MctLine "*USE-STLD, " & lc
-                MctLine IIf(v = "ETMP", "*ELTEMPER    ; Element Temperatures", "*BEAMLOAD    ; Element Beam Loads")
+                MctLine IIf(v = "CNLD", "*CONLOAD    ; Nodal Loads", IIf(v = "ETMP", "*ELTEMPER    ; Element Temperatures", "*BEAMLOAD    ; Element Beam Loads"))
                 Set c = lcs(lc)
                 For j = 1 To c.Count: MctLine c(j): Next j
             Next lc
@@ -2149,22 +2244,28 @@ Private Function RtiMct(ByVal apiLeft As Collection, ByRef why As String) As Str
         MctLine "   " & MctN(r("INPUT_TYPE")) & ", " & MctN(r("LENGTH")) & ", " & MctN(r("MAINTAIN_TYPE")) & ", " & MctYN(r("OPT_REDUCE_EFF")) & ", " & MctN(r("HEIGHT_COVER")) & ", " & MctN(r("DYN_FACTOR"))
     End If
     MctLine "*STAGE    ; Define Construction Stage"
-    Set td = mctTabs("STAG")
-    For Each k In td.Keys
-        Set r = td(k)
-        MctLine "  NAME=" & r("NAME") & ", 0, YES, NO, NO, 5"
-        If MctHas(r, "ACT_ELEM") Then MctRows "AELEM", MctList(r, "ACT_ELEM", "GRUP_NAME", "AGE", "0"), 10
-        If MctHas(r, "ACT_BNGR") Then MctRows "ABNDR", MctList(r, "ACT_BNGR", "BNGR_NAME", "POS", "ORIGINAL"), 10
-        If MctHas(r, "DACT_BNGR") Then
-            Set c = New Collection: a = r("DACT_BNGR")
-            For j = LBound(a) To UBound(a)
-                If IsObject(a(j)) Then Set x = a(j): c.Add CStr(x("BNGR_NAME")) Else c.Add CStr(a(j))
-            Next j
-            MctRows "DBNDR", c, 5
-        End If
-        If MctHas(r, "ACT_LOAD") Then MctRows "ALOAD", MctList(r, "ACT_LOAD", "LOAD_NAME", "DAY", "FIRST"), 10
-        If MctHas(r, "DACT_LOAD") Then MctRows "DLOAD", MctList(r, "DACT_LOAD", "LOAD_NAME", "DAY", "FIRST"), 10
-    Next k
+    For Each iv In stgIx
+        p = payloads(iv): Set td = Nothing
+        Set d = ParseJson(CStr(p(1)))
+        If d Is Nothing Then why = "payload " & iv & " (STAG) does not parse": Exit Function
+        If Not d.Exists("Assign") Then why = "payload " & iv & " (STAG) has no Assign": Exit Function
+        Set td = d("Assign")
+        For Each k In td.Keys
+            Set r = td(k)
+            MctLine "  NAME=" & r("NAME") & ", 0, YES, NO, NO, 5"
+            If MctHas(r, "ACT_ELEM") Then MctRows "AELEM", MctList(r, "ACT_ELEM", "GRUP_NAME", "AGE", "0"), 10
+            If MctHas(r, "ACT_BNGR") Then MctRows "ABNDR", MctList(r, "ACT_BNGR", "BNGR_NAME", "POS", "ORIGINAL"), 10
+            If MctHas(r, "DACT_BNGR") Then
+                Set c = New Collection: a = r("DACT_BNGR")
+                For j = LBound(a) To UBound(a)
+                    If IsObject(a(j)) Then Set x = a(j): c.Add CStr(x("BNGR_NAME")) Else c.Add CStr(a(j))
+                Next j
+                MctRows "DBNDR", c, 5
+            End If
+            If MctHas(r, "ACT_LOAD") Then MctRows "ALOAD", MctList(r, "ACT_LOAD", "LOAD_NAME", "DAY", "FIRST"), 10
+            If MctHas(r, "DACT_LOAD") Then MctRows "DLOAD", MctList(r, "DACT_LOAD", "LOAD_NAME", "DAY", "FIRST"), 10
+        Next k
+    Next iv
     MctLine "*ENDDATA"
     ReDim Preserve mctBuf(0 To mctCnt - 1)
     RtiMct = Join(mctBuf, vbCrLf) & vbCrLf
@@ -2227,7 +2328,7 @@ Private Function Summary() As String
         IIf(seisMode, "SEISMIC MODEL: " & CaseList().Count & " cases, " & combNo & " combinations; train " & Format(qvk, "0") & " kN/m static on one track at most, reduced stiffness in EVERY case", "Loads: " & CaseList().Count & " cases, " & combNo & " combinations, " & nFW & " braking windows; rail level " & Format(railH, "0.00") & " m; alpha " & alphaLM & ", Wg " & wG & ", Wv " & wV & ", TU " & tuPos & "/" & tuNeg) & vbCrLf & _
         IIf(seisMode, "EQ " & eqLevel & IIf(eqLevel = "DD1", " (torsion x " & JN(EQ_TORS_DD1) & " caps / piers, deck Asy Asz x " & JN(EQ_SHEAR_DD1) & ")", "") & ", Ritz " & RITZ_X & "/" & RITZ_Y & "/" & RITZ_Z & PdelText(), IIf(hasCF, "Centrifugal: " & nCfSpans & " spans on a curve, up to " & Format(cfMax, "0.0") & " kN/m", "Centrifugal: none") & "; static model: no eigenvalue, spectra or seismic stiffness")
     If warnText <> "" Then s = "WARNINGS:" & vbCrLf & warnText & vbCrLf & s
-    If rtiMode Then s = s & vbCrLf & "RTI: " & nTrk & " rail line(s), " & rN(1) & " rail nodes per line, " & nWin & " train windows + " & IIf(rtiNL, nLL & " nonlinear live load stages + ", "") & "TU+, TU-, END; " & bgUsed.Count & " spring groups, " & lgUsed.Count & " load groups; embankment " & RTI_EMB & " m" & vbCrLf & "Track law: " & _
+    If rtiMode Then s = s & vbCrLf & "RTI: " & nTrk & " rail line(s), " & rN(1) & " rail nodes per line, " & nWin & " train windows + " & IIf(rtiCB, CbText(), "") & IIf(rtiNL, nLL & " nonlinear live load stages + ", "") & "TU+, TU-, END; " & bgUsed.Count & " spring groups, " & lgUsed.Count & " load groups; embankment " & RTI_EMB & " m" & vbCrLf & "Track law: " & _
         IIf(slabTrk, "slab track on the deck (UIC 774-3 1.2.2: " & JN(TRK_SLAB_U0 * 1000) & " mm, " & JN(TRK_SLAB_Q_UNL) & " / " & JN(TRK_SLAB_Q_LOAD) & " kN/m), ballast on the embankment (", "ballast (") & _
         JN(TRK_U0 * 1000) & " mm, " & JN(TRK_Q_UNL) & " / " & JN(TRK_Q_LOAD) & " kN/m)"
     s = s & CrText() & FndSummary() & KaSummary()
@@ -2495,6 +2596,10 @@ Private Function CaseList() As Collection
         c.Add "TU+|T|Temperature Effect (+)"
         c.Add "TU-|T|Temperature Effect (-)"
         If rtiNL Then c.Add "LLS|D|LM71 static: nonlinear live load stages"
+        If rtiCB Then
+            c.Add "LLS|D|LM71 static: combined stages"
+            c.Add "XLS|D|Start forces of the loaded track springs after the temperature"
+        End If
         Set CaseList = c
         Exit Function
     End If
@@ -2903,6 +3008,7 @@ Private Sub BuildRail()
     Next t
     BuildWindows
     BuildRailLoads
+    If rtiCB Then BuildTrainLoads
     nLL = 0
     If rtiNL Then BuildLiveStages
 End Sub
@@ -2910,8 +3016,9 @@ End Sub
 ' trains on whole spans: one span, two spans, to each end of the bridge. Axles at the middle of the
 ' first span of the train, and of the last. On the old model this list reaches 98 % of the moving
 ' load peaks in tension and compression; away from the peaks it stays lower (trains end at axes).
+' (Measured with the axles as a line load over 6.4 m; four real axles since 2026-12-21.)
 Private Sub BuildLiveStages()
-    Dim i As Long, e As Long, seen As Object, q As Double, nt As Long, phi As Double, s As Double, c As Double, l As Double, tot As Double, lSum As Double, grp As String, hit As Long
+    Dim i As Long, e As Long, seen As Object, q As Double, nt As Long, phi As Double, s As Double, c As Double, l As Double, tot As Double, x As Double, k As Long
     Set seen = CreateObject("Scripting.Dictionary")
     ReDim lpA(1 To 8 * nSp): ReDim lpB(1 To 8 * nSp): ReDim lpX(1 To 8 * nSp)
     For i = 1 To nSp
@@ -2923,32 +3030,31 @@ Private Sub BuildLiveStages()
     For i = 1 To nSp
         nt = IIf(tH2(spType(i)) > 0, 2, 1)
         phi = tPhi(spType(i))
-        q = LM71_Q * nt * alphaLM * phi
         tot = 0
         For e = dkA(i) To dkB(i)
-            DeckLoad e, "LS_" & i, -q
             tot = tot + ElemLen(e)
         Next e
-        ' axles over the uniform load: the same total on the elements around the middle of the span
-        c = tot / 2: s = 0: lSum = 0: hit = 0
+        If tot <= LM71_AXL Then Err.Raise vbObjectError + 41, , "Span " & i & " is shorter than the LM71 axle group (" & LM71_AXL & " m)."
+        ' LS_ = uniform load without the 6.4 m of the axles, LU_ = the uniform load on these 6.4 m (trains
+        ' without axles on this span), LX_ = the four axles
+        c = tot / 2: s = 0
+        q = LM71_Q * nt * alphaLM * phi
         For e = dkA(i) To dkB(i)
             l = ElemLen(e)
-            If Abs(s + l / 2 - c) <= LM71_AXL / 2 Then lSum = lSum + l
-            If s <= c And c <= s + l Then hit = e
+            DeckPart e, "LS_" & i, -q, s, l, 0, c - LM71_AXL / 2
+            DeckPart e, "LU_" & i, -q, s, l, c - LM71_AXL / 2, c + LM71_AXL / 2
+            DeckPart e, "LS_" & i, -q, s, l, c + LM71_AXL / 2, tot
             s = s + l
         Next e
-        q = (LM71_AX - LM71_Q * LM71_AXL) * nt * alphaLM * phi
-        grp = "LX_" & i
-        If lSum = 0 Then
-            DeckLoad hit, grp, -q / ElemLen(hit)
-        Else
-            s = 0
+        q = LM71_AX / 4 * nt * alphaLM * phi
+        For k = 0 To 3
+            x = c + (k - 1.5) * LM71_AXS: s = 0
             For e = dkA(i) To dkB(i)
                 l = ElemLen(e)
-                If Abs(s + l / 2 - c) <= LM71_AXL / 2 Then DeckLoad e, grp, -q / lSum
+                If x < s + l Or e = dkB(i) Then DeckItem e, "LX_" & i, "CONLOAD", (x - s) / l, 0, -q, 0: Exit For
                 s = s + l
             Next e
-        End If
+        Next k
     Next i
 End Sub
 
@@ -2972,14 +3078,22 @@ Private Function ElemLen(ByVal e As Long) As Double
     ElemLen = Sqr((nX(eN2(e)) - nX(eN1(e))) ^ 2 + (nY(eN2(e)) - nY(eN1(e))) ^ 2)
 End Function
 
-' uniform vertical load on a deck element, case LLS
-Private Sub DeckLoad(ByVal el As Long, ByVal grp As String, ByVal q As Double)
+' uniform vertical load on the part of a deck element (from s, length l) that lies between stations a and b
+Private Sub DeckPart(ByVal el As Long, ByVal grp As String, ByVal q As Double, ByVal s As Double, ByVal l As Double, ByVal a As Double, ByVal b As Double)
+    a = (a - s) / l: b = (b - s) / l
+    If a < 0 Then a = 0
+    If b > 1 Then b = 1
+    If (b - a) * l > 0.0001 Then DeckItem el, grp, "UNILOAD", a, b, q, q
+End Sub
+
+' vertical load on a deck element, case LLS: UNILOAD from da to db, CONLOAD at da (ratios of the length)
+Private Sub DeckItem(ByVal el As Long, ByVal grp As String, ByVal typ As String, ByVal da As Double, ByVal db As Double, ByVal pa As Double, ByVal pb As Double)
     Dim id As Long, s As String
     lgUsed(grp) = 1
     id = 1
     If railItems.Exists(el) Then id = 2 + (Len(railItems(el)) - Len(Replace(railItems(el), """ID"":", ""))) \ 5 - 1
-    s = "{""ID"":" & id & ",""LCNAME"":""LLS"",""GROUP_NAME"":" & QS(grp) & ",""CMD"":""BEAM"",""TYPE"":""UNILOAD"",""DIRECTION"":""GZ"",""USE_PROJECTION"":false,""USE_ECCEN"":false," & _
-        """D"":[0,1,0,0],""P"":[" & JN(q) & "," & JN(q) & ",0,0],""USE_ADDITIONAL"":false,""ADDITIONAL_I_END"":0,""ADDITIONAL_J_END"":0,""USE_ADDITIONAL_J_END"":false}"
+    s = "{""ID"":" & id & ",""LCNAME"":""LLS"",""GROUP_NAME"":" & QS(grp) & ",""CMD"":""BEAM"",""TYPE"":" & QS(typ) & ",""DIRECTION"":""GZ"",""USE_PROJECTION"":false,""USE_ECCEN"":false," & _
+        """D"":[" & JN(da) & "," & JN(db) & ",0,0],""P"":[" & JN(pa) & "," & JN(pb) & ",0,0],""USE_ADDITIONAL"":false,""ADDITIONAL_I_END"":0,""ADDITIONAL_J_END"":0,""USE_ADDITIONAL_J_END"":false}"
     If railItems.Exists(el) Then railItems(el) = railItems(el) & "," & s Else railItems(el) = s
 End Sub
 
@@ -3221,6 +3335,14 @@ Private Function BngrRti() As String
         n = n + 1
         s = s & "," & QS(CStr(n)) & ":{""NAME"":" & QS(CStr(k)) & ",""AUTOTYPE"":0}"
     Next k
+    If rtiCB And cbPhase >= 2 Then
+        For Each k In bgUsed.Keys
+            If Left$(k, 1) = "U" Then
+                n = n + 2
+                s = s & "," & QS(CStr(n - 1)) & ":{""NAME"":" & QS("XP" & Mid$(k, 2)) & ",""AUTOTYPE"":0}," & QS(CStr(n)) & ":{""NAME"":" & QS("XM" & Mid$(k, 2)) & ",""AUTOTYPE"":0}"
+            End If
+        Next k
+    End If
     BngrRti = s
 End Function
 
@@ -3233,6 +3355,7 @@ Private Sub AddRailLinks()
         s = s & IIf(s = "", "", ",") & MlfcJson(f, "U_" & kk, tS * TRK_SLAB_Q_UNL, tB * TRK_Q_UNL) & "," & MlfcJson(f + 1, "L_" & kk, tS * TRK_SLAB_Q_LOAD, tB * TRK_Q_LOAD)
     Next kk
     Add "db/MLFC", "{""Assign"":{" & s & "}}"
+    If rtiCB And cbPhase >= 2 Then AddSlipFunctions
     ' links run down from the rail node to the track node, like the bearing links: ANGLE -phi then
     ' turns the spring along the track (an upward link put it 2 phi off, measured 2026-11-09)
     s = "": no = nLink
@@ -3246,6 +3369,15 @@ Private Sub AddRailLinks()
             s = s & "," & QS(CStr(no)) & ":{""NODE"":[" & rNode(t, i) & "," & rGr(t, i) & "],""ANGLE"":" & JN(rAng(t, i)) & ",""LINK"":""MULTILINEAR"",""DIR"":2,""MLFC"":" & f & ",""DRENDI"":0.5,""BNGR_NAME"":" & QS("U" & t & "_" & k) & "}"
             no = no + 1
             s = s & "," & QS(CStr(no)) & ":{""NODE"":[" & rNode(t, i) & "," & rGr(t, i) & "],""ANGLE"":" & JN(rAng(t, i)) & ",""LINK"":""MULTILINEAR"",""DIR"":2,""MLFC"":" & (f + 1) & ",""DRENDI"":0.5,""BNGR_NAME"":" & QS("L" & t & "_" & k) & "}"
+            If rtiCB And cbPhase >= 2 Then
+                f = 2 * fnIds.Count + 2 * CbIx(t, i) - 1
+                For kk = 0 To 1
+                    no = no + 1
+                    s = s & "," & QS(CStr(no)) & ":{""NODE"":[" & rNode(t, i) & "," & rGr(t, i) & "],""ANGLE"":" & JN(rAng(t, i)) & ",""LINK"":""MULTILINEAR"",""DIR"":2,""MLFC"":" & (f + kk) & _
+                        ",""DRENDI"":0.5,""BNGR_NAME"":" & QS(IIf(kk = 0, "XP", "XM") & t & "_" & k) & "}"
+                Next kk
+                c = c + 2
+            End If
             c = c + 3
             If c >= 900 Then Add "db/ELNK", "{""Assign"":{" & s & "}}": s = "": c = 0
         Next i
@@ -3275,6 +3407,14 @@ Private Sub AddRtiPayloads()
         n = n + 1
         s = s & "," & QS(CStr(n)) & ":{""NAME"":" & QS(CStr(k)) & "}"
     Next k
+    If rtiCB And cbPhase >= 2 Then
+        For Each k In bgUsed.Keys
+            If Left$(k, 1) = "U" Then
+                n = n + 2
+                s = s & "," & QS(CStr(n - 1)) & ":{""NAME"":" & QS("QP" & Mid$(k, 2)) & "}," & QS(CStr(n)) & ":{""NAME"":" & QS("QM" & Mid$(k, 2)) & "}"
+            End If
+        Next k
+    End If
     Add "db/LDGR", "{""Assign"":{" & s & "}}"
     s = "": cnt = 0
     For Each k In SortedLongKeys(railItems)
@@ -3291,6 +3431,15 @@ Private Sub AddRtiPayloads()
         Next e
     Next i
     Add "db/ETMP", "{""Assign"":{" & s & "}}"
+    If rtiCB Then
+        If cbPhase >= 2 Then
+            AddSlipLoads
+            AddMoving
+        End If
+        AddStagesCb
+        AddStct
+        Exit Sub
+    End If
     AddMoving
     AddStages
 End Sub
@@ -3347,6 +3496,7 @@ Private Sub AddStages()
         If kind = 4 Then
             For k = lpA(j) To lpB(j)
                 curL("LS_" & k) = 1
+                If k <> lpX(j) Then curL("LU_" & k) = 1
             Next k
             curL("LX_" & lpX(j)) = 1
             llNm = "LL_" & lpA(j) & "_" & lpB(j) & "_" & lpX(j)
@@ -3368,9 +3518,1171 @@ Private Sub AddStages()
         Set prevB = curB: Set prevL = curL
     Next i
     If s <> "" Then Add "db/STAG", "{""Assign"":{" & s & "}}"
+    AddStct
+End Sub
+
+Private Sub AddStct()
     Add "db/STCT", "{""Assign"":{""1"":{""bLAST_FINAL"":true,""FINAL_STAGE"":""END"",""iINC_NLA"":0,""iNLA_TYPE"":1,""bINC_PDL"":false,""iITER"":30,""TOL"":0.01,""bINC_TDE"":false," & _
-        """vEREC"":[{""LTYPECC"":""FREN+IVME"",""EREC"":""L"",""vLCNAME"":[""IVME"",""FREN""]},{""LTYPECC"":""TU+"",""EREC"":""T"",""vLCNAME"":[""TU+""]},{""LTYPECC"":""TU-"",""EREC"":""T"",""vLCNAME"":[""TU-""]}" & IIf(rtiNL, ",{""LTYPECC"":""LLS"",""EREC"":""L"",""vLCNAME"":[""LLS""]}", "") & "]," & _
+        """vEREC"":[{""LTYPECC"":""FREN+IVME"",""EREC"":""L"",""vLCNAME"":[""IVME"",""FREN""]},{""LTYPECC"":""TU+"",""EREC"":""T"",""vLCNAME"":[""TU+""]},{""LTYPECC"":""TU-"",""EREC"":""T"",""vLCNAME"":[""TU-""]}" & IIf(rtiNL, ",{""LTYPECC"":""LLS"",""EREC"":""L"",""vLCNAME"":[""LLS""]}", "") & IIf(rtiCB, ",{""LTYPECC"":""LLS"",""EREC"":""L"",""vLCNAME"":[""LLS""]},{""LTYPECC"":""XLS"",""EREC"":""L"",""vLCNAME"":[""XLS""]}", "") & "]," & _
         """CPFC"":""INTERNAL"",""bCONV"":false,""bTRUSS"":false,""bBEAM"":false,""bCHANGE_CABLE"":false,""bAPPLY_IMF"":false,""bCAMBER"":false,""bSD"":false,""iBSC"":0}}}"
+End Sub
+
+' ============================================================================
+'  RTI COMBINED RUN (owner 2026-12-21; docs/decisions/rail.md, docs/plans/rti-combined-test-plan.md)
+'  One stage per train position: deck temperature + braking or traction + LM71 (four axles, alpha, no dynamic factor).
+'  Temperature first: the unloaded track spring stays active; under the train a second spring (loaded minus unloaded law)
+'  starts at the slip d0 the temperature alone gives. Stages are independent, so the second spring is the function
+'  g(d) = E(d - d0) + E(d0) through the origin and a pair of nodal loads: -E(d0) on the rail, +E(d0) on the track node
+'  (Civil NX does not take a function that misses the origin; measured 2026-12-21: temperature only = TU+ exactly).
+'  d0 is read from the TU+ / TU- stages of the same model: SendCombined builds the model with these stages only,
+'  analyses it, reads the slips and then writes the full model. The full analysis is started by the user.
+'  Stages: <window> = braking alone (dB), <window>_TP / _TM = combined with TU+ / TU-.
+'  Groups: XP / XM<t>_<k> second springs, QP / QM<t>_<k> their nodal loads, LQ<t>_<k> 80 kN/m, LA<t>_<cm> axles.
+' ============================================================================
+Private Function CbText() As String
+    Dim i As Long, n As Long
+    For i = 1 To nWin
+        If wBr(i) Then n = n + 1
+    Next i
+    If cbShort Then
+        If cbPhase = 1 Then CbText = "SHORT RANKED RUN, first model: braking alone at the axes" & IIf(cbMir, ", one direction", ", both directions") & " + " Else CbText = "SHORT RANKED RUN, second model: " & cbSel.Count & " train stages chosen by the ranking + "
+        Exit Function
+    End If
+    If cbPhase = 3 Then CbText = "SMALL MODEL of the combined run: only the " & cbSel.Count & " governing of its " & n + 2 * nWin & " train stages + ": Exit Function
+    CbText = "COMBINED RUN, temperature first: " & n & " braking alone + " & 2 * nWin & " combined stages (" & n + 2 * nWin + 3 & " in all; vertical rail link rigid" & _
+        ", axles " & JN(CB_AXLE) & " m behind the head; a short TU analysis runs first and saves the model) + "
+End Function
+
+' running number of a rail node over the tracks
+Private Function CbIx(ByVal t As Long, ByVal i As Long) As Long
+    CbIx = i
+    If t = 2 Then CbIx = i + rN(1)
+End Function
+
+' LM71 of every train on the deck elements: LQ = 80 kN/m per window segment, LA = the four axles of one place,
+' with an upward 80 kN/m over their 6.4 m
+Private Sub BuildTrainLoads()
+    Dim t As Long, i As Long, e As Long, n As Long, j As Long, k As Long, c() As Double, s0 As Double, s1 As Double, pa As Double, pb As Double, q As Double, hi As Boolean
+    q = LM71_Q * alphaLM
+    For t = 1 To nTrk
+        If t = 1 Then c = cut1 Else c = cut2
+        For i = 1 To nSp
+            For e = dkA(i) To dkB(i)
+                n = rFirst(t, i) + e - dkA(i)
+                s0 = rSt(t, n): s1 = rSt(t, n + 1): pa = s0
+                Do While pa < s1 - 0.000001
+                    pb = s1
+                    For j = 1 To UBound(c)
+                        If c(j) > pa + 0.000001 And c(j) < pb Then pb = c(j): Exit For
+                    Next j
+                    k = SegOf(t, (pa + pb) / 2)
+                    DeckItem e, "LQ" & t & "_" & k, "UNILOAD", (pa - s0) / (s1 - s0), (pb - s0) / (s1 - s0), -q, -q
+                    pa = pb
+                Loop
+            Next e
+        Next i
+    Next t
+    ReDim wL1(1 To nWin): ReDim wL2(1 To nWin)
+    For i = 1 To nWin
+        ' head of the train: braking in the running direction, the traction zone lies under the head
+        If nTrk = 1 Then
+            If wBr(i) Then hi = (wS(i) > 0) Else hi = (Abs(wD(i) - wF(i)) < 0.01)
+            wL1(i) = AxleGroup(1, IIf(hi, wB(i) - CB_AXLE, wA(i) + CB_AXLE))
+        Else
+            wL1(i) = AxleGroup(1, IIf(wS(i) > 0, wB(i) - CB_AXLE, wA(i) + CB_AXLE))
+            wL2(i) = AxleGroup(2, IIf(Abs(wD(i) - wF(i)) < 0.01, wF(i) - CB_AXLE, wE(i) + CB_AXLE))
+        End If
+    Next i
+End Sub
+
+' load group of the axles with their middle at station s; "" when no part of them is on the deck
+Private Function AxleGroup(ByVal t As Long, ByVal s As Double) As String
+    Dim g As String, i As Long, e As Long, n As Long, k As Long, x As Double, s0 As Double, s1 As Double, a As Double, b As Double
+    Dim last As Double, lastE As Long, q As Double, p As Double
+    If s + LM71_AXL / 2 <= rSt(t, rFirst(t, 1)) Or s - LM71_AXL / 2 >= rSt(t, rLast(t, nSp)) Then Exit Function
+    g = "LA" & t & "_" & Format$(Round(s * 100), "0")
+    AxleGroup = g
+    If lgUsed.Exists(g) Then Exit Function
+    lgUsed(g) = 1
+    q = LM71_Q * alphaLM: p = LM71_AX / 4 * alphaLM
+    last = rSt(t, rFirst(t, 1))
+    For i = 1 To nSp
+        For e = dkA(i) To dkB(i)
+            n = rFirst(t, i) + e - dkA(i)
+            s0 = rSt(t, n): s1 = rSt(t, n + 1)
+            For k = 0 To 3
+                x = s + (k - 1.5) * LM71_AXS
+                ' an axle over the deck gap stands on the end of the deck before it
+                If x >= last And x < s0 And lastE > 0 Then DeckItem lastE, g, "CONLOAD", 1, 0, -p, 0
+                If x >= s0 And x < s1 Then DeckItem e, g, "CONLOAD", (x - s0) / (s1 - s0), 0, -p, 0
+            Next k
+            a = s - LM71_AXL / 2: b = s + LM71_AXL / 2
+            If a < s0 Then a = s0
+            If b > s1 Then b = s1
+            If b - a > 0.0001 Then DeckItem e, g, "UNILOAD", (a - s0) / (s1 - s0), (b - s0) / (s1 - s0), q, q
+            last = s1: lastE = e
+        Next e
+    Next i
+End Function
+
+' extra force of the loaded track law over the unloaded one at slip x (kN), rail node i of track t
+Private Function ExtraF(ByVal t As Long, ByVal i As Long, ByVal x As Double) As Double
+    Dim a As Double, f As Double
+    a = Abs(x)
+    f = rTrS(t, i) * (TRK_SLAB_Q_LOAD - TRK_SLAB_Q_UNL) * IIf(a < TRK_SLAB_U0, a / TRK_SLAB_U0, 1)
+    f = f + (rTr(t, i) - rTrS(t, i)) * (TRK_Q_LOAD - TRK_Q_UNL) * IIf(a < TRK_U0, a / TRK_U0, 1)
+    If x < 0 Then f = -f
+    ExtraF = f
+End Function
+
+Private Sub AddSlipFunctions()
+    Dim t As Long, i As Long, v As Long, j As Long, m As Long, id As Long, c As Long, d0 As Double, f0 As Double, p(1 To 8) As Double, s As String, it As String, hit As Boolean, u As Double, y As Double
+    LoadSlips
+    For t = 1 To nTrk
+        For i = 1 To rN(t)
+            p(1) = -1: m = 1
+            If rTr(t, i) - rTrS(t, i) > 0.0000001 Then m = m + 1: p(m) = -TRK_U0
+            If rTrS(t, i) > 0.0000001 Then m = m + 1: p(m) = -TRK_SLAB_U0
+            For j = 1 To m: p(2 * m + 1 - j) = -p(j): Next j
+            For v = 0 To 1
+                If v = 0 Then d0 = slP(t, i) Else d0 = slM(t, i)
+                If Abs(d0) >= 0.9 Then Err.Raise vbObjectError + 62, , "RTI combined run: slip " & d0 & " m at rail node " & rNode(t, i) & " is not possible."
+                f0 = ExtraF(t, i, d0): it = "": hit = False
+                For j = 1 To 2 * m
+                    u = d0 + p(j): y = ExtraF(t, i, p(j)) + f0
+                    If Abs(u) < SLIP_TOL Then
+                        u = 0: y = 0: hit = True
+                    ElseIf u > 0 And Not hit Then
+                        it = it & IIf(it = "", "", ",") & "{""X"":0,""Y"":0}": hit = True
+                    End If
+                    it = it & IIf(it = "", "", ",") & "{""X"":" & JN(u) & ",""Y"":" & JN(y) & "}"
+                Next j
+                id = 2 * fnIds.Count + 2 * CbIx(t, i) - 1 + v
+                s = s & IIf(s = "", "", ",") & QS(CStr(id)) & ":{""NAME"":" & QS(IIf(v = 0, "XP_", "XM_") & rNode(t, i)) & ",""TYPE"":""FORCE"",""SYMM"":false,""FUNC_ID"":0,""ITEMS"":[" & it & "]}"
+                c = c + 1
+            Next v
+            If c >= 400 Then Add "db/MLFC", "{""Assign"":{" & s & "}}": s = "": c = 0
+        Next i
+    Next t
+    If s <> "" Then Add "db/MLFC", "{""Assign"":{" & s & "}}"
+End Sub
+
+' nodal load pair of every second spring, along the track
+Private Sub AddSlipLoads()
+    Dim t As Long, i As Long, k As Long, v As Long, w As Long, c As Long, f As Double, tx As Double, ty As Double, s As String, it As String
+    For t = 1 To nTrk
+        For i = 1 To rN(t)
+            k = SegOf(t, rSt(t, i))
+            RailDir t, i, tx, ty
+            For w = 0 To 1
+                it = ""
+                For v = 0 To 1
+                    f = ExtraF(t, i, IIf(v = 0, slP(t, i), slM(t, i))) * IIf(w = 0, -1, 1)
+                    it = it & IIf(v = 0, "", ",") & "{""ID"":" & v + 1 & ",""LCNAME"":""XLS"",""GROUP_NAME"":" & QS(IIf(v = 0, "QP", "QM") & t & "_" & k) & _
+                        ",""FX"":" & JN(f * tx) & ",""FY"":" & JN(f * ty) & ",""FZ"":0,""MX"":0,""MY"":0,""MZ"":0}"
+                Next v
+                s = s & IIf(s = "", "", ",") & QS(CStr(IIf(w = 0, rNode(t, i), rGr(t, i)))) & ":{""ITEMS"":[" & it & "]}"
+                c = c + 1
+            Next w
+            If c >= 400 Then Add "db/CNLD", "{""Assign"":{" & s & "}}": s = "": c = 0
+        Next i
+    Next t
+    If s <> "" Then Add "db/CNLD", "{""Assign"":{" & s & "}}"
+End Sub
+
+' unit vector of the track at a rail node, + = increasing station
+Private Sub RailDir(ByVal t As Long, ByVal i As Long, ByRef tx As Double, ByRef ty As Double)
+    Dim a As Long, b As Long, l As Double
+    a = i: b = i
+    If i > 1 Then a = i - 1
+    If i < rN(t) Then b = i + 1
+    a = rGr(t, a) - NUM_LIMIT + 1: b = rGr(t, b) - NUM_LIMIT + 1
+    tx = xX(b) - xX(a): ty = xY(b) - xY(a): l = Sqr(tx * tx + ty * ty)
+    tx = tx / l: ty = ty / l
+End Sub
+
+' slips of the dry run: file lines node;TU+;TU- (m); no file = zero slips. A live build has read them already
+Private Sub LoadSlips()
+    Dim f As Integer, ln As String, p As Variant, d As Object, t As Long, i As Long
+    If slOk Then Exit Sub
+    If Not cbDry Then Err.Raise vbObjectError + 63, , "RTI combined run: the temperature slips were not read."
+    ReDim slP(1 To 2, 1 To UBound(rSt, 2)): ReDim slM(1 To 2, 1 To UBound(rSt, 2))
+    If cbSlipFile = "" Then warnText = warnText & "  Combined run, dry: no slip file, zero slips used." & vbCrLf: Exit Sub
+    Set d = CreateObject("Scripting.Dictionary")
+    f = FreeFile
+    Open cbSlipFile For Input As #f
+    Do While Not EOF(f)
+        Line Input #f, ln
+        p = Split(ln, ";")
+        If UBound(p) = 2 Then d(CStr(CLng(Val(p(0))))) = p
+    Loop
+    Close #f
+    For t = 1 To nTrk
+        For i = 1 To rN(t)
+            If Not d.Exists(CStr(rNode(t, i))) Then Err.Raise vbObjectError + 63, , "Slip file: rail node " & rNode(t, i) & " is missing."
+            p = d(CStr(rNode(t, i)))
+            slP(t, i) = Val(p(1)): slM(t, i) = Val(p(2))
+        Next i
+    Next t
+End Sub
+
+' folder for the two models of the combined run (owner 2026-12-21); "" = cancelled
+Private Function CbAskFolder() As String
+    Dim v As Variant, p As String
+    p = "Combined run: folder for the two new models (temperature model and full model)"
+    v = "?"
+    On Error Resume Next      ' asked on the page of the project input app when it runs the macro; an older PANEL has no UiFile
+    v = Application.Run("'" & Replace(ThisWorkbook.Name, "'", "''") & "'!PANEL.UiFile", p, "", ThisWorkbook.Path, "", True)
+    If Err.Number <> 0 Or VarType(v) <> vbString Then v = "?"
+    On Error GoTo 0
+    If v = "?" Then
+        v = ""
+        With Application.FileDialog(4)      ' folder picker
+            .Title = p
+            .InitialFileName = ThisWorkbook.Path & "\"
+            If .Show = -1 Then v = .SelectedItems(1)
+        End With
+    End If
+    CbAskFolder = v
+End Function
+
+' file names of the two models; a number is added when one of them is there already, so no file is overwritten
+Private Sub CbFiles(ByVal folder As String)
+    Dim fso As Object, n As Long, t As String
+    Set fso = CreateObject("Scripting.FileSystemObject")
+    If folder = "" Then Err.Raise vbObjectError + 64, , "RTI combined run: no folder for the two models."
+    If Not fso.FolderExists(folder) Then Err.Raise vbObjectError + 64, , "RTI combined run: no such folder: " & folder
+    If Right$(folder, 1) <> "\" Then folder = folder & "\"
+    n = 1
+    Do
+        t = IIf(n = 1, "", "_" & n)
+        cbF1 = folder & "RTI_BIRLESIK" & t & "_SICAKLIK.mcb": cbF2 = folder & "RTI_BIRLESIK" & t & ".mcb"
+        If cbShort Then cbF1 = folder & "RTI_KISA" & t & "_SIRALAMA.mcb": cbF2 = folder & "RTI_KISA" & t & ".mcb"
+        If Not fso.FileExists(cbF1) And Not fso.FileExists(cbF2) Then Exit Do
+        n = n + 1
+    Loop
+End Sub
+
+' POST that may take longer than the 5 min the MIDAS relay waits: it then answers 502 / 504 while Civil NX goes on working
+' (measured 2026-12-21, import of 2019 stages). Wait until Civil NX answers a small read again; the caller checks the result
+Private Function ApiLong(ByVal ep As String, ByVal body As String, ByRef resp As String) As Boolean
+    Const MAX_H As Double = 3#
+    Dim t0 As Date, r As String, st As Long, bad As Long
+    t0 = Now
+    If McApi("POST", ep, body, resp, 1, 3600000) Then ApiLong = True: Exit Function
+    st = McStatus()
+    If st <> 502 And st <> 504 Then Exit Function
+    Do While (Now - t0) * 24 < MAX_H
+        Application.StatusBar = "MIDAS_KOPRU: Civil NX is still working on " & ep & ", " & Format$((Now - t0) * 1440, "0") & " min..."
+        DoEvents
+        If McApi("GET", "db/UNIT", "", r, 1, 3600000) Then ApiLong = True: Exit Function
+        st = McStatus()
+        If st = 502 Or st = 504 Then bad = 0 Else bad = bad + 1
+        If bad >= 10 Then resp = "Civil NX stopped answering during " & ep & ": " & Left$(r, 200): Exit Function
+        Application.Wait Now + TimeSerial(0, 0, 15)
+    Loop
+    resp = "Civil NX was still working on " & ep & " after " & MAX_H & " hours."
+End Function
+
+' new empty model saved as f; the open model is closed. Civil NX must name the new file before anything is written
+Private Function CbNewModel(ByVal f As String, ByRef why As String) As Boolean
+    Dim resp As String, nm As String
+    Prog "new model " & f
+    If Not Api("POST", "doc/NEW", "{""Argument"":{}}", resp) Then why = "doc/NEW: " & Left$(resp, 300): Exit Function
+    If Not Api("POST", "doc/SAVEAS", "{""Argument"":" & QS(f) & "}", resp) Then why = "doc/SAVEAS " & f & ": " & Left$(resp, 300): Exit Function
+    If Not Api("GET", "db/PJCF", "", resp) Then why = "db/PJCF: " & Left$(resp, 300): Exit Function
+    nm = Mid$(f, InStrRev(f, "\") + 1): nm = Left$(nm, Len(nm) - 4)
+    If InStr(1, Replace(resp, " ", ""), """FILE_NAME"":""" & nm & """", vbTextCompare) = 0 Then why = "Civil NX does not show the new file " & nm & " as the open model.": Exit Function
+    CbNewModel = True
+End Function
+
+' new temperature model -> analysis -> slips -> new full model
+Private Function SendCombined() As String
+    Dim rep As String, resp As String, t0 As Single, why As String, sMax As Double, sec As Long
+    t0 = Timer
+    If Not GetKey() Then SendCombined = "FAIL: no MAPI key.": Exit Function
+    ProgReset 1
+    If Not CbNewModel(cbF1, why) Then SendCombined = "FAIL: " & why & vbCrLf & "Nothing was written.": Exit Function
+    rep = SendAll(True)
+    If Left$(rep, 7) = "STOPPED" Or InStr(rep, "FAIL") > 0 Then SendCombined = "Step 1 of 2 (temperature model):" & vbCrLf & rep: Exit Function
+    ProgReset 4
+    Prog "step 1 of 2: analysis of TU+ and TU-"
+    If Not ApiLong("doc/ANAL", "{""Argument"":{}}", resp) Then
+        SendCombined = "FAIL: the temperature analysis did not run: " & Left$(resp, 300) & vbCrLf & "The open model holds the temperature stages only."
+        Exit Function
+    End If
+    If Not Api("POST", "doc/SAVE", "{""Argument"":{}}", resp) Then SendCombined = "FAIL: the temperature model could not be saved after its analysis: " & Left$(resp, 300): Exit Function
+    Prog "step 1 of 2: read the slips"
+    If Not ReadSlips(why, sMax) Then
+        SendCombined = "FAIL: the temperature slips could not be read: " & why & vbCrLf & "The open model holds the temperature stages only."
+        Exit Function
+    End If
+    cbPhase = 2
+    BuildPayloads
+    If Not CbNewModel(cbF2, why) Then SendCombined = "FAIL: " & why & vbCrLf & "The temperature model is saved: " & cbF1: Exit Function
+    rep = SendAll(True)
+    If Left$(rep, 7) = "STOPPED" Or InStr(rep, "FAIL") > 0 Then SendCombined = "Step 2 of 2 (full model " & cbF2 & "):" & vbCrLf & rep & vbCrLf & "The temperature model is saved: " & cbF1: Exit Function
+    sec = CLng(Timer - t0): If sec < 0 Then sec = sec + 86400
+    SendCombined = "Combined run, step 1: TU+ / TU- analysed, largest slip " & Format$(sMax * 1000, "0.00") & " mm." & vbCrLf & "Step 2: " & rep & vbCrLf & _
+        "Temperature model: " & cbF1 & vbCrLf & "Full model (open now): " & cbF2 & vbCrLf & "Both steps " & sec & " s. Now start the analysis in Civil NX (Perform Analysis); it runs for hours on a long bridge." & _
+        IIf(nSp - 1 > CB_PIERS, vbCrLf & "More than " & CB_PIERS & " piers: do not load the results after the analysis. Run this macro again with the live load entry for the small model and choose the full model.", "")
+End Function
+
+' slip d0 = (track node - rail node) along the track at the end of TU+ and TU-
+Private Function ReadSlips(ByRef why As String, ByRef sMax As Double) As Boolean
+    Dim t As Long, i As Long, i0 As Long, i1 As Long, j As Long, v As Long, keys As String, body As String, resp As String, key As String
+    Dim d As Object, tb As Object, dsp As Object, a As Variant, h As Variant, r As Variant, k As Variant, u As Variant, w As Variant
+    Dim cN As Long, cS As Long, cX As Long, cY As Long, tx As Double, ty As Double, sl As Double
+    Const CH As Long = 700
+    On Error GoTo Bad
+    Set dsp = CreateObject("Scripting.Dictionary")
+    ReDim slP(1 To 2, 1 To UBound(rSt, 2)): ReDim slM(1 To 2, 1 To UBound(rSt, 2))
+    For t = 1 To nTrk
+        For i0 = 1 To rN(t) Step CH
+            i1 = i0 + CH - 1: If i1 > rN(t) Then i1 = rN(t)
+            keys = ""
+            For i = i0 To i1: keys = keys & IIf(keys = "", "", ",") & rNode(t, i) & "," & rGr(t, i): Next i
+            body = "{""Argument"":{""TABLE_NAME"":""T"",""TABLE_TYPE"":""DISPLACEMENTG"",""UNIT"":{""FORCE"":""KN"",""DIST"":""M""},""STYLES"":{""FORMAT"":""Scientific"",""PLACE"":8}," & _
+                """NODE_ELEMS"":{""KEYS"":[" & keys & "]},""OPT_CS"":true,""LOAD_CASE_NAMES"":[""Summation(CS)""],""STAGE_STEP"":[""TU+:001(last)"",""TU-:001(last)""]}}"
+            If Not McApi("POST", "post/TABLE", body, resp, 3) Then why = Left$(resp, 300): Exit Function
+            Set d = ParseJson(resp)
+            If d Is Nothing Then why = "answer not readable: " & Left$(resp, 200): Exit Function
+            Set tb = Nothing
+            For Each k In d.Keys
+                If IsObject(d(k)) Then Set tb = d(k): Exit For
+            Next k
+            If tb Is Nothing Then why = "no table: " & Left$(resp, 200): Exit Function
+            If Not tb.Exists("HEAD") Or Not tb.Exists("DATA") Then why = "empty table: " & Left$(resp, 200): Exit Function
+            h = tb("HEAD"): cN = -1: cS = -1: cX = -1: cY = -1
+            For j = LBound(h) To UBound(h)
+                Select Case UCase$(Trim$(h(j)))
+                    Case "NODE": cN = j
+                    Case "STAGE": cS = j
+                    Case "DX": cX = j
+                    Case "DY": cY = j
+                End Select
+            Next j
+            If cN < 0 Or cS < 0 Or cX < 0 Or cY < 0 Then why = "columns Node, Stage, DX, DY not found": Exit Function
+            a = tb("DATA")
+            For j = LBound(a) To UBound(a)
+                r = a(j)
+                dsp(CStr(CLng(Val(r(cN)))) & "|" & Trim$(r(cS))) = Array(Val(r(cX)), Val(r(cY)))
+            Next j
+        Next i0
+        For i = 1 To rN(t)
+            RailDir t, i, tx, ty
+            For v = 0 To 1
+                key = "|" & IIf(v = 0, "TU+", "TU-")
+                If Not dsp.Exists(rNode(t, i) & key) Or Not dsp.Exists(rGr(t, i) & key) Then why = "no displacement of rail node " & rNode(t, i) & " at " & Mid$(key, 2): Exit Function
+                u = dsp(rNode(t, i) & key): w = dsp(rGr(t, i) & key)
+                sl = (w(0) - u(0)) * tx + (w(1) - u(1)) * ty
+                If v = 0 Then slP(t, i) = sl Else slM(t, i) = sl
+                If Abs(sl) > sMax Then sMax = Abs(sl)
+            Next v
+        Next i
+    Next t
+    If sMax < 0.000001 Then why = "all slips are zero": Exit Function
+    If sMax > 0.2 Then why = "slip of " & Format$(sMax * 1000, "0") & " mm": Exit Function
+    slOk = True: ReadSlips = True
+    Exit Function
+Bad:
+    why = Err.Description
+End Function
+
+' windows in the order of the stage list: one kind of train after the other (F_BAS, F_SON, ..., each with and without _T), and
+' within it pier by pier. Neighbour stages then differ little: 0.1 instead of 1.0 million group switches on 52 spans. The MCT
+' import of Civil NX slows down with every switch already read (over 35 min before). The stages are independent, so the
+' order changes no result
+Private Function CbOrder() As Long()
+    Dim o() As Long, cat() As String, seen As Object, a As Variant, i As Long, n As Long, k As Variant
+    ReDim o(1 To nWin): ReDim cat(1 To nWin)
+    Set seen = CreateObject("Scripting.Dictionary")
+    For i = 1 To nWin
+        a = Split(wNm(i), "_")                       ' F_BAS_P12_T: all but the place
+        If UBound(a) >= 2 Then a(2) = ""
+        cat(i) = Join(a, "_")
+        seen(cat(i)) = 1
+    Next i
+    For Each k In seen.Keys
+        For i = 1 To nWin
+            If cat(i) = k Then n = n + 1: o(n) = i
+        Next i
+    Next k
+    CbOrder = o
+End Function
+
+' stage list of the combined run; phase 1 = TU+, TU-, END only
+' kinds: 0 braking alone, 1 TU+, 2 TU-, 5 combined with TU+, 6 combined with TU-, 3 END
+Private Sub AddStagesCb()
+    Dim prevB As Object, prevL As Object, curB As Object, curL As Object, s As String, act As String, nm As String, i As Long, v As Long, id As Long, n As Long, nI As Long, vK As Variant, use As Boolean, ord() As Long, w As Long
+    Set prevB = CreateObject("Scripting.Dictionary"): Set prevL = CreateObject("Scripting.Dictionary")
+    ord = CbOrder()
+    For Each vK In Array(0, 1, 2, 5, 6, 3)
+        v = vK
+        nI = 1
+        If v = 0 Or v >= 5 Then nI = IIf(cbPhase = 1 And Not (cbShort And v = 0), 0, nWin)
+        For w = 1 To nI
+            i = ord(w)
+            use = True
+            If v = 0 Then use = wBr(i)
+            If use And cbShort And cbPhase = 1 Then use = CbFirst(i)
+            If use And cbPhase = 3 And (v = 0 Or v >= 5) Then use = cbSel.Exists(CbName(v, i))
+            If use Then
+                Set curB = CreateObject("Scripting.Dictionary"): Set curL = CreateObject("Scripting.Dictionary")
+                CbGroups v, i, curB, curL
+                act = ""
+                If id = 0 Then act = """ACT_ELEM"":[{""GRUP_NAME"":""SG_TUM"",""AGE"":0}],"
+                act = act & ActJson(curB, prevB, "ACT_BNGR", "BNGR_NAME", "POS", "ORIGINAL", "DACT_BNGR", False)
+                act = act & ActJson(curL, prevL, "ACT_LOAD", "LOAD_NAME", "DAY", "FIRST", "DACT_LOAD", True)
+                If Right$(act, 1) = "," Then act = Left$(act, Len(act) - 1)
+                nm = CbName(v, i)
+                id = id + 1: n = n + 1
+                s = s & IIf(s = "", "", ",") & QS(CStr(id)) & ":" & StageJ(nm, act)
+                If n = 20 Then Add "db/STAG", "{""Assign"":{" & s & "}}": s = "": n = 0
+                Set prevB = curB: Set prevL = curL
+            End If
+        Next w
+    Next vK
+    If s <> "" Then Add "db/STAG", "{""Assign"":{" & s & "}}"
+    cbNStg = id
+    If cbPhase = 3 Then
+        If id <> cbSel.Count + 3 Then Err.Raise vbObjectError + 65, , IIf(cbShort, "RTI short run: ", "RTI small model: ") & id & " stages were made, " & cbSel.Count + 3 & " expected."
+    End If
+End Sub
+
+' ============================================================================
+'  RTI SMALL MODEL (owner 2026-12-21; docs/decisions/rail.md): bridges with more than CB_PIERS piers. Civil NX solves the
+'  full combined run but cannot load its results (2019 stages = 56 GB). This step reads them from the solver's own file
+'  <model>_Construction Stage.nfxp, finds the governing stages and builds and solves a new model with only these stages.
+'  Same bridge, springs and loads. The values follow MIDAS_RTI: along the track, abutment ends included. They go into
+'  <small model>_TAM.txt; MIDAS_RTI compares its own values with them and stops when they differ.
+'  The file layout is not documented by MIDAS (decoded and proved 2026-12-21, docs/plans/rti-combined-test-plan.md):
+'  every marker, table code, count and id list is checked, any surprise stops the macro.
+' ============================================================================
+Private Function CbAskFull() As String
+    Dim v As Variant, p As String
+    p = "Small model: choose the solved full model of the combined run (.mcb)"
+    v = "?"
+    On Error Resume Next      ' as in CbAskFolder
+    v = Application.Run("'" & Replace(ThisWorkbook.Name, "'", "''") & "'!PANEL.UiFile", p, "*.mcb", ThisWorkbook.Path, "", False)
+    If Err.Number <> 0 Or VarType(v) <> vbString Then v = "?"
+    On Error GoTo 0
+    If v = "?" Then
+        v = ""
+        With Application.FileDialog(3)      ' file picker
+            .Title = p
+            .AllowMultiSelect = False
+            .Filters.Clear
+            .Filters.Add "Civil NX", "*.mcb"
+            .InitialFileName = ThisWorkbook.Path & "\"
+            If .Show = -1 Then v = .SelectedItems(1)
+        End With
+    End If
+    CbAskFull = v
+End Function
+
+' cbNf = result file of the full model, cbF2 = the small model (new name, no file is overwritten)
+Private Sub CbSmallFiles(ByVal full As String)
+    Const NF_END As String = "_Construction Stage.nfxp"
+    Dim fso As Object, b As String, n As Long
+    Set fso = CreateObject("Scripting.FileSystemObject")
+    full = Replace(full, "/", "\")
+    If LCase$(Right$(full, Len(NF_END))) = LCase$(NF_END) Then
+        b = Left$(full, Len(full) - Len(NF_END))
+    ElseIf LCase$(Right$(full, 4)) = ".mcb" Then
+        b = Left$(full, Len(full) - 4)
+    Else
+        Err.Raise vbObjectError + 65, , "RTI small model: choose the .mcb file of the solved full model."
+    End If
+    cbNf = b & NF_END
+    If Not fso.FileExists(cbNf) Then Err.Raise vbObjectError + 65, , "RTI small model: no result file " & cbNf & ". Solve the full model first; its result files must stay beside it."
+    n = 1
+    Do
+        cbF2 = b & "_KUCUK" & IIf(n = 1, "", "_" & n) & ".mcb"
+        If Not fso.FileExists(cbF2) Then Exit Do
+        n = n + 1
+    Loop
+End Sub
+
+' ---- reader of the result file (over 2 GB: Windows file calls; an offset is a Double, passed as Currency) ----
+Private Sub NfOpen(ByVal f As String)
+    Dim c As Currency
+    nfH = NfCreate(StrPtr(f), &H80000000, 3, 0, 3, 0, 0)      ' read only, others may read and write
+    If nfH = -1 Then nfH = 0: Err.Raise vbObjectError + 66, , "The result file cannot be opened: " & f
+    If NfGetSize(nfH, c) = 0 Then Err.Raise vbObjectError + 66, , "The size of the result file cannot be read."
+    nfLen = Int(CDbl(c) * 10000# + 0.5)
+End Sub
+
+Private Sub NfClose()
+    If nfH <> 0 Then NfCloseH nfH
+    nfH = 0
+End Sub
+
+Private Sub NfSeek(ByVal pos As Double, ByVal n As Double)
+    Dim c As Currency, r As Currency
+    If pos < 0 Or pos + n > nfLen Then Err.Raise vbObjectError + 66, , "The result file is cut short (analysis not finished?)."
+    c = CCur(pos / 10000#)
+    If NfSetPos(nfH, c, r, 0) = 0 Or r <> c Then Err.Raise vbObjectError + 66, , "The result file cannot be read at " & Format$(pos, "0") & "."
+End Sub
+
+Private Sub NfBytes(ByVal pos As Double, ByVal n As Long, b() As Byte)
+    Dim got As Long
+    NfSeek pos, n
+    ReDim b(0 To n - 1)
+    If NfRead(nfH, b(0), n, got, 0) = 0 Or got <> n Then Err.Raise vbObjectError + 66, , "The result file cannot be read at " & Format$(pos, "0") & "."
+End Sub
+
+Private Sub NfLongs(ByVal pos As Double, ByVal n As Long, a() As Long)
+    Dim got As Long
+    NfSeek pos, 4# * n
+    ReDim a(0 To n - 1)
+    If NfRead(nfH, a(0), 4 * n, got, 0) = 0 Or got <> 4 * n Then Err.Raise vbObjectError + 66, , "The result file cannot be read at " & Format$(pos, "0") & "."
+End Sub
+
+Private Sub NfSingles(ByVal pos As Double, ByVal n As Long, a() As Single)
+    Dim got As Long
+    NfSeek pos, 4# * n
+    ReDim a(0 To n - 1)
+    If NfRead(nfH, a(0), 4 * n, got, 0) = 0 Or got <> 4 * n Then Err.Raise vbObjectError + 66, , "The result file cannot be read at " & Format$(pos, "0") & "."
+End Sub
+
+' byte string of int32 values, for InStrB
+Private Function NfPat(ParamArray v() As Variant) As String
+    Dim b() As Byte, i As Long, x As Long
+    ReDim b(0 To 4 * UBound(v) + 3)
+    For i = 0 To UBound(v)
+        x = v(i)
+        b(4 * i) = x And 255: b(4 * i + 1) = (x \ 256) And 255: b(4 * i + 2) = (x \ 65536) And 255: b(4 * i + 3) = (x \ 16777216) And 255
+    Next i
+    NfPat = b
+End Function
+
+Private Function NfTxt(ByVal s As String) As String
+    Dim i As Long, o As String
+    For i = 1 To Len(s): o = o & ChrB$(Asc(Mid$(s, i, 1))): Next i
+    NfTxt = o
+End Function
+
+' unsigned little-endian number of n bytes
+Private Function NfNum(b() As Byte, ByVal at As Long, ByVal n As Long) As Double
+    Dim i As Long, v As Double
+    For i = n - 1 To 0 Step -1: v = v * 256# + b(at + i): Next i
+    NfNum = v
+End Function
+
+' stages of the file: name and start; o(n + 1) = end of the last one. The envelope MinMax is not a stage
+Private Sub NfIndex(nm() As String, o() As Double, ByRef n As Long)
+    Dim b() As Byte, s As String, m As String, p As Long, q As Long, i As Long, a As Double, nxt As Double, k As Long, t As String
+    m = NfPat(10017, 0): n = 0
+    ReDim nm(1 To 256): ReDim o(1 To 257)
+    k = 400: If k > nfLen Then k = CLng(nfLen)
+    NfBytes 0, k, b: s = b: p = InStrB(1, s, m, vbBinaryCompare)
+    If p = 0 Then Err.Raise vbObjectError + 66, , "The result file has another layout (no stage marker)."
+    a = p - 1
+    Do
+        k = 400: If a + k > nfLen Then k = CLng(nfLen - a)
+        If k < 16 Then Err.Raise vbObjectError + 66, , "The result file is cut short (analysis not finished?)."
+        NfBytes a, k, b: s = b
+        If InStrB(1, s, m, vbBinaryCompare) <> 1 Then Err.Raise vbObjectError + 66, , "The result file has another layout (stage marker)."
+        nxt = NfNum(b, 8, 8)
+        If nxt <= a Then Exit Do
+        p = InStrB(1, s, NfTxt("LD["), vbBinaryCompare): q = 0
+        If p > 0 Then q = InStrB(p, s, NfTxt("]"), vbBinaryCompare)
+        If q = 0 Then Err.Raise vbObjectError + 66, , "The result file has another layout (stage name)."
+        t = ""
+        For i = p + 2 To q - 2: t = t & Chr$(b(i)): Next i
+        t = Replace(t, "(Step-1)", "")
+        If t = "MinMax" Then Exit Do
+        n = n + 1
+        If n > UBound(nm) Then ReDim Preserve nm(1 To 2 * n): ReDim Preserve o(1 To 2 * n + 1)
+        nm(n) = t: o(n) = a
+        k = 136: If nxt - 64 + k > nfLen Then k = CLng(nfLen - nxt + 64)
+        If k < 16 Then Err.Raise vbObjectError + 66, , "The result file is cut short (analysis not finished?)."
+        NfBytes nxt - 64, k, b: s = b: p = InStrB(1, s, m, vbBinaryCompare)
+        If p = 0 Then Err.Raise vbObjectError + 66, , "The result file has another layout (next stage)."
+        a = nxt - 64 + p - 1
+        o(n + 1) = a
+    Loop
+    If n = 0 Then Err.Raise vbObjectError + 66, , "The result file has no stage."
+End Sub
+
+' start of the first (= Summation) table of a code in the stage from o to e; cnt = rows (0 = not known yet), rel = its place
+' in the stage before, looked at first
+Private Function NfTable(ByVal o As Double, ByVal e As Double, ByVal code As Long, ByVal nc As Long, ByVal nv As Long, ByRef cnt As Long, ByRef rel As Double) As Double
+    Const W As Long = 65536
+    Dim b() As Byte, s As String, p As Long, a As Double, k As Double, c As Double, m As String
+    If cnt > 0 Then
+        m = NfPat(10047, cnt, nc, nv, code)
+        a = o + rel - W: If a < o Then a = o
+        k = 2 * W: If a + k > e Then k = e - a
+        If k > 20 Then
+            NfBytes a, CLng(k), b: s = b
+            p = InStrB(1, s, m, vbBinaryCompare)
+            If p > 0 Then rel = a + p - 1 - o: NfTable = a + p - 1: Exit Function
+        End If
+    Else
+        m = NfPat(10047)
+    End If
+    k = 12000000: If o + k > e Then k = e - o
+    NfBytes o, CLng(k), b: s = b
+    p = 1
+    Do
+        p = InStrB(p, s, m, vbBinaryCompare)
+        If p = 0 Or p + 19 > k Then Err.Raise vbObjectError + 66, , "The result file has no table " & code & " where it is expected (another version of Civil NX?)."
+        c = NfNum(b, p + 3, 4)
+        If c > 0 And c < 1000000 And NfNum(b, p + 7, 4) = nc And NfNum(b, p + 11, 4) = nv And NfNum(b, p + 15, 4) = code Then Exit Do
+        p = p + 1
+    Loop
+    cnt = CLng(c): rel = p - 1: NfTable = o + p - 1
+End Function
+
+' stage names and kinds of the full combined model, in its order (AddStagesCb)
+Private Sub CbStageList(ex() As String, kd() As Long, ByRef n As Long)
+    Dim ord() As Long, vK As Variant, w As Long, v As Long
+    ord = CbOrder(): n = 0
+    ReDim ex(1 To 3 * nWin + 3): ReDim kd(1 To 3 * nWin + 3)
+    For Each vK In Array(0, 1, 2, 5, 6, 3)
+        v = vK
+        If v = 0 Or v >= 5 Then
+            For w = 1 To nWin
+                If cbShort Then
+                    If v = 0 And CbFirst(ord(w)) Then n = n + 1: ex(n) = CbName(v, ord(w)): kd(n) = v
+                ElseIf v >= 5 Or wBr(ord(w)) Then
+                    n = n + 1: ex(n) = CbName(v, ord(w)): kd(n) = v
+                End If
+            Next w
+        Else
+            n = n + 1: ex(n) = CbName(v, 0): kd(n) = v
+        End If
+    Next vK
+End Sub
+
+Private Function CbName(ByVal kind As Long, ByVal i As Long) As String
+    Select Case kind
+        Case 0: CbName = wNm(i)
+        Case 1: CbName = "TU+"
+        Case 2: CbName = "TU-"
+        Case 3: CbName = "END"
+        Case 5: CbName = wNm(i) & "_TP"
+        Case 6: CbName = wNm(i) & "_TM"
+    End Select
+End Function
+
+' governing value of quantity q so far: 1 / 2 largest / smallest rail stress, 3 dB, 4 dV, 5 du, 6 dabs (braking alone),
+' 7 / 8 dV, dH of the combined stages (information only)
+Private Sub CbTop(ByVal q As Long, ByVal v As Double, ByVal st As String, ByVal place As String)
+    If gvS(q) <> "" Then
+        If q = 2 Then
+            If v >= gvV(q) Then Exit Sub
+        ElseIf v <= gvV(q) Then
+            Exit Sub
+        End If
+    End If
+    gvV(q) = v: gvS(q) = st: gvP(q) = place
+End Sub
+
+' reads every stage of the full run: governing stages (cbSel), slips of TU+ / TU- (slP, slM), record text (cbRec)
+Private Sub CbReadFull()
+    Dim nm() As String, o() As Double, nSt As Long, ex() As String, kd() As Long, nEx As Long, i As Long, j As Long, k As Long, t As Long, q As Long, e As Long, f As Long, r As Long
+    Dim idU() As Long, idS() As Long, id() As Long, u() As Single, x() As Single, cU As Long, cS As Long, rU As Double, rS As Double, a As Double, ixU As Object, ixS As Object
+    Dim rowE() As Long, eA As Long, eB As Long, dx() As Double, dy() As Double, l As Double, d As Double, bd As Double, n1 As Long, n2 As Long
+    Dim axL() As Long, axR() As Long, axX() As Double, axY() As Double, pR() As Long, pT() As Long, pN() As Long, np As Long
+    Dim v As Double, vL As Double, vR As Double, z As Double, hi As Double, lo As Double, iH As Long, iL As Long, bv As Double, bi As Long, txt As String
+    Dim ps() As Long, g As Long, bS() As Single
+    If askUser And Not cbShort And nSp - 1 <= CB_PIERS Then Err.Raise vbObjectError + 65, , "RTI small model: this bridge has " & nSp - 1 & " piers. Up to " & CB_PIERS & " piers the full model is read directly: open it and run 'RTI sonuclari'."
+    On Error GoTo Bad
+    For q = 1 To 8: gvV(q) = 0: gvS(q) = "": gvP(q) = "": Next q
+    Application.StatusBar = "MIDAS_KOPRU: reading the stage list of the full run..."
+    NfOpen cbNf
+    NfIndex nm, o, nSt
+    CbStageList ex, kd, nEx
+    ReDim ps(1 To nEx)
+    For i = 1 To nEx: ps(i) = i: Next i
+    If cbShort And cbDry Then
+        ' dry run on a solved model with more stages (a full run): the needed ones are looked up by name
+        Set ixU = CreateObject("Scripting.Dictionary")
+        For i = 1 To nSt: ixU(nm(i)) = i: Next i
+        For i = 1 To nEx
+            If Not ixU.Exists(ex(i)) Then Err.Raise vbObjectError + 65, , "RTI short run: stage " & ex(i) & " is not in " & cbNf & "."
+            ps(i) = ixU(ex(i))
+        Next i
+        nSt = nEx
+    Else
+    For i = 1 To IIf(nSt < nEx, nSt, nEx)
+        If nm(i) <> ex(i) Then Err.Raise vbObjectError + 65, , "The full model does not belong to these inputs: stage " & i & " is " & nm(i) & " in its results, " & ex(i) & " from this workbook."
+    Next i
+    If nSt <> nEx Then Err.Raise vbObjectError + 65, , "The full model has " & nSt & " solved stages, this workbook gives " & nEx & " (other inputs, or the analysis did not finish)."
+    End If
+    If cbShort Then ReDim bS(1 To 2 * reCnt, 1 To nEx)
+
+    ' rail directions (sum of the unit vectors of the rail elements at a node), as MIDAS_RTI
+    ReDim dx(1 To xNo): ReDim dy(1 To xNo)
+    For e = 1 To reCnt
+        n1 = rE1(e) - NUM_LIMIT + 1: n2 = rE2(e) - NUM_LIMIT + 1
+        l = Sqr((xX(n2) - xX(n1)) ^ 2 + (xY(n2) - xY(n1)) ^ 2)
+        For j = 1 To 2
+            k = IIf(j = 1, n1, n2)
+            dx(k) = dx(k) + (xX(n2) - xX(n1)) / l: dy(k) = dy(k) + (xY(n2) - xY(n1)) / l
+        Next j
+    Next e
+    For k = 1 To xNo
+        l = Sqr(dx(k) ^ 2 + dy(k) ^ 2)
+        If l > 0 Then dx(k) = dx(k) / l: dy(k) = dy(k) / l
+    Next k
+
+    ' first stage: the two tables and their number lists
+    a = NfTable(o(1), o(2), 101, 8, 8, cU, rU): NfLongs a - 4# * cU, cU, idU
+    a = NfTable(o(1), o(2), 142101, 16, 144, cS, rS): NfLongs a - 4# * cS, cS, idS
+    Set ixU = CreateObject("Scripting.Dictionary"): Set ixS = CreateObject("Scripting.Dictionary")
+    For i = 0 To cU - 1: ixU(idU(i)) = i: Next i
+    For i = 0 To cS - 1: ixS(idS(i)) = i: Next i
+    If ixU.Count <> cU Or ixS.Count <> cS Then Err.Raise vbObjectError + 66, , "The result file has another layout (number lists)."
+    If cS <> eCnt + reCnt Then Err.Raise vbObjectError + 65, , "The full model has " & cS & " beam elements, this workbook gives " & eCnt + reCnt & "."
+    ReDim rowE(1 To reCnt): eA = cS: eB = 0
+    For e = 1 To reCnt
+        If Not ixS.Exists(NUM_LIMIT + e - 1) Then Err.Raise vbObjectError + 65, , "Rail element " & NUM_LIMIT + e - 1 & " is not in the results of the full model."
+        rowE(e) = ixS(NUM_LIMIT + e - 1)
+        If rowE(e) < eA Then eA = rowE(e)
+        If rowE(e) > eB Then eB = rowE(e)
+    Next e
+    ' deck ends of every axis; their direction = the nearest rail node of track 1, as MIDAS_RTI
+    ReDim axL(0 To nSp): ReDim axR(0 To nSp): ReDim axX(0 To nSp): ReDim axY(0 To nSp)
+    For k = 0 To nSp
+        axL(k) = -1: axR(k) = -1
+        If k >= 1 Then axL(k) = CbRow(ixU, eN2(dkB(k)))
+        If k < nSp Then axR(k) = CbRow(ixU, eN1(dkA(k + 1)))
+        If k >= 1 Then n1 = eN2(dkB(k)) Else n1 = eN1(dkA(1))
+        bd = 1E+30
+        For i = 1 To rN(1)
+            j = rNode(1, i) - NUM_LIMIT + 1
+            d = (xX(j) - nX(n1)) ^ 2 + (xY(j) - nY(n1)) ^ 2
+            If d < bd Then bd = d: axX(k) = dx(j): axY(k) = dy(j)
+        Next i
+    Next k
+    ReDim pR(1 To xNo): ReDim pT(1 To xNo): ReDim pN(1 To xNo)
+    For t = 1 To nTrk
+        For i = 1 To rN(t)
+            np = np + 1: pN(np) = rNode(t, i): pR(np) = CbRow(ixU, rNode(t, i)): pT(np) = CbRow(ixU, rGr(t, i))
+        Next i
+    Next t
+    ReDim slP(1 To 2, 1 To UBound(rSt, 2)): ReDim slM(1 To 2, 1 To UBound(rSt, 2))
+
+    For f = 1 To nSt
+        If f Mod 25 = 1 Then
+            Application.StatusBar = "MIDAS_KOPRU: reading the full run, stage " & f & " / " & nSt & "..."
+            If Not cbDry Then UiProgress 100# * (f - 1) / nSt, "read the full run: stage " & f & " / " & nSt
+            DoEvents
+        End If
+        g = ps(f)
+        a = NfTable(o(g), o(g + 1), 101, 8, 8, cU, rU)
+        NfLongs a - 4# * cU, cU, id
+        For i = 0 To cU - 1
+            If id(i) <> idU(i) Then Err.Raise vbObjectError + 66, , "Stage " & nm(g) & ": the result file has another node list."
+        Next i
+        NfSingles a + 16 + 4 * 8, 8 * cU, u
+        If kd(f) >= 5 Or (cbShort And kd(f) <= 2) Then
+            a = NfTable(o(g), o(g + 1), 142101, 16, 144, cS, rS)
+            NfLongs a - 4# * cS, cS, id
+            For i = 0 To cS - 1
+                If id(i) <> idS(i) Then Err.Raise vbObjectError + 66, , "Stage " & nm(g) & ": the result file has another element list."
+            Next i
+            NfSingles a + 16 + 4 * 144 + 4# * 144 * eA, 144 * (eB - eA + 1), x
+            If cbShort Then
+                For e = 1 To reCnt
+                    r = 144 * (rowE(e) - eA)
+                    bS(2 * e - 1, f) = x(r): bS(2 * e, f) = x(r + 128)
+                Next e
+            End If
+        End If
+        If kd(f) >= 5 Then
+            hi = -1E+30: lo = 1E+30
+            For e = 1 To reCnt
+                r = 144 * (rowE(e) - eA)
+                For j = 0 To 1
+                    v = x(r + 128 * j)                  ' Sax at end I and end J, N/m2
+                    If v > hi Then hi = v: iH = 2 * e + j
+                    If v < lo Then lo = v: iL = 2 * e + j
+                Next j
+            Next e
+            CbTop 1, hi / 1000000#, nm(g), "eleman " & NUM_LIMIT + iH \ 2 - 1 & IIf(iH Mod 2 = 0, " I", " J")
+            CbTop 2, lo / 1000000#, nm(g), "eleman " & NUM_LIMIT + iL \ 2 - 1 & IIf(iL Mod 2 = 0, " I", " J")
+        ElseIf kd(f) = 1 Or kd(f) = 2 Then
+            r = 0
+            For t = 1 To nTrk
+                For i = 1 To rN(t)
+                    r = r + 1
+                    RailDir t, i, vL, vR
+                    v = (CDbl(u(8 * pT(r) + 1)) - u(8 * pR(r) + 1)) * vL + (CDbl(u(8 * pT(r) + 2)) - u(8 * pR(r) + 2)) * vR
+                    If kd(f) = 1 Then slP(t, i) = v Else slM(t, i) = v
+                    If Abs(v) > 0.2 Then Err.Raise vbObjectError + 65, , "Slip of " & Format$(v * 1000, "0") & " mm at rail node " & rNode(t, i) & " in " & nm(g) & "."
+                Next i
+            Next t
+        End If
+        If kd(f) = 0 Or kd(f) >= 5 Then
+            For k = 0 To nSp
+                vL = 0: vR = 0: z = 0
+                If axL(k) >= 0 Then r = 8 * axL(k): vL = u(r + 1) * axX(k) + u(r + 2) * axY(k): z = u(r + 3)
+                If axR(k) >= 0 Then r = 8 * axR(k): vR = u(r + 1) * axX(k) + u(r + 2) * axY(k): z = z - u(r + 3)
+                If kd(f) = 0 Then
+                    CbTop 3, Abs(vL - vR) * 1000#, nm(g), "Aks " & AxisLabel(k)
+                    CbTop 4, Abs(z) * 1000#, nm(g), "Aks " & AxisLabel(k)
+                    CbTop 6, IIf(Abs(vL) > Abs(vR), Abs(vL), Abs(vR)) * 1000#, nm(g), "Aks " & AxisLabel(k)
+                Else
+                    CbTop 7, Abs(z) * 1000#, nm(g), "Aks " & AxisLabel(k)
+                    CbTop 8, Abs(vL - vR) * 1000#, nm(g), "Aks " & AxisLabel(k)
+                End If
+            Next k
+        End If
+        If kd(f) = 0 Then
+            bv = -1
+            For i = 1 To np
+                j = pN(i) - NUM_LIMIT + 1
+                v = Abs((CDbl(u(8 * pR(i) + 1)) - u(8 * pT(i) + 1)) * dx(j) + (CDbl(u(8 * pR(i) + 2)) - u(8 * pT(i) + 2)) * dy(j))
+                If v > bv Then bv = v: bi = pN(i)
+            Next i
+            CbTop 5, bv * 1000#, nm(g), "ray dugumu " & bi
+        End If
+    Next f
+    NfClose
+    slOk = True
+    Set cbSel = CreateObject("Scripting.Dictionary")
+    If cbShort Then CbRank ex, kd, nEx, bS: Application.StatusBar = False: Exit Sub
+    j = 0: k = 0
+    For i = 1 To nEx
+        If kd(i) = 0 Then j = j + 1
+        If kd(i) >= 5 Then k = k + 1
+    Next i
+    cbRec = "RTI_TAM_COZUM|1" & vbCrLf & "FILE|" & cbNf & vbCrLf & "SIZE|" & Format$(nfLen, "0") & vbCrLf & "STAGES|" & nSt & "|" & j & "|" & k & vbCrLf
+    For q = 1 To 8
+        If gvS(q) = "" Then Err.Raise vbObjectError + 65, , "The full run gave no value for " & Split(GV_KEYS, ",")(q - 1) & "."
+        cbRec = cbRec & Split(GV_KEYS, ",")(q - 1) & "|" & Trim$(Str$(Round(gvV(q), 5))) & "|" & gvS(q) & "|" & gvP(q) & vbCrLf
+        ' du and dabs are checked on ballasted track only
+        If Not (slabTrk And (q = 5 Or q = 6)) Then cbSel(gvS(q)) = 1
+    Next q
+    Application.StatusBar = False
+    Exit Sub
+Bad:
+    txt = Err.Description: k = Err.Number
+    NfClose
+    Application.StatusBar = False
+    Err.Raise k, , txt
+End Sub
+
+' ============================================================================
+'  RTI SHORT RANKED RUN (owner 2026-12-22; docs/plans/rti-combined-test-plan.md 'Plan: short ranked run'). One track.
+'  First model: TU+, TU- and braking alone with the train at the axes (rear at A1 to the last pier, front at P1 to A2),
+'  running +. The same train turned round gives the same values with the sign changed (CbMirror). Every position, both
+'  directions, is ranked by a sum per rail element end: braking alone + TU- (largest = tension list), braking alone + TU+
+'  (smallest = compression list). The sums only choose; the rail stress of the sheet comes from the combined stages of
+'  the second model: the first CB_TOP of each list, the acceleration positions of CbAccel, braking alone with the largest
+'  dB and dV (ballast: also du, dabs), TU+, TU-, END and the LM71 moving load.
+' ============================================================================
+' braking stage of the first model: a pier or abutment position; both directions only when the mirror does not hold
+Private Function CbFirst(ByVal i As Long) As Boolean
+    Dim a As Variant
+    If Not wBr(i) Then Exit Function
+    a = Split(wNm(i), "_")
+    If UBound(a) <> 2 Then Exit Function
+    CbFirst = (Left$(a(2), 1) <> "S") And (a(0) = "F" Or Not cbMir)
+End Function
+
+' True when every part acts the same both ways: bearings linear (GEN), bases fixed, track springs symmetrical (MlfcJson).
+' Any other link (gap, hook, compression or tension only) = both directions are solved
+Private Function CbMirror() As Boolean
+    Dim n As Long, g As Long
+    n = (Len(elnkJson) - Len(Replace(elnkJson, """LINK"":", ""))) \ 7
+    g = (Len(elnkJson) - Len(Replace(elnkJson, """LINK"":""GEN""", ""))) \ 12
+    CbMirror = (n > 0 And n = g)
+End Function
+
+' the same train place turned round, found by its place and not by its name (F_SON_x is B_BAS_x, F_BAS_x is B_SON_x)
+Private Function CbTurned(ByVal i As Long) As Long
+    Dim j As Long
+    For j = 1 To nWin
+        If wBr(j) And wS(j) = -wS(i) And Abs(wA(j) - wA(i)) < 0.002 And Abs(wB(j) - wB(i)) < 0.002 Then CbTurned = j: Exit Function
+    Next j
+    Err.Raise vbObjectError + 67, , "RTI short run: no turned position of " & wNm(i) & "."
+End Function
+
+' ranking: cbSel = train stages of the second model, cbRec = record for MIDAS_RTI, cbTxt = text of the report
+Private Sub CbRank(ex() As String, kd() As Long, ByVal nEx As Long, bS() As Single)
+    Dim f As Long, s As Long, j As Long, k As Long, n As Long, tp As Long, tm As Long, q As Long, c As Long, sg As Double, v As Double
+    Dim cn() As String, vT() As Double, vC() As Double, oT() As Long, oC() As Long, wIx As Object, nA As Long, nB As Long
+    For f = 1 To nEx
+        If kd(f) = 1 Then tp = f
+        If kd(f) = 2 Then tm = f
+    Next f
+    Set wIx = CreateObject("Scripting.Dictionary")
+    For f = 1 To nWin: wIx(wNm(f)) = f: Next f
+    ReDim cn(1 To 2 * nEx): ReDim vT(1 To 2 * nEx): ReDim vC(1 To 2 * nEx)
+    For f = 1 To nEx
+        If kd(f) = 0 Then
+            nB = nB + 1
+            For s = 1 To IIf(cbMir, 2, 1)
+                n = n + 1: sg = IIf(s = 1, 1, -1)
+                If s = 1 Then cn(n) = ex(f) Else cn(n) = wNm(CbTurned(wIx(ex(f))))
+                vT(n) = -1E+30: vC(n) = 1E+30
+                For j = 1 To 2 * reCnt
+                    v = sg * bS(j, f)
+                    If v + bS(j, tm) > vT(n) Then vT(n) = v + bS(j, tm)
+                    If v + bS(j, tp) < vC(n) Then vC(n) = v + bS(j, tp)
+                Next j
+                vT(n) = vT(n) / 1000000#: vC(n) = vC(n) / 1000000#
+            Next s
+        End If
+    Next f
+    If n = 0 Then Err.Raise vbObjectError + 67, , "RTI short run: no braking stage to rank."
+    CbSort vT, n, True, oT
+    CbSort vC, n, False, oC
+    For k = 1 To IIf(n < CB_TOP, n, CB_TOP)
+        cbSel(cn(oT(k)) & "_TM") = 1: cbSel(cn(oC(k)) & "_TP") = 1
+    Next k
+    c = cbSel.Count
+    CbAccel cn, oT, oC, n, wIx
+    nA = cbSel.Count - c
+    cbRec = ""
+    For q = 3 To 6
+        If gvS(q) = "" Then Err.Raise vbObjectError + 65, , "The ranking model gave no value for " & Split(GV_KEYS, ",")(q - 1) & "."
+        cbRec = cbRec & Split(GV_KEYS, ",")(q - 1) & "|" & Trim$(Str$(Round(gvV(q), 5))) & "|" & gvS(q) & "|" & gvP(q) & vbCrLf
+        If Not (slabTrk And q >= 5) Then cbSel(gvS(q)) = 1
+    Next q
+    cbRec = "RTI_KISA_COZUM|1" & vbCrLf & "FILE|" & cbNf & vbCrLf & "SIZE|" & Format$(nfLen, "0") & vbCrLf & "STAGES|" & nB & "|" & n & "|" & nA & vbCrLf & "N|" & CB_TOP & vbCrLf & cbRec
+    For s = 1 To 2
+        k = IIf(s = 1, tp, tm): v = -1E+30: sg = 1E+30
+        For j = 1 To 2 * reCnt
+            If bS(j, k) > v Then v = bS(j, k)
+            If bS(j, k) < sg Then sg = bS(j, k)
+        Next j
+        cbRec = cbRec & IIf(s = 1, "TUP|", "TUN|") & Trim$(Str$(Round(v / 1000000#, 4))) & "|" & Trim$(Str$(Round(sg / 1000000#, 4))) & vbCrLf
+    Next s
+    For k = 1 To n: cbRec = cbRec & "T:" & cn(oT(k)) & "|" & k & "|" & Trim$(Str$(Round(vT(oT(k)), 3))) & vbCrLf: Next k
+    For k = 1 To n: cbRec = cbRec & "C:" & cn(oC(k)) & "|" & k & "|" & Trim$(Str$(Round(vC(oC(k)), 3))) & vbCrLf: Next k
+    cbTxt = "  " & nB & " braking stages " & IIf(cbMir, "in one direction, the other one by its mirror", "in both directions") & ": " & n & " positions ranked, " & c & " combined braking and " & nA & " acceleration stages chosen." & vbCrLf & _
+        "  Tension list, first: " & cn(oT(1)) & " (sum " & Format$(vT(oT(1)), "0.0") & " N/mm2); compression list, first: " & cn(oC(1)) & " (sum " & Format$(vC(oC(1)), "0.0") & " N/mm2). The sums only rank, they are no results." & vbCrLf & _
+        "  Braking alone: dB " & Format$(gvV(3), "0.000") & " mm (" & gvS(3) & ", " & gvP(3) & "), dV " & Format$(gvV(4), "0.000") & " mm (" & gvS(4) & ", " & gvP(4) & ")." & vbCrLf
+End Sub
+
+' order of v(1..n), largest or smallest first; equal values keep their order
+Private Sub CbSort(v() As Double, ByVal n As Long, ByVal big As Boolean, o() As Long)
+    Dim i As Long, j As Long, k As Long
+    ReDim o(1 To n)
+    For i = 1 To n
+        k = i: j = i - 1
+        Do While j >= 1
+            If big Then
+                If v(o(j)) >= v(k) Then Exit Do
+            Else
+                If v(o(j)) <= v(k) Then Exit Do
+            End If
+            o(j + 1) = o(j): j = j - 1
+        Loop
+        o(j + 1) = k
+    Next i
+End Sub
+
+' acceleration + LM71 + temperature, positions by rule (24 stages; checked on the 768 saved ones: both extremes found):
+' a) the train enters the bridge, its head (the traction) on the first CB_ENDS positions from that end, TU+ and TU-;
+' b) head on the pier of the first position of each direction in each list, both directions, TU- (tension) / TU+ (compression).
+' In the _T positions of one track the traction lies under the head: B_SON_x_T / F_SON_x_T = head at x (BuildTrainLoads)
+Private Sub CbAccel(cn() As String, oT() As Long, oC() As Long, ByVal n As Long, wIx As Object)
+    Dim k As Long, a As Long, d As Variant, e As Variant, l As Long, j As Long, nm As String
+    For k = 1 To CB_ENDS
+        For a = 1 To 2
+            If k < 2 * nSp Then
+                nm = IIf(a = 1, "B_SON_" & PosLabel(k), "F_SON_" & PosLabel(2 * nSp - k)) & "_T"
+                If wIx.Exists(nm) Then cbSel(nm & "_TP") = 1: cbSel(nm & "_TM") = 1
+            End If
+        Next a
+    Next k
+    For l = 1 To 2
+        For Each d In Array("F", "B")
+            For k = 1 To n
+                If l = 1 Then j = oT(k) Else j = oC(k)
+                If Left$(cn(j), 1) = d Then Exit For
+            Next k
+            If k <= n Then
+                For Each e In Array("F", "B")
+                    nm = e & "_SON_" & Mid$(cn(j), 7) & "_T"
+                    If wIx.Exists(nm) Then cbSel(nm & IIf(l = 1, "_TM", "_TP")) = 1
+                Next e
+            End If
+        Next d
+    Next l
+End Sub
+
+' the solver's log of a model: written after t0, every one of its nSt stages solved to 100 % and converged, no warning;
+' "" = in order. doc/ANAL can answer 200 when the analysis failed, and 502 while it still runs: the log decides
+Private Function CbLog(ByVal mcb As String, ByVal nSt As Long, ByVal t0 As Date, ByVal waitH As Double) As String
+    Dim f As String, s As String, a As Variant, ln As Variant, i As Long, n As Long, last As String, p As Long, nm As String, h As Integer, tw As Date, fso As Object
+    Set fso = CreateObject("Scripting.FileSystemObject")
+    f = Left$(mcb, Len(mcb) - 4) & "_Construction Stage.log"
+    tw = Now
+    Do
+        s = ""
+        If fso.FileExists(f) Then
+            If fso.GetFile(f).DateLastModified >= t0 - 2 / 86400 Then
+                h = FreeFile
+                Open f For Binary Access Read Shared As #h
+                If LOF(h) > 0 Then s = Space$(LOF(h)): Get #h, 1, s
+                Close #h
+            End If
+        End If
+        If InStr(s, "TOTAL WARNINGS :") > 0 Or InStr(s, "TERMINATE ANALYSIS") > 0 Then Exit Do
+        If (Now - tw) * 24 > waitH Then Exit Do
+        Application.StatusBar = "MIDAS_KOPRU: waiting for the end of the analysis, " & Format$((Now - tw) * 1440, "0") & " min..."
+        DoEvents
+        Application.Wait Now + TimeSerial(0, 0, 10)
+    Loop
+    If s = "" Then CbLog = "no log of this analysis (" & f & ")": Exit Function
+    If InStr(s, "TERMINATE ANALYSIS") > 0 Then CbLog = "the analysis stopped (" & f & ")": Exit Function
+    a = Split(Replace(s, vbCr, ""), "PERFORMING ANALYSIS TYPE=[StageNonlinearStatic] LABEL=[")
+    n = UBound(a)
+    If n <> nSt Then CbLog = n & " of " & nSt & " stages are in the log " & f: Exit Function
+    For i = 1 To n
+        nm = Left$(a(i), InStr(a(i), "]") - 1): last = ""
+        For Each ln In Split(a(i), vbLf)
+            If Left$(ln, 10) = "INCREMENT=" Then last = ln
+        Next ln
+        If InStr(last, "(100.00%)") = 0 Or Right$(RTrim$(last), 9) <> "CONVERGED" Or InStr(1, last, "NOT", vbTextCompare) > 0 Then CbLog = "stage " & nm & " did not converge (" & f & ")": Exit Function
+        If InStr(a(i), "ANALYSIS COMPLETED") = 0 Then CbLog = "stage " & nm & " was not completed (" & f & ")": Exit Function
+    Next i
+    p = InStr(s, "TOTAL WARNINGS :")
+    If p = 0 Then CbLog = "the log " & f & " has no end (the analysis stopped)": Exit Function
+    If Val(Mid$(s, p + 16)) <> 0 Then CbLog = Trim$(Split(Mid$(s, p), vbLf)(0)) & " in " & f
+End Function
+
+' analysis of the open model mcb and its save; "" = solved, every stage converged
+Private Function CbSolve(ByVal mcb As String) As String
+    Dim resp As String, ok As Boolean, st As Long, t0 As Date, why As String
+    t0 = Now
+    ok = ApiLong("doc/ANAL", "{""Argument"":{}}", resp)
+    st = McStatus()
+    ' 0 / 500 / 503: the relay gave up, the solver may still run; any other refusal is final
+    If Not ok And st <> 0 And st <> 500 And st <> 503 Then CbSolve = "the analysis did not run: " & Left$(resp, 300): Exit Function
+    why = CbLog(mcb, cbNStg, t0, IIf(ok, 0.02, 1))
+    If why <> "" Then CbSolve = why & IIf(ok, "", "; Civil NX answered: " & Left$(resp, 200)): Exit Function
+    If Not Api("POST", "doc/SAVE", "{""Argument"":{}}", resp) Then CbSolve = "solved, but not saved: " & Left$(resp, 300)
+End Function
+
+' first model -> analysis -> ranking -> second model -> analysis; both are saved, the second one stays open and solved
+Private Function SendShort() As String
+    Dim rep As String, t0 As Date, t1 As Date, why As String, rf As String, sMax As Double, aP() As Double, aM() As Double, i As Long
+    t0 = Now
+    If Not GetKey() Then SendShort = "FAIL: no MAPI key.": Exit Function
+    ProgReset 1
+    If Not CbNewModel(cbF1, why) Then SendShort = "FAIL: " & why & vbCrLf & "Nothing was written.": Exit Function
+    rep = SendAll(True)
+    If Left$(rep, 7) = "STOPPED" Or InStr(rep, "FAIL") > 0 Then SendShort = "Step 1 of 2 (first model " & cbF1 & "):" & vbCrLf & rep: Exit Function
+    ProgReset 4
+    Prog "step 1 of 2: analysis of " & cbNStg & " stages (braking alone, TU+, TU-)"
+    why = CbSolve(cbF1)
+    If why <> "" Then SendShort = "FAIL: first model " & cbF1 & ": " & why & ". The second model was not built.": Exit Function
+    ' slips by the API first: the same slips are read again from the result file, both must agree
+    If Not ReadSlips(why, sMax) Then SendShort = "FAIL: the temperature slips could not be read: " & why & ". The second model was not built.": Exit Function
+    aP = slP: aM = slM
+    Prog "step 1 of 2: ranking"
+    cbNf = Left$(cbF1, Len(cbF1) - 4) & "_Construction Stage.nfxp"
+    If CreateObject("Scripting.FileSystemObject").GetFile(cbNf).DateLastModified < t0 Then SendShort = "FAIL: the result file " & cbNf & " is older than this analysis. The second model was not built.": Exit Function
+    CbReadFull
+    For i = 1 To rN(1)
+        If Abs(aP(1, i) - slP(1, i)) > SLIP_TOL Or Abs(aM(1, i) - slM(1, i)) > SLIP_TOL Then SendShort = "FAIL: rail node " & rNode(1, i) & ": the slip of the result file is not the slip Civil NX gives. The second model was not built.": Exit Function
+    Next i
+    t1 = Now
+    cbPhase = 3
+    BuildPayloads
+    If Not CbNewModel(cbF2, why) Then SendShort = "FAIL: " & why & vbCrLf & "The first model is saved: " & cbF1: Exit Function
+    rep = SendAll(True)
+    If Left$(rep, 7) = "STOPPED" Or InStr(rep, "FAIL") > 0 Then SendShort = "Step 2 of 2 (second model " & cbF2 & "):" & vbCrLf & rep & vbCrLf & "The first model is saved: " & cbF1: Exit Function
+    rf = Left$(cbF2, Len(cbF2) - 4) & "_SIRA.txt"
+    WriteUtf8 rf, cbRec
+    ProgReset 3
+    Prog "step 2 of 2: analysis of " & cbNStg & " stages and the LM71 moving load"
+    why = CbSolve(cbF2)
+    If why <> "" Then SendShort = "FAIL: second model " & cbF2 & ": " & why & ". Do not use its results.": Exit Function
+    SendShort = "Short ranked run:" & vbCrLf & cbTxt & rep & vbCrLf & "First model: " & cbF1 & vbCrLf & "Second model (open now, analysed): " & cbF2 & ", " & cbNStg & " stages" & vbCrLf & "Lists: " & rf & vbCrLf & _
+        Format$((t1 - t0) * 1440, "0.0") & " min for the first model, " & Format$((Now - t0) * 1440, "0.0") & " min in all. Now run 'RTI sonuclari'."
+End Function
+
+Private Function CbRow(ix As Object, ByVal nd As Long) As Long
+    If Not ix.Exists(nd) Then Err.Raise vbObjectError + 65, , "Node " & nd & " is not in the results of the full model."
+    CbRow = ix(nd)
+End Function
+
+' the governing values, for the question box and the report
+Private Function CbSmallText() As String
+    Dim q As Long, s As String, t As Variant
+    t = Array("rail stress max", "rail stress min", "dB (braking)", "dV (braking)", "du (braking)", "dabs (braking)", "dV combined, information only", "dH combined, information only")
+    For q = 1 To 8
+        If Not (slabTrk And (q = 5 Or q = 6)) Then s = s & "  " & t(q - 1) & ": " & Format$(gvV(q), "0.000") & IIf(q <= 2, " N/mm2", " mm") & ", " & gvS(q) & ", " & gvP(q) & vbCrLf
+    Next q
+    CbSmallText = s
+End Function
+
+' new small model -> analysis -> save; the record of the full run goes beside it
+Private Function SendSmall() As String
+    Dim rep As String, resp As String, t0 As Date, why As String, rf As String
+    t0 = Now
+    If Not GetKey() Then SendSmall = "FAIL: no MAPI key.": Exit Function
+    ProgReset 1
+    If Not CbNewModel(cbF2, why) Then SendSmall = "FAIL: " & why & vbCrLf & "Nothing was written.": Exit Function
+    rep = SendAll(True)
+    If Left$(rep, 7) = "STOPPED" Or InStr(rep, "FAIL") > 0 Then SendSmall = "Small model " & cbF2 & ":" & vbCrLf & rep: Exit Function
+    rf = Left$(cbF2, Len(cbF2) - 4) & "_TAM.txt"
+    WriteUtf8 rf, cbRec
+    ProgReset 3
+    Prog "analysis of the small model (" & cbNStg & " stages and the LM71 moving load)"
+    If Not ApiLong("doc/ANAL", "{""Argument"":{}}", resp) Then
+        SendSmall = "FAIL: the analysis of the small model did not run: " & Left$(resp, 300) & vbCrLf & "The model is built and saved (" & cbF2 & "): start the analysis in Civil NX."
+        Exit Function
+    End If
+    If Not Api("POST", "doc/SAVE", "{""Argument"":{}}", resp) Then SendSmall = "FAIL: the small model could not be saved after its analysis: " & Left$(resp, 300): Exit Function
+    SendSmall = "Small model, " & cbNStg & " stages, from all stages of the full run:" & vbCrLf & CbSmallText() & rep & vbCrLf & _
+        "Small model (open now, analysed): " & cbF2 & vbCrLf & "Values of the full run: " & rf & vbCrLf & Format$((Now - t0) * 1440, "0.0") & " min. Now run 'RTI sonuclari': it compares with the full run."
+End Function
+
+' active groups of one stage of the combined run
+Private Sub CbGroups(ByVal kind As Long, ByVal i As Long, curB As Object, curL As Object)
+    Dim t As Long, k As Long, nSeg As Long, m As Double, onTr As Boolean, train As Boolean, g As String, sg As String, x As String
+    Const EPS As Double = 0.002
+    train = (kind = 0 Or kind >= 5)
+    curB("BG_MESNET") = 1: curB("BG_RAY") = 1
+    x = IIf(kind = 6, "M", "P")
+    For t = 1 To nTrk
+        If t = 1 Then nSeg = UBound(cut1) + 1 Else nSeg = UBound(cut2) + 1
+        For k = 1 To nSeg
+            m = SegMid(t, k): sg = t & "_" & k: onTr = False
+            If train Then
+                If t = 1 Then onTr = (m >= wA(i) - EPS And m <= wB(i) + EPS) Else onTr = (m >= wE(i) - EPS And m <= wF(i) + EPS)
+            ElseIf kind = 3 Then
+                onTr = (m >= rSt(t, rFirst(t, 1)) - EPS And m <= rSt(t, rLast(t, nSp)) + EPS)
+            End If
+            If bgUsed.Exists("U" & sg) Then
+                If kind >= 5 Then
+                    curB("U" & sg) = 1
+                    If onTr Then curB("X" & x & sg) = 1: curL("Q" & x & sg) = 1
+                Else
+                    curB(IIf(onTr, "L", "U") & sg) = 1
+                End If
+            End If
+            If train Then
+                If t = 1 And wBr(i) And onTr Then
+                    g = IIf(wS(i) > 0, "FB_", "RB_") & k
+                    If lgUsed.Exists(g) Then curL(g) = 1
+                End If
+                If t = nTrk And wTr(i) And m >= wC(i) - EPS And m <= wD(i) + EPS Then
+                    g = IIf(wS(i) > 0, "FT_", "RT_") & k
+                    If lgUsed.Exists(g) Then curL(g) = 1
+                End If
+                If kind >= 5 And onTr And lgUsed.Exists("LQ" & sg) Then curL("LQ" & sg) = 1
+            End If
+        Next k
+    Next t
+    If kind >= 5 Then
+        If wL1(i) <> "" Then curL(wL1(i)) = 1
+        If wL2(i) <> "" Then curL(wL2(i)) = 1
+    End If
+    If kind = 1 Or kind = 5 Then curL("LG_TUP") = 1
+    If kind = 2 Or kind = 6 Then curL("LG_TUN") = 1
 End Sub
 
 Private Function StageJ(ByVal nm As String, ByVal acts As String) As String
