@@ -75,6 +75,7 @@ Private Declare PtrSafe Function ShowWindow Lib "user32" (ByVal h As LongPtr, By
 '  default (UCS) the vertical walls show nothing (legend 'MAX None'), only the footing draws. Face sign measured on
 '  a scratch build (EHA alone, stem Myy -653 kNm/m at the base, fill side in tension): IC = Min, as set. Not probed
 '  yet: the pile diagrams of a bridge model (compare the values in the picture with the moments in the report).
+'  2026-12-22a (owner): the values of all result pictures (plates and piles) are turned by VAL_ANGLE, as MIDAS_OA_SEKIL.
 '  Value font: the size set in Civil NX (Display Option) is used; the API has no font setting, so the start
 '  question reminds the owner to set it first (as with the Culvert capture macros, owner 2026-11-20).
 '  MAPI key: read by MIDAS_CORE (G_MAPI_KEY, INPUT!T3, MIDAS_MAPI_KEY, asked; memory only).
@@ -86,8 +87,8 @@ Private Declare PtrSafe Function ShowWindow Lib "user32" (ByVal h As LongPtr, By
 ' ============================================================================
 
 Private Const SCRIPT_ID As String = "midas-abutment-figures"
-Private Const SCRIPT_VERSION As String = "2026-12-21b"
-Private Const SCRIPT_CHANGELOG As String = "Pile moment diagrams only from the Eylemsizlik model (bridge model or own seismic model, envelope ENV_DEP_Y): piles matched as in the Eylemsizlik table, My / Mz and camera from the pile axes, results checked first. 2026-12-21a: No pile moment diagrams when AKIS has no KKZE (gate KA_KKZE_SAYFA = 0: their page is hidden). 2026-12-10d: load pictures solid, framed tighter, cut before insert (3 px/pt); EV from above, BR/ACC from the side. 2026-12-10c: old pile-page pictures replaced in a full run. 2026-12-10b: with a picked width the model, result and pile pictures fill their frames (Civil NX keeps its view width on a capture narrower than its view)."
+Private Const SCRIPT_VERSION As String = "2026-12-22a"
+Private Const SCRIPT_CHANGELOG As String = "Values on the wall, footing and pile result pictures written at 30 degrees, as on the pier figures. 2026-12-21b: Pile moment diagrams only from the Eylemsizlik model (bridge model or own seismic model, envelope ENV_DEP_Y): piles matched as in the Eylemsizlik table, My / Mz and camera from the pile axes, results checked first. 2026-12-21a: No pile moment diagrams when AKIS has no KKZE (gate KA_KKZE_SAYFA = 0: their page is hidden). 2026-12-10d: load pictures solid, framed tighter, cut before insert (3 px/pt); EV from above, BR/ACC from the side. 2026-12-10c: old pile-page pictures replaced in a full run. 2026-12-10b: with a picked width the model, result and pile pictures fill their frames (Civil NX keeps its view width on a capture narrower than its view)."
 Private Const SCRIPT_NEEDS As String = "midas-core,midas-pile-loads"   ' UPDATE adds this module when the workbook lacks it
 ' macro-window row(s) of this module (PANEL reads them): order|group|title|macro|sheet|text|fields[|modules]
 '@TOOL 86|MIDAS sonu\u00E7lar\u0131|Kenar ayak \u015Fekilleri|MIDAS_KA_SEKIL_AL||Civil NX'te a\u00E7\u0131k kenar ayak modelinin model, y\u00FCkleme ve sonu\u00E7 (moment, kesme) g\u00F6r\u00FCnt\u00FClerini al\u0131p 1_RAPOR \u015Fekil sayfalar\u0131na yerle\u015Ftirir. A\u00E7\u0131k model Eylemsizlik modeliyse (genel model ya da kenar aya\u011F\u0131n kendi deprem modeli, ENV_DEP_Y) yaln\u0131z 2A_KAZIK kaz\u0131k moment diyagramlar\u0131n\u0131 al\u0131r. Modele bir \u015Fey yazmaz.|islem~\u0130\u015Flem~c~Hepsi/Model + y\u00FCkler/Sonu\u00E7lar;res~\u00C7\u00F6z\u00FCn\u00FCrl\u00FCk (px)~c~Ekran boyutu/4000 px/3000 px/2000 px
@@ -118,6 +119,7 @@ Private Const LOAD_HIDDEN As Boolean = True        ' load pictures in the solid 
 Private Const CAM_EV_V As Double = 45              ' EV: look down on the footing (owner 2026-12-10: better camera)
 Private Const CAM_SEAT_Y_H As Double = 235         ' seat loads along the bridge (BR/ACC, PEQ-X): arrows seen from the side
 Private Const N_COLOR As Long = 12
+Private Const VAL_ANGLE As Long = 30                ' text angle of the values on every result picture, degrees (owner 2026-12-22); Civil NX draws a negative angle as 0
 Private Const GAP_PT As Double = 3                  ' space between the pictures of a slot row
 Private Const WAIT_S As Long = 30
 Private Const FILL_RES As Double = 0.92
@@ -523,7 +525,7 @@ Private Sub AddRes(ByVal part As String, ByVal q As String, ByVal d As String, B
             .extra = """DISPLAY"":{""NODE"":{""NODE"":false}," & LOADS_OFF & "," & BND_OFF & "},""RESULT_GRAPHIC"":{""CURRENT_MODE"":""PlateForces/Moments""," & _
                      """LOAD_CASE_COMB"":{""TYPE"":""CB"",""MINMAX"":""" & mm & """,""NAME"":" & QS(env) & ",""STEP_INDEX"":1}," & _
                      """OPTIONS"":{""LOCAL_UCS"":{""TYPE"":""Local""},""AVERAGE_NODAL"":{""TYPE"":""Avg.Nodal""}},""COMPONENTS"":{""COMP"":""" & comp & """}," & _
-                     """TYPE_OF_DISPLAY"":{" & ContourJ() & ",""VALUES"":{""OPT_CHECK"":true,""VALUE_EXP"":false,""DECIMAL_PT"":0,""SET_ORIENT"":0},""LEGEND"":{""OPT_CHECK"":false}}}"
+                     """TYPE_OF_DISPLAY"":{" & ContourJ() & ",""VALUES"":{""OPT_CHECK"":true,""VALUE_EXP"":false,""DECIMAL_PT"":0,""SET_ORIENT"":" & VAL_ANGLE & "},""LEGEND"":{""OPT_CHECK"":false}}}"
         End With
     Next i
 End Sub
@@ -569,7 +571,7 @@ Private Sub AddPile(ByVal dirKey As String)
                  """LOAD_CASE_COMB"":{""TYPE"":""CB"",""MINMAX"":""All"",""NAME"":" & QS(CStr(mComb(PILE_ENV)(0))) & "}," & _
                  """COMPONENTS"":{""PART"":""Total"",""COMP"":""" & IIf((dirKey = "B") = mBoyMy, "My", "Mz") & """}," & _
                  """DISPLAY_OPTIONS"":{""FIDELITY"":""5Points"",""FILL"":""Solid"",""SCALE"":" & JNum(PILE_SCALE) & "}," & _
-                 """TYPE_OF_DISPLAY"":{" & ContourJ() & ",""VALUES"":{""OPT_CHECK"":true,""VALUE_EXP"":false,""DECIMAL_PT"":0,""SET_ORIENT"":0},""LEGEND"":{""OPT_CHECK"":false}}," & _
+                 """TYPE_OF_DISPLAY"":{" & ContourJ() & ",""VALUES"":{""OPT_CHECK"":true,""VALUE_EXP"":false,""DECIMAL_PT"":0,""SET_ORIENT"":" & VAL_ANGLE & "},""LEGEND"":{""OPT_CHECK"":false}}," & _
                  """OUTPUT_SECT_LOCATION"":{""OPT_BY_MEMBER"":false,""OPT_MAX_MINMAX_ALL"":""AbsMax""}}"
     End With
 End Sub
