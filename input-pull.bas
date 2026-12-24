@@ -29,7 +29,8 @@ Option Explicit
 '                 workbook (G_PHI3 in 3A) and is never asked for.
 '                 Cancel = leave them as they are.
 '    The same file may be chosen twice. Each dialog starts in the folder of
-'    the file chosen last time (kept in the workbook's document properties).
+'    THIS workbook (owner 2026-12-22): the file chosen last time is kept in the document
+'    properties, and a copy of a workbook would go on opening the old project's folder.
 '
 '  NEVER WRITTEN: cells holding a formula here (listed when the source value
 '  differs), parts of merged cells other than the first, G_SON_NUMARA here.
@@ -41,8 +42,8 @@ Option Explicit
 ' ============================================================================
 
 Private Const SCRIPT_ID As String = "input-pull"
-Private Const SCRIPT_VERSION As String = "2026-12-21a"
-Private Const SCRIPT_CHANGELOG As String = "Abutment workbooks with the gate KA_KKZE_SAYFA: the Eylemsizlik pages follow the pulled KKZE choice (KENAR_AYAK); every other workbook as before. 2026-12-19a: Run from the project input app, the app gives the file (the Excel file window stays for every other start). Its boxes go to the app too then. 2026-11-12a: Its macro-window row is declared in this module ('@TOOL line), so a changed or new tool needs no PANEL release; Third optional file for G_ names that are not in the 1-2 workbook (e.g. G_PHI3 from 3A)"
+Private Const SCRIPT_VERSION As String = "2026-12-22a"
+Private Const SCRIPT_CHANGELOG As String = "The file windows open in the folder of this workbook, not in the folder of the file chosen last time. 2026-12-21a: Abutment workbooks with the gate KA_KKZE_SAYFA: the Eylemsizlik pages follow the pulled KKZE choice (KENAR_AYAK); every other workbook as before. 2026-12-19a: Run from the project input app, the app gives the file (the Excel file window stays for every other start). Its boxes go to the app too then. 2026-11-12a: Its macro-window row is declared in this module ('@TOOL line), so a changed or new tool needs no PANEL release; Third optional file for G_ names that are not in the 1-2 workbook (e.g. G_PHI3 from 3A)"
 ' macro-window row(s) of this module (PANEL reads them): order|group|title|macro|sheet|text|fields[|modules]
 '@TOOL 20|Girdiler|De\u011Ferleri \u00E7a\u011F\u0131r|DEGER_CAGIRMA.DEGER_CAGIRMA||Ana \u00E7al\u0131\u015Fma kitab\u0131ndan G_ adl\u0131 girdileri (MAPI anahtar\u0131 dahil) ve \u00F6nceki b\u00F6l\u00FCm\u00FCn son tablo, \u015Fekil ve sayfa numaralar\u0131n\u0131 bu dosyaya \u00E7eker.|
 
@@ -323,17 +324,19 @@ Private Function JoinValues(r As Range) As String
     Next c
 End Function
 
-' File dialog starting in the folder of lastPath.
+' The project input app gets the file of last time (it lists its own project first); the Excel window starts in the folder
+' of this workbook. A workbook never saved, or opened from a web address, has no such folder: then that of lastPath.
 Private Function PickFile(lastPath As String, dlgTitle As String, Optional want As String = "") As String
-    Dim f As Variant, p As Long
+    Dim f As Variant, d As String
     PickFile = AppFile(dlgTitle, "*.xlsm;*.xlsx", lastPath, want)
     If PickFile <> "?" Then Exit Function
     PickFile = ""
     On Error Resume Next
-    p = InStrRev(lastPath, "\")
-    If p > 3 Then
-        ChDrive Left$(lastPath, 1)
-        ChDir Left$(lastPath, p - 1)
+    d = ThisWorkbook.Path
+    If d = "" Or InStr(d, "://") > 0 Then d = Left$(lastPath, InStrRev(lastPath, "\"))
+    If d <> "" Then
+        ChDrive Left$(d, 1)
+        ChDir d
     End If
     On Error GoTo 0
     f = Application.GetOpenFilename("Excel (*.xlsm;*.xlsx),*.xlsm;*.xlsx", , dlgTitle)

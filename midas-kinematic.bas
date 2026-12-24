@@ -77,8 +77,8 @@ Option Explicit
 ' ============================================================================
 
 Private Const SCRIPT_ID As String = "midas-kinematic"
-Private Const SCRIPT_VERSION As String = "2026-12-20c"
-Private Const SCRIPT_CHANGELOG As String = "Real dead loads on the cap instead of the pile head loads: forces and moments at the feet of the walls / columns, fill pressure, self weight of the cap. Run step 1 again with the analysed inertial model open (new file cap_<group>.csv). Before: 2026-12-20b fiber hinges in every pile (pile steel in the block L47:N55 of the KKZE sheet), head loads and push in one case per direction, front soil factor at most 0.90, every step checked. 2026-12-20a load steps for pile groups. 2026-12-19a: pier groups, nonlinear t-z / Q-z, dead loads first."
+Private Const SCRIPT_VERSION As String = "2026-12-22a"
+Private Const SCRIPT_CHANGELOG As String = "Step 2 writes the shears and moments of the dead loads at every pile head too (four new columns at the end of kuvvet_<group>.csv); MIDAS_KAZIK 2026-12-22a needs them. Before: 2026-12-20c real dead loads on the cap instead of the pile head loads: forces and moments at the feet of the walls / columns, fill pressure, self weight of the cap. Run step 1 again with the analysed inertial model open (new file cap_<group>.csv). Before: 2026-12-20b fiber hinges in every pile (pile steel in the block L47:N55 of the KKZE sheet), head loads and push in one case per direction, front soil factor at most 0.90, every step checked. 2026-12-20a load steps for pile groups. 2026-12-19a: pier groups, nonlinear t-z / Q-z, dead loads first."
 Private Const SCRIPT_NEEDS As String = "midas-core"
 Private Const MSG_TITLE As String = "MIDAS_KINEMATIK"
 '@TOOL 74|MIDAS modelleri|Kinematik etkile\u015Fim (KKZE-B)|MIDAS_KINEMATIK_AC|KKZE_*|KKZE grup sayfas\u0131: 1 atalet modelini oku, 2 kinematik modeli kur ve \u00E7\u00F6z, 3 yaylar\u0131 yaz, 4 aya\u011F\u0131n sonucunu g\u00F6ster.|islem~\u0130\u015Flem~c~1 Atalet modelinin anl\u0131k g\u00F6r\u00FCnt\u00FCs\u00FC/2 Kinematik model: kur + \u00E7\u00F6z + oku/3 Yaylar\u0131 atalet modeline yaz/4 Aya\u011F\u0131n sonucunu g\u00F6ster;ayak~Ayak (2, 4)~w~MIDAS_KINEMATIK.MIDAS_KINEMATIK_AYAKLAR~islem=2,4;yay~Yay (3)~c~Kinematik k_eq (2. a\u015Fama)/Yaz\u0131lan y_EQ (1. ve 2. a\u015Fama)~islem=3;kdag~k_eq da\u011F\u0131l\u0131m\u0131 (3)~c~Derinlik ortalamas\u0131 (y\u00F6n belirsiz)/Kaz\u0131k baz\u0131nda (+X, +Y itme)~islem=3&yay=1;yhar~Hareketsiz / geri giden d\u00FC\u011F\u00FCm, p-y (3)~c~Ba\u015Flang\u0131\u00E7 rijitli\u011Fi/Yaz\u0131lan y_EQ~islem=3&yay=1;dusey~D\u00FC\u015Fey yaylar (3)~c~Ba\u015Flang\u0131\u00E7 rijitli\u011Fi/Yaz\u0131lan z_EQ~islem=3
@@ -243,7 +243,7 @@ Private progStep As Long, progTotal As Long
 Private stage As String
 Private resW As Object, resR As Object   ' "X|node" / "Y|node" -> pile displacement / passive reaction
 Private resF As Object      ' "X|p" / "Y|p" -> Array(N, Vy, Vz, T, My, Mz increments, N of the DL state, Part text) at the head
-Private Const KUV_HEAD As String = "group;dir;elem;head_node;part;X;Y;N;Vy;Vz;T;My;Mz;N_DL;N_total;pier;no"   ' read by MIDAS_KAZIK (KIN_HEAD)
+Private Const KUV_HEAD As String = "group;dir;elem;head_node;part;X;Y;N;Vy;Vz;T;My;Mz;N_DL;N_total;pier;no;Vy_DL;Vz_DL;My_DL;Mz_DL"   ' read by MIDAS_KAZIK (KIN_HEAD & 2 & 3)
 Private Const DL_HEAD As String = "unit;elem;head_node;N_elem;N_spring;N_head"
 Private Const CAP_HEAD As String = "unit;kind;id;FZ;MX;MY;FX;FY;MZ"   ' kind F wall foot, C column foot (load node), N nodal load of the model: kN, kNm on the cap; P pressure of a plate (local z, kN/m2); W unit weight of the cap (kN/m3)
 Private Const SON_HEAD As String = "no;i;j;s;head_node;X;Y;depth_m;node;curve_m;PmX;PmY;uX_m;uY_m;wX_mm;wY_mm;FX_kN;FY_kN;kX;kY;kz;note"
@@ -3013,7 +3013,7 @@ Private Function EvalCase(ByVal dirn As String, ByVal base As String, ByVal t0 A
             End If
         Next q
         v0 = HeadRow(hf, p, nStep): v1 = HeadRow(hf, p, ns)
-        rf(dirn & "|" & p) = Array(v1(0) - v0(0), v1(1) - v0(1), v1(2) - v0(2), v1(3) - v0(3), v1(4) - v0(4), v1(5) - v0(5), v0(0), IIf(eUp(p, 1), "J[", "I[") & pHead(p) & "]")
+        rf(dirn & "|" & p) = Array(v1(0) - v0(0), v1(1) - v0(1), v1(2) - v0(2), v1(3) - v0(3), v1(4) - v0(4), v1(5) - v0(5), v0(0), IIf(eUp(p, 1), "J[", "I[") & pHead(p) & "]", v0(1), v0(2), v0(4), v0(5))
         sN = sN + v1(0) - v0(0)
     Next p
     If totL > 0.005 * totA + CHK_TOL Then Err.Raise vbObjectError + 44, , UnitText(curU) & ", push " & dirn & ": the lateral springs of the group sum to " & Format$(totL, "0.0") & " kN, not 0: not in balance, nothing was written for this pier."
@@ -3602,7 +3602,7 @@ Private Function BeamVals(ByVal lc As String, ByVal keys As String) As Object
 End Function
 
 ' kuvvet_<group>.csv: stamp line, header, one row per pier, pile and push; MIDAS signs (axial + = tension); forces = increment
-' of the push, N_DL = DL state, N_total = both (information). Written again after each pier; stamp piers = the piers in it.
+' of the push, N_DL and Vy_DL .. Mz_DL (since 2026-12-22a) = DL state, N_total = N + N_DL (information). Written again after each pier; stamp piers = the piers in it.
 ' A pier's X / Y are in its own frame; No = MIDAS_TEMEL's pile number (nY x i + j + 1), a typed pile group: order by X, then Y
 Private Function WriteHeads(ByVal u As Long) As String
     Dim p As Long, dd As Variant, f As Variant, fn As String, i As Long, t As String, s As String, n As Long, uu As Long, c As Variant
@@ -3616,7 +3616,7 @@ Private Function WriteHeads(ByVal u As Long) As String
                     t = t & ";" & JN(Round(f(i), 4))
                 Next i
                 kuvL.Add t & ";" & JN(Round(f(6), 4)) & ";" & JN(Round(f(0) + f(6), 4)) & ";" & uName(u) & ";" & _
-                         IIf(pierRoute, pI(p) * (UBound(rowY) + 1) + pJ(p) + 1, p)
+                         IIf(pierRoute, pI(p) * (UBound(rowY) + 1) + pJ(p) + 1, p) & ";" & JN(Round(f(8), 4)) & ";" & JN(Round(f(9), 4)) & ";" & JN(Round(f(10), 4)) & ";" & JN(Round(f(11), 4))
                 n = n + 1
             End If
         Next p
