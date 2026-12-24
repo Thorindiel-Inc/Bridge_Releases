@@ -77,8 +77,8 @@ Option Explicit
 ' ============================================================================
 
 Private Const SCRIPT_ID As String = "midas-kinematic"
-Private Const SCRIPT_VERSION As String = "2026-12-22a"
-Private Const SCRIPT_CHANGELOG As String = "Step 2 writes the shears and moments of the dead loads at every pile head too (four new columns at the end of kuvvet_<group>.csv); MIDAS_KAZIK 2026-12-22a needs them. Before: 2026-12-20c real dead loads on the cap instead of the pile head loads: forces and moments at the feet of the walls / columns, fill pressure, self weight of the cap. Run step 1 again with the analysed inertial model open (new file cap_<group>.csv). Before: 2026-12-20b fiber hinges in every pile (pile steel in the block L47:N55 of the KKZE sheet), head loads and push in one case per direction, front soil factor at most 0.90, every step checked. 2026-12-20a load steps for pile groups. 2026-12-19a: pier groups, nonlinear t-z / Q-z, dead loads first."
+Private Const SCRIPT_VERSION As String = "2026-12-24a"
+Private Const SCRIPT_CHANGELOG As String = "Step 2: the read-back check accepts the concrete area without the bars (AREA_CONSIDER_REBAR), which Civil NX may fill in itself. Before: 2026-12-22a step 2 writes the shears and moments of the dead loads at every pile head too (four new columns at the end of kuvvet_<group>.csv); MIDAS_KAZIK 2026-12-22a needs them. Before: 2026-12-20c real dead loads on the cap instead of the pile head loads: forces and moments at the feet of the walls / columns, fill pressure, self weight of the cap. Run step 1 again with the analysed inertial model open (new file cap_<group>.csv). Before: 2026-12-20b fiber hinges in every pile (pile steel in the block L47:N55 of the KKZE sheet), head loads and push in one case per direction, front soil factor at most 0.90, every step checked."
 Private Const SCRIPT_NEEDS As String = "midas-core"
 Private Const MSG_TITLE As String = "MIDAS_KINEMATIK"
 '@TOOL 74|MIDAS modelleri|Kinematik etkile\u015Fim (KKZE-B)|MIDAS_KINEMATIK_AC|KKZE_*|KKZE grup sayfas\u0131: 1 atalet modelini oku, 2 kinematik modeli kur ve \u00E7\u00F6z, 3 yaylar\u0131 yaz, 4 aya\u011F\u0131n sonucunu g\u00F6ster.|islem~\u0130\u015Flem~c~1 Atalet modelinin anl\u0131k g\u00F6r\u00FCnt\u00FCs\u00FC/2 Kinematik model: kur + \u00E7\u00F6z + oku/3 Yaylar\u0131 atalet modeline yaz/4 Aya\u011F\u0131n sonucunu g\u00F6ster;ayak~Ayak (2, 4)~w~MIDAS_KINEMATIK.MIDAS_KINEMATIK_AYAKLAR~islem=2,4;yay~Yay (3)~c~Kinematik k_eq (2. a\u015Fama)/Yaz\u0131lan y_EQ (1. ve 2. a\u015Fama)~islem=3;kdag~k_eq da\u011F\u0131l\u0131m\u0131 (3)~c~Derinlik ortalamas\u0131 (y\u00F6n belirsiz)/Kaz\u0131k baz\u0131nda (+X, +Y itme)~islem=3&yay=1;yhar~Hareketsiz / geri giden d\u00FC\u011F\u00FCm, p-y (3)~c~Ba\u015Flang\u0131\u00E7 rijitli\u011Fi/Yaz\u0131lan y_EQ~islem=3&yay=1;dusey~D\u00FC\u015Fey yaylar (3)~c~Ba\u015Flang\u0131\u00E7 rijitli\u011Fi/Yaz\u0131lan z_EQ~islem=3
@@ -3529,6 +3529,16 @@ Private Function ById(o As Object, ByVal t As String) As Object
     Set ById = d
 End Function
 
+' fiber area without the bars in it: 0 is sent; Civil NX gives 0 back or fills in the concrete area itself (measured 2026-12-24,
+' Civil NX 2027: AREA less the bars, 0 for a bar): from 0 to the area of the fiber is right
+Private Function NetAreaDiff(w As Variant, g As Variant, ByVal path As String, ByRef n As Long) As String
+    Dim v As Variant
+    v = g("AREA_CONSIDER_REBAR")
+    If VarType(v) <> vbDouble Then NetAreaDiff = path & " is another kind of value": Exit Function
+    n = n + 1
+    If v < -0.0000000001 Or v > w("AREA") * 1.00001 + 0.0000000001 Then NetAreaDiff = path & " is " & JN(CDbl(v)) & ", 0 to " & JN(CDbl(w("AREA"))) & " expected"
+End Function
+
 ' first difference of two parsed JSON values; n counts the values compared. A value whose user flag (OPT_...) is off is the program's own
 Private Function JsonDiff(w As Variant, g As Variant, ByVal path As String, ByRef n As Long) As String
     Dim k As Variant, i As Long, skip As Boolean, s As String
@@ -3540,6 +3550,9 @@ Private Function JsonDiff(w As Variant, g As Variant, ByVal path As String, ByRe
             If Not skip Then
                 If Not g.Exists(k) Then
                     If Not IsEmpty(w(k)) Then JsonDiff = path & "/" & k & " is missing": Exit Function
+                ElseIf k = "AREA_CONSIDER_REBAR" Then
+                    s = NetAreaDiff(w, g, path & "/" & k, n)
+                    If s <> "" Then JsonDiff = s: Exit Function
                 Else
                     s = JsonDiff(w(k), g(k), path & "/" & k, n)
                     If s <> "" Then JsonDiff = s: Exit Function
