@@ -8,8 +8,8 @@ Option Explicit
 ' ============================================================================
 
 Private Const SCRIPT_ID As String = "manuals"
-Private Const SCRIPT_VERSION As String = "2026-12-22b"
-Private Const SCRIPT_CHANGELOG As String = "2026-12-22b: EK2 page: sheet YAY_INPUT, the table of the linear springs (EK2_YAY 2026-12-22a), and the button that clears the nonlinear springs. 2026-12-22a: MIDAS_KOPRU 2026-12-22b: combined RTI runs of the live load list (full, small model, short) and how MIDAS_RTI 2026-12-22a reads them, page 3 drawn by the macro. 2026-12-21g: MIDAS_KAZIK 2026-12-21c: kinematic pile forces read into the second phase (DD1) foundation workbook; TEMEL_GRUP 2026-12-21a: group sheets of that workbook. 2026-12-21f: EK2 page: up to 16 kh layers per spring group."
+Private Const SCRIPT_VERSION As String = "2026-12-24a"
+Private Const SCRIPT_CHANGELOG As String = "2026-12-24a: MIDAS_KAZIK 2026-12-22a: the dead load shears and moments of the kinematic file go to M_KIN_OLU, an older file stops; MIDAS_KOPRU 2026-12-24a: version only. 2026-12-22b: EK2 page: sheet YAY_INPUT, the table of the linear springs (EK2_YAY 2026-12-22a), and the button that clears the nonlinear springs. 2026-12-22a: MIDAS_KOPRU 2026-12-22b: combined RTI runs of the live load list (full, small model, short) and how MIDAS_RTI 2026-12-22a reads them, page 3 drawn by the macro. 2026-12-21g: MIDAS_KAZIK 2026-12-21c: kinematic pile forces read into the second phase (DD1) foundation workbook; TEMEL_GRUP 2026-12-21a: group sheets of that workbook. 2026-12-21f: EK2 page: up to 16 kh layers per spring group."
 
 Public Sub KILAVUZ_AC()
     Dim d As String
@@ -1316,7 +1316,7 @@ Private Function P4_1() As String
     s = s & "</nav>" & vbLf
     s = s & "<main>" & vbLf
     s = s & "<h1 id=""midas_kazik-reference-manual"">MIDAS_KAZIK - reference manual</h1>" & vbLf
-    s = s & "<p>Macro <code>scripts/midas/MIDAS_KAZIK.bas</code>, version <strong>2026-12-21c</strong> (SCRIPT_ID <code>midas-pile-loads</code>, needs <code>midas-core</code>)." & vbLf
+    s = s & "<p>Macro <code>scripts/midas/MIDAS_KAZIK.bas</code>, version <strong>2026-12-22a</strong> (SCRIPT_ID <code>midas-pile-loads</code>, needs <code>midas-core</code>)." & vbLf
     s = s & "It reads pile-head forces from the model open in <strong>MIDAS Civil NX</strong> through the MAPI REST API into the" & vbLf
     s = s & "workbook. It writes nothing to the model. Two window rows run it, both in the MAKROLAR window under" & vbLf
     s = s & "<strong>MIDAS sonu&#231;lar&#305;</strong>: <strong>Kaz&#305;k u&#231; y&#252;kleri</strong> (macro <code>MIDAS_KAZIK_OKU</code>) and <strong>Kaz&#305;k tesirleri (GSD)</strong>" & vbLf
@@ -1490,10 +1490,11 @@ Private Function P4_2() As String
     s = s & "<p>Only in a workbook with group sheets and <code>T_DEPREM_DUZEYI</code> = DD1. It reads the file <code>kuvvet_&lt;group&gt;.csv</code> that step 2 of" & vbLf
     s = s & "<code>MIDAS_KINEMATIK</code> writes; Civil NX is not used. The chosen group's data sheet gets one row per pier and pile in" & vbLf
     s = s & "<code>M_KIN_TABLO</code>: gravity axial force, then N, Vy, Vz, My, Mz of the X push and of the Y push. Axial forces are compression" & vbLf
-    s = s & "positive, shear and moment keep the MIDAS signs. The stamp is in <code>M_KIN_DAMGA</code>, the row count in <code>M_KIN_ADET</code>; the pages are" & vbLf
+    s = s & "positive, shear and moment keep the MIDAS signs. The shears and moments of the dead loads go to <code>M_KIN_OLU</code> beside it (since" & vbLf
+    s = s & "2026-12-22a; a file of an older <code>MIDAS_KINEMATIK</code> stops: run its step 2 again). The stamp is in <code>M_KIN_DAMGA</code>, the row count in <code>M_KIN_ADET</code>; the pages are" & vbLf
     s = s & "refreshed afterwards.</p>" & vbLf
     s = s & "<p>Piers and piles are matched by the file's pier name and pile number. Nothing is written when a pier or a pile is missing, extra" & vbLf
-    s = s & "or twice, when not every pier of the group is finished, when the piers have different pile counts, or when the gravity force of a" & vbLf
+    s = s & "or twice, when not every pier of the group is finished, when the piers have different pile counts, or when a dead load force of a" & vbLf
     s = s & "pile differs between its two pushes. Scripted: <code>MIDAS_KAZIK_KIN_RUN</code> report file, csv, plan only, group number.</p>" & vbLf
     s = s & "<hr />" & vbLf
     s = s & "<h2 id=""6-whole-bridge-model-as-source-group-mode-only"">6. Whole-bridge model as source (group mode only)</h2>" & vbLf
@@ -1632,7 +1633,7 @@ Private Function P5_1() As String
     s = s & "</nav>" & vbLf
     s = s & "<main>" & vbLf
     s = s & "<h1 id=""midas_kopru-reference-manual"">MIDAS_KOPRU - reference manual</h1>" & vbLf
-    s = s & "<p>Macro <code>scripts/midas/MIDAS_KOPRU.bas</code>, version <strong>2026-12-22b</strong> (SCRIPT_ID <code>midas-bridge-build</code>)." & vbLf
+    s = s & "<p>Macro <code>scripts/midas/MIDAS_KOPRU.bas</code>, version <strong>2026-12-24a</strong> (SCRIPT_ID <code>midas-bridge-build</code>)." & vbLf
     s = s & "It builds the whole-bridge model (deck, bearings, caps, piers) in <strong>MIDAS Civil NX</strong> through the" & vbLf
     s = s & "MAPI REST API. You run it from the MAKROLAR window of <code>global/1-7_YHT_XXXXX_INT-LDS-DYN-RTI-KDME.xlsm</code>. The layout follows" & vbLf
     s = s & "<code>models/MCT/ALTYAPI.mct</code>, but every value comes from the workbooks, not from that file.</p>" & vbLf

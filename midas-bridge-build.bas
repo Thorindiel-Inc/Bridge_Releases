@@ -87,8 +87,8 @@ Private Declare PtrSafe Function NfCloseH Lib "kernel32" Alias "CloseHandle" (By
 ' ============================================================================
 
 Private Const SCRIPT_ID As String = "midas-bridge-build"
-Private Const SCRIPT_VERSION As String = "2026-12-22b"
-Private Const SCRIPT_CHANGELOG As String = "Short ranked run (owner 2026-12-22), new entry of the live load list: a first model with TU+, TU- and braking alone at the axes is solved, the train positions are ranked, a second model with only the worst ones is built and solved. The full run stays. " & _
+Private Const SCRIPT_VERSION As String = "2026-12-24a"
+Private Const SCRIPT_CHANGELOG As String = "RTI model file (MCT): mass offset and self weight to mass were written in each other's column (offset on, self weight off); now as in the Civil NX exports. No effect on an RTI analysis. 2026-12-22b: Short ranked run (owner 2026-12-22), new entry of the live load list: a first model with TU+, TU- and braking alone at the axes is solved, the train positions are ranked, a second model with only the worst ones is built and solved. The full run stays. " & _
     "2026-12-22a: Combined run and small model: vertical rail link rigid again, as in the other RTI models (owner 2026-12-22), no pad springs. " & _
     "2026-12-21b2: RTI small model (owner 2026-12-21), fourth entry of the live load list, for bridges with more than 25 piers after the solve of the combined run: reads every stage from the solver's file, builds, solves and saves a new model with only the governing stages and writes their values beside it for MIDAS_RTI. " & _
     "2026-12-21b: RTI combined run (owner 2026-12-21), new entry of the live load list: braking or traction + LM71 (four axles, alpha, no dynamic factor) + deck temperature in one stage per train position, temperature first (the build solves TU+ / TU- once and starts the loaded track springs at that slip); rail pads 60 kN/mm at 0.65 m in this run; asks a folder and writes two new model files there, the open model is not changed. The other runs are unchanged. " & _
@@ -2026,9 +2026,9 @@ Private Function RtiMct(ByVal apiLeft As Collection, ByRef why As String) As Str
     Set r = MctRec("UNIT", "1")
     MctLine "*UNIT    ; Unit System": MctLine "   " & r("FORCE") & ", " & r("DIST") & ", " & r("HEAT") & ", " & r("TEMPER")
     Set r = MctRec("STYP", "1")
-    ' column order as Civil NX exports the same API payload
+    ' column order of the Civil NX exports: iSTYP, iMASS, iSMAS, bMASSOFFSET, bSELFWEIGHT, GRAV, TEMPER, ...
     MctLine "*STRUCTYPE    ; Structure Type"
-    MctLine "   " & MctN(r("STYP")) & ", " & MctN(r("MASS")) & ", " & MctN(r("SMASS")) & ", " & MctYN(r("bSELFWEIGHT")) & ", " & MctYN(r("bMASSOFFSET")) & ", " & _
+    MctLine "   " & MctN(r("STYP")) & ", " & MctN(r("MASS")) & ", " & MctN(r("SMASS")) & ", " & MctYN(r("bMASSOFFSET")) & ", " & MctYN(r("bSELFWEIGHT")) & ", " & _
             MctN(r("GRAV")) & ", " & MctN(r("TEMP")) & ", " & MctYN(r("bALIGNBEAM")) & ", " & MctYN(r("bALIGNSLAB")) & ", NO, 0"
     MctLine "*NODE    ; Nodes"
     Set td = mctTabs("NODE")

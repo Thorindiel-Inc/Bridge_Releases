@@ -73,8 +73,8 @@ Option Explicit
 ' ============================================================================
 
 Private Const SCRIPT_ID As String = "gsd-report-reader"
-Private Const SCRIPT_VERSION As String = "2026-12-19a"
-Private Const SCRIPT_CHANGELOG As String = "Run from the project input app, the app gives the file (the Excel file window stays for every other start)."
+Private Const SCRIPT_VERSION As String = "2026-12-24a"
+Private Const SCRIPT_CHANGELOG As String = "P-M and My-Mz pictures of a group sheet stay inside their rows: on a new sheet they could land lower and cover the next heading. 2026-12-19a: Run from the project input app, the app gives the file (the Excel file window stays for every other start)."
 Private Const SCRIPT_NEEDS As String = "midas-core"   ' UPDATE adds this module when the workbook lacks it
 ' macro-window row(s) of this module (PANEL reads them): order|group|title|macro|sheet|text|fields[|modules]
 '@TOOL 86|MIDAS sonu\u00E7lar\u0131|GSD sonu\u00E7lar\u0131|GSD_OKU_AC||GSD'nin Excel'e aktard\u0131\u011F\u0131 raporlar\u0131 grubun MIDAS_<grup> veri sayfas\u0131na okur: kesit \u00F6zellikleri, P-M ve My-Mz e\u011Frileri, oran tablosu ve resimler. Klas\u00F6r her \u00E7al\u0131\u015Ft\u0131rmada sorulur. Ayak dosyas\u0131 (8'7): <ayaklar>_Section1.xlsx, grup sayfas\u0131ndaki iki grafi\u011Fi de yeniler. Temel dosyas\u0131 (8'8): <ayaklar>_KAZIK*.xlsx, dosyas\u0131 bulunmayan grup i\u00E7in dosya sorulur, Y\u00DCZEYSEL gruplar atlan\u0131r. Kenar ayak dosyas\u0131: kaz\u0131k raporu (dosya sorulur) MIDAS_CIKTISI_KAZIK sayfas\u0131na, Gruplar alan\u0131 kullan\u0131lmaz. GSD dosyalar\u0131na bir \u015Fey yazmaz.|grup~Gruplar~c~T\u00FCm\u00FC/Se\u00E7ili gruplar
@@ -736,11 +736,28 @@ Private Sub GroupFigure(ds As Worksheet, pic As Object, area As Range, gs As Wor
         n.Left = fa.Left: n.Top = fa.Top: n.Width = fa.Width
         If n.Height > fa.Height Then n.Height = fa.Height
     End If
+    KeepInRows n, fa
     On Error Resume Next
     n.Name = nm
     Exit Sub
 Fail:
     note = note & "  " & gs.Name & ": figure " & nm & " not renewed (" & Err.Description & ")." & vbCrLf
+End Sub
+
+' moves a picture back into the rows of its area. On a sheet whose rows were just shown Shape.Top and Range.Top can
+' disagree by several rows, so the cells under the picture are read, not the points. Smaller only when it does not fit.
+Private Sub KeepInRows(n As Object, fa As Range)
+    Dim k As Long, r1 As Long, r2 As Long
+    r1 = fa.Row
+    r2 = fa.Row + fa.Rows.Count - 1
+    For k = 1 To 100
+        If n.TopLeftCell.Row >= r1 Then Exit For
+        n.Top = n.Top + 6
+    Next k
+    For k = 1 To 100
+        If n.BottomRightCell.Row <= r2 Then Exit For
+        If n.TopLeftCell.Row > r1 Then n.Top = n.Top - 6 Else n.Height = n.Height * 0.97
+    Next k
 End Sub
 
 ' copies a shape (or a range as a picture) and pastes it on ws at dst; returns the new picture. The clipboard
