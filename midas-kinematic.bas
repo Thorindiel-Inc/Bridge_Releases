@@ -52,6 +52,7 @@ Option Explicit
 '      first yield, moments over first yield without a hinge, a hinge past its largest moment, larger increments between the
 '      steps. k_eq = passive reaction / L / pile displacement at the last step.
 '      Files per pier: sonuc_<group>[_P<n>].csv (the sheet's results list), keq_<group>[_P<n>].csv; per group
+'      mafsal_<group>[_P<n>].json: places and fiber sections of the pile hinges, for the pier push (MIDAS_ITME).
 '      kontrol_<group>[_P<n>].csv: the checks of every step. The result files of Civil NX (about 1 GB per push) stay (owner).
 '      kuvvet_<group>.csv: pile-head forces, increment = last step - end of the head loads (owner S11-S14, abutment-second-phase-plan.md) with
 '      pier and pile No, read by MIDAS_KAZIK (Okunacak tesir = Kinematik) into KAZIK_UC_KIN
@@ -77,8 +78,8 @@ Option Explicit
 ' ============================================================================
 
 Private Const SCRIPT_ID As String = "midas-kinematic"
-Private Const SCRIPT_VERSION As String = "2026-12-24a"
-Private Const SCRIPT_CHANGELOG As String = "Step 2: the read-back check accepts the concrete area without the bars (AREA_CONSIDER_REBAR), which Civil NX may fill in itself. Before: 2026-12-22a step 2 writes the shears and moments of the dead loads at every pile head too (four new columns at the end of kuvvet_<group>.csv); MIDAS_KAZIK 2026-12-22a needs them. Before: 2026-12-20c real dead loads on the cap instead of the pile head loads: forces and moments at the feet of the walls / columns, fill pressure, self weight of the cap. Run step 1 again with the analysed inertial model open (new file cap_<group>.csv). Before: 2026-12-20b fiber hinges in every pile (pile steel in the block L47:N55 of the KKZE sheet), head loads and push in one case per direction, front soil factor at most 0.90, every step checked."
+Private Const SCRIPT_VERSION As String = "2026-12-26a"
+Private Const SCRIPT_CHANGELOG As String = "Step 2 writes the places and fiber sections of the pile hinges into mafsal_<group>[_P<n>].json for the pier push (MIDAS_ITME). Before: 2026-12-24a step 2: the read-back check accepts the concrete area without the bars (AREA_CONSIDER_REBAR), which Civil NX may fill in itself. Before: 2026-12-22a step 2 writes the shears and moments of the dead loads at every pile head too (four new columns at the end of kuvvet_<group>.csv); MIDAS_KAZIK 2026-12-22a needs them. Before: 2026-12-20c real dead loads on the cap instead of the pile head loads: forces and moments at the feet of the walls / columns, fill pressure, self weight of the cap. Run step 1 again with the analysed inertial model open (new file cap_<group>.csv). Before: 2026-12-20b fiber hinges in every pile (pile steel in the block L47:N55 of the KKZE sheet), head loads and push in one case per direction, front soil factor at most 0.90, every step checked."
 Private Const SCRIPT_NEEDS As String = "midas-core"
 Private Const MSG_TITLE As String = "MIDAS_KINEMATIK"
 '@TOOL 74|MIDAS modelleri|Kinematik etkile\u015Fim (KKZE-B)|MIDAS_KINEMATIK_AC|KKZE_*|KKZE grup sayfas\u0131: 1 atalet modelini oku, 2 kinematik modeli kur ve \u00E7\u00F6z, 3 yaylar\u0131 yaz, 4 aya\u011F\u0131n sonucunu g\u00F6ster.|islem~\u0130\u015Flem~c~1 Atalet modelinin anl\u0131k g\u00F6r\u00FCnt\u00FCs\u00FC/2 Kinematik model: kur + \u00E7\u00F6z + oku/3 Yaylar\u0131 atalet modeline yaz/4 Aya\u011F\u0131n sonucunu g\u00F6ster;ayak~Ayak (2, 4)~w~MIDAS_KINEMATIK.MIDAS_KINEMATIK_AYAKLAR~islem=2,4;yay~Yay (3)~c~Kinematik k_eq (2. a\u015Fama)/Yaz\u0131lan y_EQ (1. ve 2. a\u015Fama)~islem=3;kdag~k_eq da\u011F\u0131l\u0131m\u0131 (3)~c~Derinlik ortalamas\u0131 (y\u00F6n belirsiz)/Kaz\u0131k baz\u0131nda (+X, +Y itme)~islem=3&yay=1;yhar~Hareketsiz / geri giden d\u00FC\u011F\u00FCm, p-y (3)~c~Ba\u015Flang\u0131\u00E7 rijitli\u011Fi/Yaz\u0131lan y_EQ~islem=3&yay=1;dusey~D\u00FC\u015Fey yaylar (3)~c~Ba\u015Flang\u0131\u00E7 rijitli\u011Fi/Yaz\u0131lan z_EQ~islem=3
@@ -323,6 +324,7 @@ Public Sub MIDAS_KINEMATIK_PAYLOAD(ByVal outDir As String, ByVal sheetName As St
         ReadHeadLoads snapDir
         BuildKinematic
         WriteTables outDir & IIf(pierRoute, "\" & uName(u), "")
+        WriteHinges outDir
         t = t & UnitText(u) & ": " & nP & " piles, " & nPN & " pile nodes, dead loads " & Format$(-LoadSum(), "0.0") & " kN; " & hzN & " hinge elements per pile: " & hzTxt & vbCrLf
     Next u
     WriteText outDir & "\units.txt", t & warnText
@@ -1064,7 +1066,7 @@ Private Function StepKinematic() As String
     End If
     ' old results of the group go first: a run that stops half way must not leave two runs side by side
     For iu = 1 To nU
-        DropFile SonucFile(UnitTag(iu)): DropFile SnapFolder() & "\keq_" & UnitTag(iu) & ".csv": DropFile SnapFolder() & "\kontrol_" & UnitTag(iu) & ".csv"
+        DropFile SonucFile(UnitTag(iu)): DropFile SnapFolder() & "\keq_" & UnitTag(iu) & ".csv": DropFile SnapFolder() & "\kontrol_" & UnitTag(iu) & ".csv": DropFile SnapFolder() & "\mafsal_" & UnitTag(iu) & ".json"
     Next iu
     DropFile SnapFolder() & "\kuvvet_" & SafeName(grpName) & ".csv"
     ProgReset nU * 5 + n
@@ -1109,7 +1111,23 @@ Private Function UnitResults(ByVal u As Long, ByVal base As String, ByVal t0 As 
     msg = msg & "  " & DeadCheck() & vbCrLf
     UnitResults = msg & "  " & WriteResults() & "  " & WriteHeads(u)
     WriteControl
+    WriteHinges SnapFolder()
 End Function
+
+' places and fiber sections of the pile hinges for the pier push: depths below the pile head. The cover gets the curve that fades out (last
+' strain 0.08): the one that drops to zero at 0.005 stops a push when many pile heads spall in one step (measured 2026-12-24)
+Private Sub WriteHinges(ByVal dirP As String)
+    Dim i As Long, z As String, m As String, b As String, k As Variant
+    For i = 0 To UBound(zoA)
+        z = z & IIf(i > 0, ",", "") & "[" & JN(zoA(i)) & "," & JN(zoB(i)) & ",""PILE" & SecTag(IIf(i = 0 Or nSec = 1, 1, 2)) & """]"
+    Next i
+    For Each k In tbl("FIMP")
+        If InStr(1, k, """NAME"":""COVER""", vbBinaryCompare) > 0 Then k = Replace(k, """USE_EPSILON_CU"":true,""EPSILON_CU"":0.005}", """USE_EPSILON_CU"":true,""EPSILON_CU"":0.08}")
+        m = m & IIf(m = "", "", ",") & k
+    Next k
+    For Each k In tbl("FIBR"): b = b & IIf(b = "", "", ",") & k: Next k
+    WriteUtf8NoBom dirP & "\mafsal_" & UnitTag(curU) & ".json", "{""zones"":[" & z & "],""FIMP"":{" & m & "},""FIBR"":{" & b & "}}"
+End Sub
 
 ' checks of every step (kN, kNm, mrad)
 Private Sub WriteControl()
