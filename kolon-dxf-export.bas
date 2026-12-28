@@ -32,7 +32,8 @@ Option Explicit
 '    - Row 1 on the line d' inside the edge, a fixed bar at each of the 4 points where
 '      straight side and round end meet; equal spaces on the straight sides (nx) and on
 '      each round end (na): N1 = 2*(nx+na), largest valid count <= target ro.
-'    - Row 2 behind Row 1 as above: straight sides first, then the round ends.
+'    - Row 2 behind Row 1, spread evenly round the whole perimeter (straight sides and
+'      round ends alike).
 '    - Stops when B and H differ by less than s_min (round column) or when the round
 '      end is too small for two spaces of s_min.
 '  Dairesel (solid circle, owner 2026-12-28):
@@ -59,8 +60,8 @@ Option Explicit
 ' ============================================================================
 
 Private Const SCRIPT_ID As String = "kolon-dxf-export"
-Private Const SCRIPT_VERSION As String = "2026-12-28b"
-Private Const SCRIPT_CHANGELOG As String = "New section types Dairesel (solid circle) and Dikdortgen (solid rectangle, square when B = H: all four sides alike); Kutu and Oval unchanged. 2026-12-28a: New Kesit tipi Oval: solid track-shaped column (round ends on the longer side), 2nd row on the straight sides first; Kutu unchanged. 2026-12-19a: Run from the project input app, the app gives the file (the Excel file window stays for every other start). 2026-12-03a: Window: the chamfer size shows only with a chamfer (PANEL 2026-12-03a)"
+Private Const SCRIPT_VERSION As String = "2026-12-28c"
+Private Const SCRIPT_CHANGELOG As String = "Oval: 2nd row spread evenly round the whole perimeter instead of the straight sides first (same number of bars); the other types unchanged. 2026-12-28b: New section types Dairesel (solid circle) and Dikdortgen (solid rectangle, square when B = H: all four sides alike); Kutu and Oval unchanged. 2026-12-28a: New Kesit tipi Oval: solid track-shaped column (round ends on the longer side), 2nd row on the straight sides first; Kutu unchanged. 2026-12-19a: Run from the project input app, the app gives the file (the Excel file window stays for every other start). 2026-12-03a: Window: the chamfer size shows only with a chamfer (PANEL 2026-12-03a)"
 '@TOOL 87|MIDAS sonu\u00E7lar\u0131|Kolon kesiti DXF (GSD)|KOLON_DXF.KOLON_DXF_OLUSTUR||Ayak kesitinin (kutu; dolu oval, dairesel, dikd\u00F6rtgen) MIDAS GSD i\u00E7in DXF \u00E7izimini yazar: beton hatlar\u0131 BETON-30, boyuna donat\u0131lar DEMIR-30 katman\u0131nda. Donat\u0131 oran\u0131 hedefi a\u015Fmaz; 1. s\u0131ra s_min ile s\u0131\u011Fmazsa 2. s\u0131ra eklenir. Klas\u00F6r her seferinde sorulur; kitaba bir \u015Fey yazmaz.|tip~Kesit tipi~c~Kutu/Oval/Dairesel/Dikd\u00F6rtgen;cap~\u00C7ap D (m)~n~3~tip=3;b~D\u0131\u015F geni\u015Flik B (m)~n~6.5~tip=1,2,4;h~D\u0131\u015F y\u00FCkseklik H (m)~n~4~tip=1,2,4;t~Perde kal\u0131nl\u0131\u011F\u0131 t (m)~n~1~tip=1;pah~K\u00F6\u015Fe pah\u0131~c~Var/Yok~tip=1,4;c~Pah boyutu c (m)~n~0.05~pah=1;d~Paspay\u0131 d' (donat\u0131 merkezine, m)~n~0.086;phi~Donat\u0131 \u00E7ap\u0131 (mm)~n~32;smin~1. s\u0131ra en k\u00FC\u00E7\u00FCk aral\u0131k s_min (m)~n~0.115;ro~Hedef donat\u0131 oran\u0131 (%)~n~1.01
 
 Private Const MSG_TITLE As String = "KOLON DXF (MIDAS GSD)"
@@ -489,60 +490,73 @@ Private Sub BuildOvalRow1(ByVal ls As Double, ByVal r As Double, ByVal nx As Lon
     Next i
 End Sub
 
-' Row 2 directly behind Row 1: straight sides first, then the round ends (owner 2026-12-28)
+' Row 2 directly behind Row 1, spread evenly round the whole perimeter (owner 2026-12-28): equal
+' spaces along the Row 2 line, each moved to the nearest place behind a Row 1 bar. Worked out in
+' the quarter from the tip (X axis) to the middle of the straight side (Y axis) and mirrored.
 Private Sub AddOvalRow2(ByVal ls As Double, ByVal r As Double, ByVal nx As Long, ByVal na As Long, _
     ByVal row2Off As Double, ByVal need2 As Long)
-    Dim i As Long, k As Long, n As Long, take As Long, idx As Long, remBars As Long
-    Dim r2 As Double, x As Double, a As Double, aLast As Double, pi As Double, tip As Boolean
-    Dim pos() As Double, used() As Boolean
+    Dim pi As Double, r2 As Double, a As Double, xLast As Double, yLast As Double
+    Dim i As Long, j As Long, k As Long, n As Long, m As Long, kLast As Long, kBest As Long, remBars As Long
+    Dim stp As Double, want As Double, tip As Boolean, midS As Boolean
+    Dim px() As Double, py() As Double, ps() As Double
 
     pi = 4# * Atn(1#)
     r2 = r - row2Off
     If 2# * r2 < row2Off Then Exit Sub
-    remBars = need2
 
-    HalfSide ls, nx, ls / 2#, pos, n
-    remBars = PlaceSymmetricHoriz(pos, n, r2, remBars, row2Off)
-    If remBars < 2 Then Exit Sub
-
-    ' round ends: angles from the tip to the straight side; a bar closer than row2Off to a
-    ' placed one, to its mirror bar or to the last angle taken is skipped
-    n = 0
-    ReDim pos(1 To na)
-    tip = (na Mod 2 = 0)
-    If tip Then tip = Not TooClose(ls / 2# + r2, 0#, row2Off)
-    aLast = IIf(tip, 0#, -1#)
+    ' places behind Row 1 from the tip to the side middle; one closer than row2Off to a bar, to
+    ' its mirror bar or to the place before it is left out
+    ReDim px(1 To nx + na)
+    ReDim py(1 To nx + na)
+    ReDim ps(1 To nx + na)
+    xLast = 1E+30
+    If na Mod 2 = 0 Then tip = Not TooClose(ls / 2# + r2, 0#, row2Off)
+    If tip Then xLast = ls / 2# + r2
     For i = na \ 2 + 1 To na - 1
         a = -pi / 2# + pi * (CDbl(i) / CDbl(na))
-        If 2# * r2 * Sin(a) >= row2Off - 0.00000001 Then
-            If aLast < 0# Or 2# * r2 * Sin((a - aLast) / 2#) >= row2Off - 0.00000001 Then
-                If Not TooClose(ls / 2# + r2 * Cos(a), r2 * Sin(a), row2Off) Then n = n + 1: pos(n) = a: aLast = a
-            End If
-        End If
+        AddPlace ls / 2# + r2 * Cos(a), r2 * Sin(a), r2 * a, row2Off, px, py, ps, n, xLast, yLast
     Next i
+    For i = nx To nx \ 2 + 1 Step -1
+        a = -ls / 2# + ls * (CDbl(i) / CDbl(nx))
+        AddPlace a, r2, r2 * pi / 2# + ls / 2# - a, row2Off, px, py, ps, n, xLast, yLast
+    Next i
+    If nx Mod 2 = 0 Then midS = Not TooClose(0#, r2, row2Off) And Sqr(xLast * xLast + (r2 - yLast) * (r2 - yLast)) >= row2Off - 0.00000001
 
-    take = remBars \ 4
-    If take > n Then take = n
-    If take > 0 Then
-        ReDim used(1 To n)
-        For k = 1 To take
-            If take = n Then
-                idx = k
-            ElseIf take = 1 Then
-                idx = n
-            Else
-                idx = 1 + CLng(Round(CDbl(k - 1) * CDbl(n - 1) / CDbl(take - 1), 0))
-            End If
-            Do While used(idx) And idx < n: idx = idx + 1: Loop
-            Do While used(idx) And idx > 1: idx = idx - 1: Loop
-            used(idx) = True
-            x = ls / 2# + r2 * Cos(pos(idx))
-            AddBar x, r2 * Sin(pos(idx)): AddBar -x, r2 * Sin(pos(idx))
-            AddBar x, -r2 * Sin(pos(idx)): AddBar -x, -r2 * Sin(pos(idx))
-            remBars = remBars - 4
+    ' m groups of 4, then 2 bars at the tips and 2 at the side middles for what is left
+    m = need2 \ 4
+    If m > n Then m = n
+    remBars = need2 - 4 * m
+    tip = tip And remBars >= 2
+    If tip Then remBars = remBars - 2
+    midS = midS And remBars >= 2
+    k = 4 * m + IIf(tip, 2, 0) + IIf(midS, 2, 0)
+    If k = 0 Then Exit Sub
+    stp = (2# * ls + 2# * pi * r2) / k
+
+    kLast = 0
+    For j = 1 To m
+        want = stp * IIf(tip, CDbl(j), j - 0.5)
+        kBest = kLast + 1
+        For k = kLast + 2 To n - (m - j)
+            If Abs(ps(k) - want) < Abs(ps(kBest) - want) - 0.0000001 Then kBest = k
         Next k
-    End If
-    If tip And remBars >= 2 Then AddBar ls / 2# + r2, 0#: AddBar -ls / 2# - r2, 0#
+        AddBar px(kBest), py(kBest): AddBar -px(kBest), py(kBest)
+        AddBar px(kBest), -py(kBest): AddBar -px(kBest), -py(kBest)
+        kLast = kBest
+    Next j
+    If tip Then AddBar ls / 2# + r2, 0#: AddBar -ls / 2# - r2, 0#
+    If midS Then AddBar 0#, r2: AddBar 0#, -r2
+End Sub
+
+' one Row 2 place of the quarter at distance s from the tip along the Row 2 line, when it is free
+Private Sub AddPlace(ByVal x As Double, ByVal y As Double, ByVal s As Double, ByVal dMin As Double, _
+    ByRef px() As Double, ByRef py() As Double, ByRef ps() As Double, ByRef n As Long, ByRef xLast As Double, ByRef yLast As Double)
+    If 2# * x < dMin - 0.00000001 Or 2# * y < dMin - 0.00000001 Then Exit Sub
+    If Sqr((x - xLast) * (x - xLast) + (y - yLast) * (y - yLast)) < dMin - 0.00000001 Then Exit Sub
+    If TooClose(x, y, dMin) Then Exit Sub
+    n = n + 1
+    px(n) = x: py(n) = y: ps(n) = s
+    xLast = x: yLast = y
 End Sub
 
 Private Sub SwapBars()
