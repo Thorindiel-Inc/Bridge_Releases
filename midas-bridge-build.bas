@@ -87,8 +87,8 @@ Private Declare PtrSafe Function NfCloseH Lib "kernel32" Alias "CloseHandle" (By
 ' ============================================================================
 
 Private Const SCRIPT_ID As String = "midas-bridge-build"
-Private Const SCRIPT_VERSION As String = "2026-12-24a"
-Private Const SCRIPT_CHANGELOG As String = "RTI model file (MCT): mass offset and self weight to mass were written in each other's column (offset on, self weight off); now as in the Civil NX exports. No effect on an RTI analysis. 2026-12-22b: Short ranked run (owner 2026-12-22), new entry of the live load list: a first model with TU+, TU- and braking alone at the axes is solved, the train positions are ranked, a second model with only the worst ones is built and solved. The full run stays. " & _
+Private Const SCRIPT_VERSION As String = "2026-12-28a"
+Private Const SCRIPT_CHANGELOG As String = "The small RTI model of a combined run is built when the file name of the full model has a blank. 2026-12-24a: RTI model file (MCT): mass offset and self weight to mass were written in each other's column (offset on, self weight off); now as in the Civil NX exports. No effect on an RTI analysis. 2026-12-22b: Short ranked run (owner 2026-12-22), new entry of the live load list: a first model with TU+, TU- and braking alone at the axes is solved, the train positions are ranked, a second model with only the worst ones is built and solved. The full run stays. " & _
     "2026-12-22a: Combined run and small model: vertical rail link rigid again, as in the other RTI models (owner 2026-12-22), no pad springs. " & _
     "2026-12-21b2: RTI small model (owner 2026-12-21), fourth entry of the live load list, for bridges with more than 25 piers after the solve of the combined run: reads every stage from the solver's file, builds, solves and saves a new model with only the governing stages and writes their values beside it for MIDAS_RTI. " & _
     "2026-12-21b: RTI combined run (owner 2026-12-21), new entry of the live load list: braking or traction + LM71 (four axles, alpha, no dynamic factor) + deck temperature in one stage per train position, temperature first (the build solves TU+ / TU- once and starts the loaded track springs at that slip); rail pads 60 kN/mm at 0.65 m in this run; asks a folder and writes two new model files there, the open model is not changed. The other runs are unchanged. " & _
@@ -3792,8 +3792,22 @@ Private Function CbNewModel(ByVal f As String, ByRef why As String) As Boolean
     If Not Api("POST", "doc/SAVEAS", "{""Argument"":" & QS(f) & "}", resp) Then why = "doc/SAVEAS " & f & ": " & Left$(resp, 300): Exit Function
     If Not Api("GET", "db/PJCF", "", resp) Then why = "db/PJCF: " & Left$(resp, 300): Exit Function
     nm = Mid$(f, InStrRev(f, "\") + 1): nm = Left$(nm, Len(nm) - 4)
-    If InStr(1, Replace(resp, " ", ""), """FILE_NAME"":""" & nm & """", vbTextCompare) = 0 Then why = "Civil NX does not show the new file " & nm & " as the open model.": Exit Function
+    If StrComp(OpenName(resp), nm, vbTextCompare) <> 0 Then why = "Civil NX does not show the new file " & nm & " as the open model.": Exit Function
     CbNewModel = True
+End Function
+
+' file name of the open model from the answer of db/PJCF, with its blanks and letters; "" when the answer has none
+Private Function OpenName(ByVal resp As String) As String
+    Dim d As Object, k As Variant
+    Set d = ParseJson(resp)
+    If d Is Nothing Then Exit Function
+    If Not d.Exists("PJCF") Then Exit Function
+    If Not IsObject(d("PJCF")) Then Exit Function
+    For Each k In d("PJCF").Keys
+        If IsObject(d("PJCF")(k)) Then
+            If d("PJCF")(k).Exists("FILE_NAME") Then OpenName = CStr(d("PJCF")(k)("FILE_NAME")): Exit Function
+        End If
+    Next k
 End Function
 
 ' new temperature model -> analysis -> slips -> new full model
