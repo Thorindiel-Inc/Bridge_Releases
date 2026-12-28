@@ -8,8 +8,8 @@ Option Explicit
 ' ============================================================================
 
 Private Const SCRIPT_ID As String = "manuals"
-Private Const SCRIPT_VERSION As String = "2026-12-24a"
-Private Const SCRIPT_CHANGELOG As String = "2026-12-24a: MIDAS_KAZIK 2026-12-22a: the dead load shears and moments of the kinematic file go to M_KIN_OLU, an older file stops; MIDAS_KOPRU 2026-12-24a: version only. 2026-12-22b: EK2 page: sheet YAY_INPUT, the table of the linear springs (EK2_YAY 2026-12-22a), and the button that clears the nonlinear springs. 2026-12-22a: MIDAS_KOPRU 2026-12-22b: combined RTI runs of the live load list (full, small model, short) and how MIDAS_RTI 2026-12-22a reads them, page 3 drawn by the macro. 2026-12-21g: MIDAS_KAZIK 2026-12-21c: kinematic pile forces read into the second phase (DD1) foundation workbook; TEMEL_GRUP 2026-12-21a: group sheets of that workbook. 2026-12-21f: EK2 page: up to 16 kh layers per spring group."
+Private Const SCRIPT_VERSION As String = "2026-12-28a"
+Private Const SCRIPT_CHANGELOG As String = "2026-12-28a: MIDAS_KOPRU 2026-12-28b: combination IVME/FREN is an envelope on one track, braking + traction on two tracks. 2026-12-24a: MIDAS_KAZIK 2026-12-22a: the dead load shears and moments of the kinematic file go to M_KIN_OLU, an older file stops; MIDAS_KOPRU 2026-12-24a: version only. 2026-12-22b: EK2 page: sheet YAY_INPUT, the table of the linear springs (EK2_YAY 2026-12-22a), and the button that clears the nonlinear springs. 2026-12-22a: MIDAS_KOPRU 2026-12-22b: combined RTI runs of the live load list (full, small model, short) and how MIDAS_RTI 2026-12-22a reads them, page 3 drawn by the macro. 2026-12-21g: MIDAS_KAZIK 2026-12-21c: kinematic pile forces read into the second phase (DD1) foundation workbook; TEMEL_GRUP 2026-12-21a: group sheets of that workbook. 2026-12-21f: EK2 page: up to 16 kh layers per spring group."
 
 Public Sub KILAVUZ_AC()
     Dim d As String
@@ -2444,7 +2444,7 @@ Private Function P5_5() As String
     s = s & "</tr>" & vbLf
     s = s & "<tr>" & vbLf
     s = s & "<td>IVME/FREN</td>" & vbLf
-    s = s & "<td>FREN + IVME</td>" & vbLf
+    s = s & "<td>One track: envelope of FREN and IVME. Two tracks: FREN + IVME (EN 1991-2 6.5.3(9)P)</td>" & vbLf
     s = s & "</tr>" & vbLf
     s = s & "<tr>" & vbLf
     s = s & "<td>Servis 1-4</td>" & vbLf

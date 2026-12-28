@@ -87,8 +87,9 @@ Private Declare PtrSafe Function NfCloseH Lib "kernel32" Alias "CloseHandle" (By
 ' ============================================================================
 
 Private Const SCRIPT_ID As String = "midas-bridge-build"
-Private Const SCRIPT_VERSION As String = "2026-12-28a"
-Private Const SCRIPT_CHANGELOG As String = "The small RTI model of a combined run is built when the file name of the full model has a blank. 2026-12-24a: RTI model file (MCT): mass offset and self weight to mass were written in each other's column (offset on, self weight off); now as in the Civil NX exports. No effect on an RTI analysis. 2026-12-22b: Short ranked run (owner 2026-12-22), new entry of the live load list: a first model with TU+, TU- and braking alone at the axes is solved, the train positions are ranked, a second model with only the worst ones is built and solved. The full run stays. " & _
+Private Const SCRIPT_VERSION As String = "2026-12-28b"
+Private Const SCRIPT_CHANGELOG As String = "Static model: IVME/FREN is an envelope on a single-track bridge, braking + traction stay added on two tracks (EN 1991-2 6.5.3(9)P). " & _
+    "2026-12-28a: The small RTI model of a combined run is built when the file name of the full model has a blank. 2026-12-24a: RTI model file (MCT): mass offset and self weight to mass were written in each other's column (offset on, self weight off); now as in the Civil NX exports. No effect on an RTI analysis. 2026-12-22b: Short ranked run (owner 2026-12-22), new entry of the live load list: a first model with TU+, TU- and braking alone at the axes is solved, the train positions are ranked, a second model with only the worst ones is built and solved. The full run stays. " & _
     "2026-12-22a: Combined run and small model: vertical rail link rigid again, as in the other RTI models (owner 2026-12-22), no pad springs. " & _
     "2026-12-21b2: RTI small model (owner 2026-12-21), fourth entry of the live load list, for bridges with more than 25 piers after the solve of the combined run: reads every stage from the solver's file, builds, solves and saves a new model with only the governing stages and writes their values beside it for MIDAS_RTI. " & _
     "2026-12-21b: RTI combined run (owner 2026-12-21), new entry of the live load list: braking or traction + LM71 (four axles, alpha, no dynamic factor) + deck temperature in one stage per train position, temperature first (the build solves TU+ / TU- once and starts the loaded track springs at that slip); rail pads 60 kN/mm at 0.65 m in this run; asks a folder and writes two new model files there, the open model is not changed. The other runs are unchanged. " & _
@@ -2888,7 +2889,9 @@ Private Sub AddCombs()
     Next i
     t = t & "," & Comb("FREN", 1, a)
     Add "db/LCOM-GEN", "{""Assign"":{" & t & "}}"
-    Add "db/LCOM-GEN", "{""Assign"":{" & Comb("IVME/FREN", 0, It("CB", "FREN", 1) & It("CB", "IVME", 1)) & "}}"
+    ' one track: a train brakes or accelerates = envelope; two tracks: braking on one + traction on the other = add
+    ' (owner 2026-12-28, EN 1991-2 6.5.3(9)P)
+    Add "db/LCOM-GEN", "{""Assign"":{" & Comb("IVME/FREN", IIf(AnyTwoTracks(), 0, 1), It("CB", "FREN", 1) & It("CB", "IVME", 1)) & "}}"
     t = ""
     For k = 1 To 4
         t = t & IIf(t = "", "", ",") & Comb("Servis " & k, 0, TableItems("Servis-" & k, 0, k) & EvIt(C_SER))
