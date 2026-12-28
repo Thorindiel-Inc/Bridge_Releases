@@ -78,6 +78,9 @@ Private Declare PtrSafe Function ShowWindow Lib "user32" (ByVal h As LongPtr, By
 '  2026-12-22a (owner): the values of all result pictures (plates and piles) are turned by VAL_ANGLE, as MIDAS_OA_SEKIL.
 '  Value font: the size set in Civil NX (Display Option) is used; the API has no font setting, so the start
 '  question reminds the owner to set it first (as with the Culvert capture macros, owner 2026-11-20).
+'  2026-12-24a: a part made of two parallel walls (box abutment: two bearing walls, two parapets) gives two panels, told
+'  apart by the distance along the plate normal. Parapet pictures average their own plates only: at the seat Civil NX
+'  mixes in the thick wall below and prints too little for the parapet foot. The second phase workbook (heading AE6 '(2. A...') has its own figure pages.
 '  MAPI key: read by MIDAS_CORE (G_MAPI_KEY, INPUT!T3, MIDAS_MAPI_KEY, asked; memory only).
 '  Test entries: MIDAS_KA_SEKIL_PLAN [tableDir] [reportFile] (slots, pictures and request bodies;
 '  tables from the open model or from a folder of saved db tables / a MIDAS_KENARAYAK_PAYLOAD folder;
@@ -87,8 +90,8 @@ Private Declare PtrSafe Function ShowWindow Lib "user32" (ByVal h As LongPtr, By
 ' ============================================================================
 
 Private Const SCRIPT_ID As String = "midas-abutment-figures"
-Private Const SCRIPT_VERSION As String = "2026-12-22a"
-Private Const SCRIPT_CHANGELOG As String = "Values on the wall, footing and pile result pictures written at 30 degrees, as on the pier figures. 2026-12-21b: Pile moment diagrams only from the Eylemsizlik model (bridge model or own seismic model, envelope ENV_DEP_Y): piles matched as in the Eylemsizlik table, My / Mz and camera from the pile axes, results checked first. 2026-12-21a: No pile moment diagrams when AKIS has no KKZE (gate KA_KKZE_SAYFA = 0: their page is hidden). 2026-12-10d: load pictures solid, framed tighter, cut before insert (3 px/pt); EV from above, BR/ACC from the side. 2026-12-10c: old pile-page pictures replaced in a full run. 2026-12-10b: with a picked width the model, result and pile pictures fill their frames (Civil NX keeps its view width on a capture narrower than its view)."
+Private Const SCRIPT_VERSION As String = "2026-12-24a"
+Private Const SCRIPT_CHANGELOG As String = "Box abutment: two parallel bearing walls or parapets give two panels, each seen face-on. Second phase workbook (9'8A): its own figure pages, earthquake pictures only. 2026-12-22a: values of the result pictures at 30 degrees. 2026-12-21b: Pile moment diagrams only from the Eylemsizlik model (bridge model or own seismic model, envelope ENV_DEP_Y): piles matched as in the Eylemsizlik table, My / Mz and camera from the pile axes, results checked first. 2026-12-21a: No pile moment diagrams when AKIS has no KKZE (gate KA_KKZE_SAYFA = 0: their page is hidden). 2026-12-10d: load pictures solid, framed tighter, cut before insert (3 px/pt); EV from above, BR/ACC from the side."
 Private Const SCRIPT_NEEDS As String = "midas-core,midas-pile-loads"   ' UPDATE adds this module when the workbook lacks it
 ' macro-window row(s) of this module (PANEL reads them): order|group|title|macro|sheet|text|fields[|modules]
 '@TOOL 86|MIDAS sonu\u00E7lar\u0131|Kenar ayak \u015Fekilleri|MIDAS_KA_SEKIL_AL||Civil NX'te a\u00E7\u0131k kenar ayak modelinin model, y\u00FCkleme ve sonu\u00E7 (moment, kesme) g\u00F6r\u00FCnt\u00FClerini al\u0131p 1_RAPOR \u015Fekil sayfalar\u0131na yerle\u015Ftirir. A\u00E7\u0131k model Eylemsizlik modeliyse (genel model ya da kenar aya\u011F\u0131n kendi deprem modeli, ENV_DEP_Y) yaln\u0131z 2A_KAZIK kaz\u0131k moment diyagramlar\u0131n\u0131 al\u0131r. Modele bir \u015Fey yazmaz.|islem~\u0130\u015Flem~c~Hepsi/Model + y\u00FCkler/Sonu\u00E7lar;res~\u00C7\u00F6z\u00FCn\u00FCrl\u00FCk (px)~c~Ekran boyutu/4000 px/3000 px/2000 px
@@ -339,6 +342,7 @@ Private Sub BuildList(ByVal what As Long)
     Set mPanels = CreateObject("Scripting.Dictionary")
     mPileWhy = "": mPileInfo = "": mPeak = "": Set mPileEls = Nothing
     If mBridge Or (mEyl And Not mAbut) Then PileSlots: Exit Sub
+    If SecondPhase() Then BuildSecond what: Exit Sub
     If what <> 3 Then
         Slot "MODEL", SH_REP, 1, "D", 203, "W", 226: AddModel
         Slot "EH", SH_REP, 1, "B", 238, "X", 253: AddLoad "EHA", "P"
@@ -375,6 +379,47 @@ Private Sub BuildList(ByVal what As Long)
         ShearRow "VT", 2, 992, "TEMEL", "K"
         PileSlots
     End If
+End Sub
+
+' True in the second phase workbook (9'8A): its heading ends with '(2. ASAMA DEPREM)'
+Private Function SecondPhase() As Boolean
+    On Error Resume Next
+    SecondPhase = InStr(1, CStr(ThisWorkbook.Worksheets(SH_REP).Range("AE6").Value), "(2. A", vbTextCompare) > 0
+End Function
+
+' figure pages of the second phase workbook: earthquake loads and ENV_DEP only, one full-width window per slot row
+Private Sub BuildSecond(ByVal what As Long)
+    If what <> 3 Then
+        Slot "MODEL", SH_REP, 1, "D", 196, "W", 225: AddModel
+        Slot "BR", SH_REP, 1, "B", 241, "X", 255: AddLoad "PEQ-X", "N"
+        Slot "BR", SH_REP, 2, "B", 257, "X", 271: AddLoad "PEQ-Y", "N"
+        Slot "EQ", SH_REP, 1, "B", 283, "X", 299: AddLoad "EQ-X", "P"
+        Slot "EQ", SH_REP, 2, "B", 301, "X", 317: AddLoad "EQ-Y", "P"
+        Slot "PEQ", SH_REP, 1, "B", 329, "X", 345: AddLoad "PEQ-X", "P"
+        Slot "PEQ", SH_REP, 2, "B", 347, "X", 363: AddLoad "PEQ-Y", "P"
+    End If
+    If what <> 2 Then
+        RowFig "MPY", 423, 441, "PERDE", "H"
+        RowFig "MPD", 467, 486, "PERDE", "V"
+        RowFig "MRY", 513, 532, "RICAT", "H"
+        RowFig "MRD", 559, 578, "RICAT", "V"
+        RowFig "MTE", 605, 624, "TEMEL", "E"
+        RowFig "MTB", 651, 670, "TEMEL", "B"
+        Slot "MA", SH_REP, 1, "B", 697, "X", 712: AddRes "ALIN", "M", "H", ABS_MAX, ENV_D
+        Slot "MA", SH_REP, 2, "B", 716, "X", 731: AddRes "ALIN", "M", "V", ABS_MAX, ENV_D
+        Slot "MK", SH_REP, 1, "B", 743, "X", 758: AddRes "KULAK", "M", "H", ABS_MAX, ENV_D
+        Slot "MK", SH_REP, 2, "B", 762, "X", 777: AddRes "KULAK", "M", "V", ABS_MAX, ENV_D
+        Slot "VPR", SH_REP, 1, "B", 789, "X", 804: AddRes "PERDE", "V", "V", ABS_MAX, ENV_D
+        Slot "VPR", SH_REP, 2, "B", 807, "X", 822: AddRes "RICAT", "V", "H", ABS_MAX, ENV_D
+        Slot "VT", SH_REP, 1, "B", 835, "X", 850: AddRes "TEMEL", "V", "L", ABS_MAX, ENV_D
+        Slot "VT", SH_REP, 2, "B", 853, "X", 868: AddRes "TEMEL", "V", "K", ABS_MAX, ENV_D
+    End If
+End Sub
+
+' second phase moments of one direction: slot rows +z face (ic, ust) / -z face (dis, alt)
+Private Sub RowFig(ByVal fig As String, ByVal r1 As Long, ByVal r2 As Long, ByVal part As String, ByVal d As String)
+    Slot fig, SH_REP, 1, "B", r1, "X", r1 + 14: AddRes part, "M", d, FACE_ZP, ENV_D
+    Slot fig, SH_REP, 2, "B", r2, "X", r2 + 14: AddRes part, "M", d, FACE_ZM, ENV_D
 End Sub
 
 ' the two pile diagrams
@@ -524,7 +569,7 @@ Private Sub AddRes(ByVal part As String, ByVal q As String, ByVal d As String, B
             .post = True: .hor = CDbl(pn(3)): .vert = CDbl(pn(4)): .eList = CStr(pn(0)): .nKey = CStr(pn(1))
             .extra = """DISPLAY"":{""NODE"":{""NODE"":false}," & LOADS_OFF & "," & BND_OFF & "},""RESULT_GRAPHIC"":{""CURRENT_MODE"":""PlateForces/Moments""," & _
                      """LOAD_CASE_COMB"":{""TYPE"":""CB"",""MINMAX"":""" & mm & """,""NAME"":" & QS(env) & ",""STEP_INDEX"":1}," & _
-                     """OPTIONS"":{""LOCAL_UCS"":{""TYPE"":""Local""},""AVERAGE_NODAL"":{""TYPE"":""Avg.Nodal""}},""COMPONENTS"":{""COMP"":""" & comp & """}," & _
+                     """OPTIONS"":{""LOCAL_UCS"":{""TYPE"":""Local""},""AVERAGE_NODAL"":{""TYPE"":""Avg.Nodal""" & IIf(part = "ALIN", ",""OPT_ACTIVE_ONLY"":true", "") & "}},""COMPONENTS"":{""COMP"":""" & comp & """}," & _
                      """TYPE_OF_DISPLAY"":{" & ContourJ() & ",""VALUES"":{""OPT_CHECK"":true,""VALUE_EXP"":false,""DECIMAL_PT"":0,""SET_ORIENT"":" & VAL_ANGLE & "},""LEGEND"":{""OPT_CHECK"":false}}}"
         End With
     Next i
@@ -607,8 +652,8 @@ Private Function EarPage(ByVal openIt As Boolean) As String
     Dim was As Long, chg As Boolean, s As String, lr As Variant
     On Error GoTo Fail
     Set ws = ThisWorkbook.Worksheets(SH_REP)
-    Set pg = McAnchor(ws, NAME_PRE & "MK_SAYFA", "B876:X920", True)
-    Set gate = McAnchor(ws, NAME_PRE & "MK_KAPI", "Y917", True)
+    Set pg = McAnchor(ws, NAME_PRE & "MK_SAYFA", IIf(SecondPhase(), "B738:X782", "B876:X920"), True)
+    Set gate = McAnchor(ws, NAME_PRE & "MK_KAPI", IIf(SecondPhase(), "Y779", "Y917"), True)
     r1 = pg.Row: r2 = pg.Row + pg.Rows.Count - 1
     If gate.MergeCells Then EarPage = "Ear-wall page left as it is: the gate cell " & gate.Address(False, False) & " is inside merged cells (a value cannot be written there).": Exit Function
     gAddr = gate.Address(False, False)
@@ -923,7 +968,7 @@ End Sub
 ' plates (group RJT) are left out.
 Private Function PanelsOf(ByVal part As String) As Collection
     Dim out As Collection, e As Variant, nds As Variant, j As Long, n As Long, xc As Double, x0 As Double, x1 As Double, first As Boolean
-    Dim side As Long, nSide As Long, eL As String, d As Object, key As String, cnt As Long, xMid As Double
+    Dim side As Long, nSide As Long, eL As String, d As Object, key As String, cnt As Long, xMid As Double, byOff As Boolean, okE As Boolean
     If mPanels.Exists(part) Then
         If IsObject(mPanels(part)) Then Set PanelsOf = mPanels(part)
         Exit Function
@@ -942,11 +987,23 @@ Private Function PanelsOf(ByVal part As String) As Collection
     nSide = 1
     If (part = "RICAT" Or part = "KULAK") And x1 - x0 > 0.5 Then nSide = 2
     xMid = (x0 + x1) / 2#
+    If part = "PERDE" Or part = "ALIN" Then               ' box abutment: two parallel walls
+        first = True
+        For Each e In mGrp(part)
+            If ElemOff(CLng(e), xc) And Not mRjt.Exists(CStr(CLng(e))) Then
+                If first Then x0 = xc: x1 = xc: first = False
+                If xc < x0 Then x0 = xc
+                If xc > x1 Then x1 = xc
+            End If
+        Next e
+        If x1 - x0 > 1# Then nSide = 2: byOff = True: xMid = (x0 + x1) / 2#
+    End If
     Set out = New Collection
     For side = 1 To nSide
         Set d = CreateObject("Scripting.Dictionary"): eL = "": cnt = 0
         For Each e In mGrp(part)
-            If ElemX(CLng(e), xc) And Not mRjt.Exists(CStr(CLng(e))) Then
+            If byOff Then okE = ElemOff(CLng(e), xc) Else okE = ElemX(CLng(e), xc)
+            If okE And Not mRjt.Exists(CStr(CLng(e))) Then
                 If nSide = 1 Or (side = 1 And xc <= xMid) Or (side = 2 And xc > xMid) Then
                     eL = eL & IIf(eL = "", "", ",") & CLng(e)
                     AddNodes d, CLng(e): cnt = cnt + 1
@@ -956,7 +1013,7 @@ Private Function PanelsOf(ByVal part As String) As Collection
         If cnt > 0 Then
             key = part & "#" & side
             Set mSets(key) = d
-            out.Add PanelInfo(part, eL, key, IIf(nSide = 2, IIf(side = 1, "sol", "sag"), ""))
+            out.Add PanelInfo(part, eL, key, IIf(nSide = 2, IIf(byOff, IIf(side = 1, "duvar 1", "duvar 2"), IIf(side = 1, "sol", "sag")), ""))
         End If
     Next side
     If out.Count = 0 Then Exit Function
@@ -974,6 +1031,24 @@ Private Function ElemX(ByVal e As Long, ByRef xc As Double) As Boolean
     Next j
     If n = 0 Then Exit Function
     xc = s / n: ElemX = True
+End Function
+
+' distance of a wall plate's centroid along its own horizontal normal (sign: towards +y, or +x for a wall along y)
+Private Function ElemOff(ByVal e As Long, ByRef off As Double) As Boolean
+    Dim nds As Variant, a As Variant, b As Variant, c As Variant, j As Long, n As Long, dx As Double, dy As Double, d As Double, sx As Double, sy As Double
+    nds = ElemNodes(e)
+    If Not NodeOk(nds, 3) Then Exit Function
+    a = mXYZ(CStr(CLng(nds(1)))): b = mXYZ(CStr(CLng(nds(2)))): c = mXYZ(CStr(CLng(nds(3))))
+    dx = b(0) - a(0): dy = b(1) - a(1)
+    If Sqr(dx * dx + dy * dy) < 0.001 Then dx = c(0) - b(0): dy = c(1) - b(1)
+    d = Sqr(dx * dx + dy * dy)
+    If d < 0.001 Then Exit Function
+    If dx < -0.001 * d Or (Abs(dx) <= 0.001 * d And dy > 0) Then dx = -dx: dy = -dy
+    For j = 1 To 4
+        If NodeOk(nds, j) Then a = mXYZ(CStr(CLng(nds(j)))): sx = sx + a(0): sy = sy + a(1): n = n + 1
+    Next j
+    off = (-dy * sx + dx * sy) / d / n
+    ElemOff = True
 End Function
 
 ' local x class, camera and footing long direction of one panel
