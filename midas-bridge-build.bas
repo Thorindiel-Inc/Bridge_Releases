@@ -87,8 +87,8 @@ Private Declare PtrSafe Function NfCloseH Lib "kernel32" Alias "CloseHandle" (By
 ' ============================================================================
 
 Private Const SCRIPT_ID As String = "midas-bridge-build"
-Private Const SCRIPT_VERSION As String = "2026-12-28b"
-Private Const SCRIPT_CHANGELOG As String = "Static model: IVME/FREN is an envelope on a single-track bridge, braking + traction stay added on two tracks (EN 1991-2 6.5.3(9)P). " & _
+Private Const SCRIPT_VERSION As String = "2026-12-28c"
+Private Const SCRIPT_CHANGELOG As String = "Abutments in the bridge model: wing and ear walls of both sides have local x horizontal and local y up, as MIDAS_KENARAYAK 2026-12-28a. 2026-12-28b: Static model: IVME/FREN is an envelope on a single-track bridge, braking + traction stay added on two tracks (EN 1991-2 6.5.3(9)P). " & _
     "2026-12-28a: The small RTI model of a combined run is built when the file name of the full model has a blank. 2026-12-24a: RTI model file (MCT): mass offset and self weight to mass were written in each other's column (offset on, self weight off); now as in the Civil NX exports. No effect on an RTI analysis. 2026-12-22b: Short ranked run (owner 2026-12-22), new entry of the live load list: a first model with TU+, TU- and braking alone at the axes is solved, the train positions are ranked, a second model with only the worst ones is built and solved. The full run stays. " & _
     "2026-12-22a: Combined run and small model: vertical rail link rigid again, as in the other RTI models (owner 2026-12-22), no pad springs. " & _
     "2026-12-21b2: RTI small model (owner 2026-12-21), fourth entry of the live load list, for bridges with more than 25 piers after the solve of the combined run: reads every stage from the solver's file, builds, solves and saves a new model with only the governing stages and writes their values beside it for MIDAS_RTI. " & _
@@ -6996,7 +6996,8 @@ Private Function KgKeyOf(ByVal x As Double, ByVal y As Double, ByVal z As Double
     KgKeyOf = Trim$(Str$(Round(x, 4))) & "|" & Trim$(Str$(Round(y, 4))) & "|" & Trim$(Str$(Round(z, 4)))
 End Function
 
-' plate of nn = 3 or 4 nodes; node order reversed when its normal points away from (dx, dy, dz) (local frame)
+' plate of nn = 3 or 4 nodes (local frame); when its normal points away from (dx, dy, dz) the plate is mirrored along
+' its first edge (1 <-> 2, 3 <-> 4): local x stays along that edge, local y keeps its direction (owner 2026-12-28)
 Private Sub KgPlate(ByVal mem As Long, ByVal t As Double, ByVal off As Double, n() As Long, ByVal nn As Long, ByVal dx As Double, ByVal dy As Double, ByVal dz As Double, ByVal rj As Boolean, ByVal ps As Boolean, _
         Optional ByVal cu As Double = 0, Optional ByVal cv As Double = 0)
     Dim ax As Double, ay As Double, az As Double, bx As Double, by As Double, bz As Double, cx As Double, cy As Double, cz As Double, q As Long, last As Long
@@ -7005,7 +7006,8 @@ Private Sub KgPlate(ByVal mem As Long, ByVal t As Double, ByVal off As Double, n
     bx = kgX(n(last)) - kgX(n(1)): by = kgY(n(last)) - kgY(n(1)): bz = kgZ(n(last)) - kgZ(n(1))
     cx = ay * bz - az * by: cy = az * bx - ax * bz: cz = ax * by - ay * bx
     If cx * dx + cy * dy + cz * dz < 0 Then
-        q = n(2): n(2) = n(last): n(last) = q
+        q = n(1): n(1) = n(2): n(2) = q
+        If nn = 4 Then q = n(3): n(3) = n(4): n(4) = q
     End If
     KgGrowE
     kgEKind(kgNE) = 1: kgEMem(kgNE) = mem: kgENn(kgNE) = nn: kgET(kgNE) = t: kgEOff(kgNE) = off

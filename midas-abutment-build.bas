@@ -29,7 +29,8 @@ Option Explicit
 '  (offset (perde - alin) / 2 toward the fill = flush with the stem back face), 4 stem, 5 ear walls
 '  (offset KA_KULAK_KACIKLIK). Local z of every wall points toward the fill (stem, backwall) or
 '  inward (wing and ear walls); footing +Z. Pressures are given in local z, negative = away
-'  from the fill.
+'  from the fill. Local x of every wall is horizontal and local y points up: Mxx horizontal, Myy vertical on both
+'  wing walls and both ear walls (owner 2026-12-28; up to 21e the +x walls had local x vertical).
 '  Soil springs from EK-2 (owner 2026-12-14, docs/plans/ek2-spring-groups-plan.md 3.7): EK2_GEN_*.xlsm in the
 '  folder of this workbook, opened read-only and closed unsaved. Row = the KIN_GRUP_TABLO row whose Kaynak is
 '  "KAn", n from this file's name suffix _KAn (the file EK-2 itself finds as 8'6*_KAn); a name without the
@@ -80,8 +81,8 @@ Option Explicit
 ' ============================================================================
 
 Private Const SCRIPT_ID As String = "midas-abutment-build"
-Private Const SCRIPT_VERSION As String = "2026-12-21e"
-Private Const SCRIPT_CHANGELOG As String = "Up to 16 kh layers per EK-2 spring group. Soil springs (kh layers, pile tip kv, shallow kv / kh) read from EK-2 next to this workbook (spring group of row Kaynak KAn); Front fill: KA_P_EV_ON on the toe (in front of the stem, full width) inside load case EV; Model picked in the window: Karma (default, as before), Statik (no TKDY rows, nothing cracked) or Deprem (TKDY rows only, everything cracked); Load setup picked in the window: factored load cases (as before, default) or load cases + combinations as the KA1 template (unfactored component cases, one combination per LC row, envelopes over them; a question then sets the cracked boundary: EQ / PEQ cases cracked, or all uncracked); Confirm box: Yes builds, No stops (the payload-only choice is gone); Wind on the train: load case WL (its own KA_KOMBINASYON column after WS) with the seat load KA_Y_WL across the bridge; centrifugal seat load KA_Y_CF applied across the bridge (0 = none)"
+Private Const SCRIPT_VERSION As String = "2026-12-28a"
+Private Const SCRIPT_CHANGELOG As String = "Both wing walls and both ear walls: local x horizontal, local y up, so Myy is the vertical direction on each. 2026-12-21e: Up to 16 kh layers per EK-2 spring group. Soil springs (kh layers, pile tip kv, shallow kv / kh) read from EK-2 next to this workbook (spring group of row Kaynak KAn); Front fill: KA_P_EV_ON on the toe (in front of the stem, full width) inside load case EV; Model picked in the window: Karma (default, as before), Statik (no TKDY rows, nothing cracked) or Deprem (TKDY rows only, everything cracked)."
 Private Const EK2_PAT As String = "EK2_GEN_*.xlsm"   ' the springs workbook (EK-2), next to this workbook
 Private Const SCRIPT_NEEDS As String = "midas-core"   ' UPDATE adds this module when the workbook lacks it
 ' macro-window row(s) of this module (PANEL reads them): order|group|title|macro|sheet|text|fields[|modules]
@@ -810,7 +811,8 @@ Private Function NodeIdx(ByVal id As Long) As Long
     Next i
 End Function
 
-' plate with nn = 3 or 4 nodes; the node order is reversed when its normal points away from (dx, dy, dz)
+' plate with nn = 3 or 4 nodes; when its normal points away from (dx, dy, dz) the plate is mirrored along its first
+' edge (1 <-> 2, 3 <-> 4): local x stays along that edge and local y keeps its direction (owner 2026-12-28)
 Private Sub AddPlate(ByVal mem As Long, ByVal thk As Long, n() As Long, ByVal nn As Long, ByVal dx As Double, ByVal dy As Double, ByVal dz As Double, _
                      ByVal cu As Double, ByVal cv As Double, ByVal cz As Double, ByVal rj As Boolean, ByVal ps As Boolean)
     Dim ax As Double, ay As Double, az As Double, bx As Double, by As Double, bz As Double, cx As Double, cy As Double, cz2 As Double, t As Long, last As Long
@@ -819,7 +821,8 @@ Private Sub AddPlate(ByVal mem As Long, ByVal thk As Long, n() As Long, ByVal nn
     bx = nX(n(last)) - nX(n(1)): by = nY(n(last)) - nY(n(1)): bz = nZ(n(last)) - nZ(n(1))
     cx = ay * bz - az * by: cy = az * bx - ax * bz: cz2 = ax * by - ay * bx
     If cx * dx + cy * dy + cz2 * dz < 0 Then
-        t = n(2): n(2) = n(last): n(last) = t
+        t = n(1): n(1) = n(2): n(2) = t
+        If nn = 4 Then t = n(3): n(3) = n(4): n(4) = t
     End If
     eCnt = eCnt + 1
     GrowE

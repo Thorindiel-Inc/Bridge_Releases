@@ -81,6 +81,9 @@ Private Declare PtrSafe Function ShowWindow Lib "user32" (ByVal h As LongPtr, By
 '  2026-12-24a: a part made of two parallel walls (box abutment: two bearing walls, two parapets) gives two panels, told
 '  apart by the distance along the plate normal. Parapet pictures average their own plates only: at the seat Civil NX
 '  mixes in the thick wall below and prints too little for the parapet foot. The second phase workbook (heading AE6 '(2. A...') has its own figure pages.
+'  2026-12-28a (owner): the footing pictures (MTE, MTB, VT) also leave out the footing plates round the pile heads (group
+'  KAZIK_RJT). As with RJT, the value printed at a node on the edge of a hidden plate still averages all its plates.
+'  The ear-wall page is shown / hidden before the pictures, a slot on hidden rows is skipped and named.
 '  MAPI key: read by MIDAS_CORE (G_MAPI_KEY, INPUT!T3, MIDAS_MAPI_KEY, asked; memory only).
 '  Test entries: MIDAS_KA_SEKIL_PLAN [tableDir] [reportFile] (slots, pictures and request bodies;
 '  tables from the open model or from a folder of saved db tables / a MIDAS_KENARAYAK_PAYLOAD folder;
@@ -90,8 +93,8 @@ Private Declare PtrSafe Function ShowWindow Lib "user32" (ByVal h As LongPtr, By
 ' ============================================================================
 
 Private Const SCRIPT_ID As String = "midas-abutment-figures"
-Private Const SCRIPT_VERSION As String = "2026-12-24a"
-Private Const SCRIPT_CHANGELOG As String = "Box abutment: two parallel bearing walls or parapets give two panels, each seen face-on. Second phase workbook (9'8A): its own figure pages, earthquake pictures only. 2026-12-22a: values of the result pictures at 30 degrees. 2026-12-21b: Pile moment diagrams only from the Eylemsizlik model (bridge model or own seismic model, envelope ENV_DEP_Y): piles matched as in the Eylemsizlik table, My / Mz and camera from the pile axes, results checked first. 2026-12-21a: No pile moment diagrams when AKIS has no KKZE (gate KA_KKZE_SAYFA = 0: their page is hidden). 2026-12-10d: load pictures solid, framed tighter, cut before insert (3 px/pt); EV from above, BR/ACC from the side."
+Private Const SCRIPT_VERSION As String = "2026-12-28a"
+Private Const SCRIPT_CHANGELOG As String = "Footing pictures leave out the plates round the pile heads (group KAZIK_RJT); ear-wall page shown before its pictures. 2026-12-24a: Box abutment: two parallel bearing walls or parapets give two panels, each seen face-on. Second phase workbook (9'8A): its own figure pages, earthquake pictures only. 2026-12-22a: values of the result pictures at 30 degrees. 2026-12-21b: Pile moment diagrams only from the Eylemsizlik model (bridge model or own seismic model, envelope ENV_DEP_Y): piles matched as in the Eylemsizlik table, My / Mz and camera from the pile axes, results checked first. 2026-12-21a: No pile moment diagrams when AKIS has no KKZE (gate KA_KKZE_SAYFA = 0: their page is hidden). 2026-12-10d: load pictures solid, framed tighter, cut before insert (3 px/pt); EV from above, BR/ACC from the side."
 Private Const SCRIPT_NEEDS As String = "midas-core,midas-pile-loads"   ' UPDATE adds this module when the workbook lacks it
 ' macro-window row(s) of this module (PANEL reads them): order|group|title|macro|sheet|text|fields[|modules]
 '@TOOL 86|MIDAS sonu\u00E7lar\u0131|Kenar ayak \u015Fekilleri|MIDAS_KA_SEKIL_AL||Civil NX'te a\u00E7\u0131k kenar ayak modelinin model, y\u00FCkleme ve sonu\u00E7 (moment, kesme) g\u00F6r\u00FCnt\u00FClerini al\u0131p 1_RAPOR \u015Fekil sayfalar\u0131na yerle\u015Ftirir. A\u00E7\u0131k model Eylemsizlik modeliyse (genel model ya da kenar aya\u011F\u0131n kendi deprem modeli, ENV_DEP_Y) yaln\u0131z 2A_KAZIK kaz\u0131k moment diyagramlar\u0131n\u0131 al\u0131r. Modele bir \u015Fey yazmaz.|islem~\u0130\u015Flem~c~Hepsi/Model + y\u00FCkler/Sonu\u00E7lar;res~\u00C7\u00F6z\u00FCn\u00FCrl\u00FCk (px)~c~Ekran boyutu/4000 px/3000 px/2000 px
@@ -131,7 +134,7 @@ Private Const FIT_MARGIN As Double = 1.15           ' zoom 100 = projected box x
 Private Const ZOOM_RATE As Double = 0.0203
 Private Const LOAD_PX_PT As Double = 3              ' load pictures at screen size: capture pixels per point of the frame (2 before 10d; reference ~3)
 Private Const MAX_PX As Long = 8000                 ' largest capture side (8000 x 4640 taken in 5.8 s, 2026-12-10)
-Private Const GRP_RIGID As String = "RJT"           ' rigid junction plates of MIDAS_KENARAYAK, left out of the result pictures
+Private Const GRP_RIGID As String = "RJT,KAZIK_RJT" ' plates of MIDAS_KENARAYAK left out of the result pictures: rigid wall junctions, footing plates round the pile heads
 Private Const BND_OFF As String = """BOUNDARY"":{""RIGID_LINK"":false}"
 Private Const PILE_BND_OFF As String = """BOUNDARY"":{""RIGID_LINK"":false,""ELASTIC_LINK"":false,""SUPPORT"":false,""POINT_SPRING"":false}"
 Private Const LOADS_OFF As String = """LOAD"":{""NODAL_LOAD"":false,""PRESSURE_LOAD"":false,""NODAL_BODY_FORCE"":false,""BEAM_LOAD"":false}"
@@ -234,7 +237,7 @@ End Function
 ' ============================================================================
 Private Function RunAll(ByVal what As Long, ByVal pxW As Long, ByVal ask As Boolean, ByVal tableDir As String, ByVal planOnly As Boolean) As String
     Dim pj As String, tag As String, msg As String, i As Long, nCap As Long, nSkip As Long, nOk As Long, s As String
-    Dim live As Boolean, folder As String, res As String, rep As String, stopped As Boolean, resp As String, eylOnly As Boolean
+    Dim live As Boolean, folder As String, res As String, rep As String, stopped As Boolean, resp As String, eylOnly As Boolean, ear As String, es As String
     On Error GoTo Fail
     mScripted = Not ask: mLog = ""
     mResW = pxW: mViewAsp = 0: mAspect = 0: mLastMode = "": mNoResult = "": mResized = False
@@ -285,6 +288,9 @@ Private Function RunAll(ByVal what As Long, ByVal pxW As Long, ByVal ask As Bool
     End If
     folder = Environ$("TEMP") & "\Bridge_KA_SEKIL"
     MakeDir folder
+    ' ear-wall page (owner 2026-11-20): hidden when the model has no ear walls, shown again when it has; before the
+    ' pictures (owner 2026-12-28), a slot on hidden rows has no height
+    If what <> 2 And mOnly = "" And Not eylOnly Then ear = vbCrLf & "  " & EarPage(mGrp.Exists("KULAK"))
     ViewShape folder
     For i = 1 To mN
         If mPic(i).skip = "" And (mOnly = "" Or mPic(i).fig = mOnly) Then
@@ -298,8 +304,7 @@ Private Function RunAll(ByVal what As Long, ByVal pxW As Long, ByVal ask As Bool
             End If
         End If
     Next i
-    ' ear-wall page (owner 2026-11-20): hidden when the model has no ear walls, shown again when it has
-    If what <> 2 And mOnly = "" And Not eylOnly Then rep = rep & vbCrLf & "  " & EarPage(mGrp.Exists("KULAK"))
+    rep = rep & ear
     ' the whole model again, loads off (an Eylemsizlik model stays in the result view: post/TABLE gives nothing after 'pre')
     Call Api("POST", "view/CAPTURE", "{""Argument"":{""EXPORT_PATH"":""" & PathJ(folder & "\_view.png") & """,""SET_MODE"":""" & IIf(eylOnly, "post", "pre") & """,""SET_HIDDEN"":false," & _
              """ANGLE"":{""HORIZONTAL"":" & JNum(CAM_MODEL_H) & ",""VERTICAL"":" & JNum(CAM_MODEL_V) & "},""ACTIVE"":{""ACTIVE_MODE"":""All""},""DISPLAY"":{" & LOADS_OFF & "}}}", resp)
@@ -310,9 +315,10 @@ Private Function RunAll(ByVal what As Long, ByVal pxW As Long, ByVal ask As Bool
              "  Picture " & IIf(mResW > 0, "up to " & mResW & " px wide", "at screen size") & IIf(stopped, vbCrLf & "  Stopped by the user.", "") & IIf(mPileInfo <> "", vbCrLf & "  " & mPileInfo & mPeak, "") & rep & SkipLines()
     Exit Function
 Fail:
+    es = Err.Description                        ' RestoreSheet clears Err
     If mResized Then MaximizeCivil
     RestoreSheet
-    RunAll = "STOPPED: " & Err.Description
+    RunAll = "STOPPED: " & es
 End Function
 
 Private Function PicWidth(ByVal choice As Long) As Long
@@ -555,6 +561,7 @@ Private Sub AddRes(ByVal part As String, ByVal q As String, ByVal d As String, B
     Set pans = PanelsOf(part)
     If Not mComb.Exists(UCase$(env)) Then why = "no " & env & " in this model"
     If pans Is Nothing Then why = "no group " & part & " in the model" & IIf(part = "KULAK", " (no ear walls)", "")
+    If pans Is Nothing And mGrp.Exists(part) Then why = "no plate of " & part & " is left outside the groups " & GRP_RIGID & " (mesh too coarse)"
     If pans Is Nothing Or why <> "" Then
         k = NewPic(part & " " & q & " " & d & " " & env & " " & mm)
         mPic(k).skip = why
@@ -872,13 +879,15 @@ Private Sub MakeSets()
     Set d = CreateObject("Scripting.Dictionary")
     For Each k In mXYZ.keys: d(k) = 1: Next k
     Set mSets("ALL") = d
-    ' rigid junction plates (owner 2026-12-10: not in the result pictures)
+    ' rigid junction plates (owner 2026-12-10) and the footing plates round the pile heads (owner 2026-12-28): not in the result pictures
     Set mRjt = CreateObject("Scripting.Dictionary")
-    If mGrp.Exists(GRP_RIGID) Then
-        For Each e In mGrp(GRP_RIGID)
-            mRjt(CStr(CLng(e))) = 1
-        Next e
-    End If
+    For Each g In Split(GRP_RIGID, ",")
+        If mGrp.Exists(g) Then
+            For Each e In mGrp(g)
+                mRjt(CStr(CLng(e))) = 1
+            Next e
+        End If
+    Next g
     ' walls + footing
     Set d = CreateObject("Scripting.Dictionary"): eL = ""
     For Each g In Array("TEMEL", "PERDE", "RICAT", "ALIN", "KULAK")
@@ -964,8 +973,8 @@ Private Sub AddNodes(d As Object, ByVal e As Long)
 End Sub
 
 ' the panels of a part: Collection of Array(eList, nKey, locX, hor, vert, label, longIsX); Nothing = no such group.
-' Wing and ear walls: one panel per side (small x = sol, large x = sag); the others one panel. Rigid junction
-' plates (group RJT) are left out.
+' Wing and ear walls: one panel per side (small x = sol, large x = sag); the others one panel. The plates of the
+' groups in GRP_RIGID are left out.
 Private Function PanelsOf(ByVal part As String) As Collection
     Dim out As Collection, e As Variant, nds As Variant, j As Long, n As Long, xc As Double, x0 As Double, x1 As Double, first As Boolean
     Dim side As Long, nSide As Long, eL As String, d As Object, key As String, cnt As Long, xMid As Double, byOff As Boolean, okE As Boolean
@@ -1108,6 +1117,7 @@ Private Function DoPic(p As TPic, ByVal folder As String) As String
     If p.post And mNoResult <> "" Then DoPic = "skipped: " & mNoResult: Exit Function
     Set r = SlotRange(p)
     TargetRect p, r, lf, tp, wd, ht, own
+    If wd <= 0 Or ht <= 0 Then DoPic = "skipped: " & p.sheet & "!" & r.Address(False, False) & " is on hidden rows": Exit Function
     frameAsp = wd / ht
     f = folder & "\" & PicName(p) & ".png"
     If p.frameAll Then
@@ -1546,6 +1556,9 @@ Private Function PlanText(ByVal tag As String) As String
                 " | cell " & Format$(wd, "0") & " x " & Format$(ht, "0") & " pt | " & .what
             If .skip <> "" Then
                 s = s & " | NOT MADE: " & .skip & vbCrLf
+            ElseIf wd <= 0 Or ht <= 0 Then
+                s = s & " | on hidden rows now" & IIf(.fig = "MK", " (a results run shows the page first)", ": skipped") & vbCrLf
+                If .fig = "MK" Then nCap = nCap + 1
             Else
                 nCap = nCap + 1
                 If .frameAll Then
