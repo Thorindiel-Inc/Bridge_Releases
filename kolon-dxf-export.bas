@@ -1,8 +1,8 @@
 Attribute VB_Name = "KOLON_DXF"
 Option Explicit
 ' ============================================================================
-'  KOLON_DXF - generates a hollow rectangular bridge pier section DXF for
-'  MIDAS GSD (General Section Designer).
+'  KOLON_DXF - generates a bridge pier section DXF for MIDAS GSD (General Section
+'  Designer): hollow rectangle (Kutu) or solid track shape (Oval).
 '  Managed module (UPDATE feed, kolon-dxf-export). Runs from the macro window (MAKROLAR,
 '  row 'Kolon kesiti DXF (GSD)', inputs in its fields) or by Alt+F8 KOLON_DXF_OLUSTUR
 '  (inputs asked one by one). Messages go through PANEL (UiMsg / UiInput / UiLog), so the
@@ -24,18 +24,35 @@ Option Explicit
 '      filling outer top/bottom faces first, then outer left/right, then
 '      inner faces if needed. A Row 2 bar closer than the row offset to any
 '      bar already placed is skipped (outer corners where two faces meet).
+'  Oval (solid track shape, round ends on the longer side, owner 2026-12-28):
+'    - B x H, straight part = |B - H|, end radius = the smaller size / 2; the round
+'      ends are drawn as short straight pieces of ARC_STEP_DEG (GSD's reading of
+'      polyline arcs is not documented), corners on the true arc.
+'    - Row 1 on the line d' inside the edge, a fixed bar at each of the 4 points where
+'      straight side and round end meet; equal spaces on the straight sides (nx) and on
+'      each round end (na): N1 = 2*(nx+na), largest valid count <= target ro.
+'    - Row 2 behind Row 1 as above: straight sides first, then the round ends.
+'    - Stops when B and H differ by less than s_min (round column) or when the round
+'      end is too small for two spaces of s_min.
 '  Layers:
-'    - BETON-30 : closed outer LWPOLYLINE (with chamfers) + closed inner void
+'    - BETON-30 : closed outer LWPOLYLINE (with chamfers) + closed inner void (Kutu)
 '    - DEMIR-30 : longitudinal rebars = INSERTs of block B (filled donut,
 '                 30 mm base diameter scaled by phi / 30)
 '  Scripted test entry (no dialogs):
 '    KOLON_DXF_BUILD B, H, t, chf, cov, phiMm, sMin, targetRo, outPath
+'    KOLON_DXF_BUILD_TIP tipNm, B, H, t, chf, cov, phiMm, sMin, targetRo, outPath   (tipNm = KUTU / OVAL)
+'  A new shape (round, rectangle, ...) needs:
+'    1. a TIP_ number, its name in TipNo and its entry at the end of the list 'tip' in the
+'       '@TOOL line (field conditions tip=n for the sizes it uses)
+'    2. a Case in SolveSection with three subs: checks (ValidateBars for the common ones),
+'       bars (AddBar) and outline (StartOutline / AddPt / AddArcPts), centred at (0, 0)
+'    Window, message, file name and DXF writer are the same for every shape.
 ' ============================================================================
 
 Private Const SCRIPT_ID As String = "kolon-dxf-export"
-Private Const SCRIPT_VERSION As String = "2026-12-19a"
-Private Const SCRIPT_CHANGELOG As String = "Run from the project input app, the app gives the file (the Excel file window stays for every other start). 2026-12-03a: Window: the chamfer size shows only with a chamfer (PANEL 2026-12-03a). 2026-11-19d: New managed module: hollow rectangular pier section DXF (AutoCAD 2007, AC1021) for MIDAS GSD, concrete on BETON-30, bars on DEMIR-30; macro-window row Kolon kesiti DXF (GSD) with input fields ('@TOOL line), messages through the window; stops on a wall or void narrower than s_min, cover <= phi/2 or a chamfer that cuts the corner bar; Row 2 bars never closer than the row offset to another bar"
-'@TOOL 87|MIDAS sonu\u00E7lar\u0131|Kolon kesiti DXF (GSD)|KOLON_DXF.KOLON_DXF_OLUSTUR||Bo\u015Fluklu dikd\u00F6rtgen ayak kesitinin MIDAS GSD i\u00E7in DXF \u00E7izimini yazar: d\u0131\u015F hat ve bo\u015Fluk BETON-30, boyuna donat\u0131lar DEMIR-30 katman\u0131nda. Donat\u0131 oran\u0131 hedefi a\u015Fmaz; 1. s\u0131ra s_min ile s\u0131\u011Fmazsa 2. s\u0131ra eklenir. Klas\u00F6r her \u00E7al\u0131\u015Ft\u0131rmada sorulur; \u00E7al\u0131\u015Fma kitab\u0131na bir \u015Fey yazmaz.|b~D\u0131\u015F geni\u015Flik B (m)~n~6.5;h~D\u0131\u015F y\u00FCkseklik H (m)~n~4;t~Perde kal\u0131nl\u0131\u011F\u0131 t (m)~n~1;pah~K\u00F6\u015Fe pah\u0131~c~Var/Yok;c~Pah boyutu c (m)~n~0.05~pah=1;d~Paspay\u0131 d' (donat\u0131 merkezine, m)~n~0.086;phi~Donat\u0131 \u00E7ap\u0131 (mm)~n~32;smin~1. s\u0131ra en k\u00FC\u00E7\u00FCk aral\u0131k s_min (m)~n~0.115;ro~Hedef donat\u0131 oran\u0131 (%)~n~1.01
+Private Const SCRIPT_VERSION As String = "2026-12-28a"
+Private Const SCRIPT_CHANGELOG As String = "New Kesit tipi Oval: solid track-shaped column (round ends on the longer side), 2nd row on the straight sides first; Kutu unchanged. 2026-12-19a: Run from the project input app, the app gives the file (the Excel file window stays for every other start). 2026-12-03a: Window: the chamfer size shows only with a chamfer (PANEL 2026-12-03a). 2026-11-19d: New managed module: hollow rectangular pier section DXF (AutoCAD 2007, AC1021) for MIDAS GSD, concrete on BETON-30, bars on DEMIR-30; macro-window row Kolon kesiti DXF (GSD) with input fields ('@TOOL line), messages through the window; stops on a wall or void narrower than s_min, cover <= phi/2 or a chamfer that cuts the corner bar; Row 2 bars never closer than the row offset to another bar"
+'@TOOL 87|MIDAS sonu\u00E7lar\u0131|Kolon kesiti DXF (GSD)|KOLON_DXF.KOLON_DXF_OLUSTUR||Kutu veya dolu oval ayak kesitinin MIDAS GSD i\u00E7in DXF \u00E7izimini yazar: beton hatlar\u0131 BETON-30, boyuna donat\u0131lar DEMIR-30 katman\u0131nda. Donat\u0131 oran\u0131 hedefi a\u015Fmaz; 1. s\u0131ra s_min ile s\u0131\u011Fmazsa 2. s\u0131ra eklenir. Klas\u00F6r her \u00E7al\u0131\u015Ft\u0131rmada sorulur; \u00E7al\u0131\u015Fma kitab\u0131na bir \u015Fey yazmaz.|tip~Kesit tipi~c~Kutu/Oval;b~D\u0131\u015F geni\u015Flik B (m)~n~6.5;h~D\u0131\u015F y\u00FCkseklik H (m)~n~4;t~Perde kal\u0131nl\u0131\u011F\u0131 t (m)~n~1~tip=1;pah~K\u00F6\u015Fe pah\u0131~c~Var/Yok~tip=1;c~Pah boyutu c (m)~n~0.05~pah=1;d~Paspay\u0131 d' (donat\u0131 merkezine, m)~n~0.086;phi~Donat\u0131 \u00E7ap\u0131 (mm)~n~32;smin~1. s\u0131ra en k\u00FC\u00E7\u00FCk aral\u0131k s_min (m)~n~0.115;ro~Hedef donat\u0131 oran\u0131 (%)~n~1.01
 
 Private Const MSG_TITLE As String = "KOLON DXF (MIDAS GSD)"
 Private Const LAY_CONC As String = "BETON-30"
@@ -49,66 +66,87 @@ Private Const DEF_COVER As Double = 0.086
 Private Const DEF_PHI_MM As Double = 32#
 Private Const DEF_SMIN As Double = 0.115
 Private Const DEF_RO As Double = 1.01
+Private Const ARC_STEP_DEG As Double = 3#     ' round ends of the oval: one straight piece per 3 degrees
 
+' section types: numbers = place in the list 'tip' of the '@TOOL line, names = pier table of INPUT
+Private Const TIP_KUTU As Long = 1
+Private Const TIP_OVAL As Long = 2
+
+Private Type TSection
+    tip As Long
+    B As Double: H As Double: t As Double: chf As Double                 ' sizes (m); t, chf only where the shape has them
+    cov As Double: phiMm As Double: sMin As Double: targetRo As Double   ' bars
+    n1 As Long: n2 As Long: ac As Double: ab As Double: actualRo As Double
+    fileTag As String: sizeTxt As String: areaTxt As String: spaceTxt As String: warnTxt As String: buildTxt As String
+End Type
+
+' concrete outline: points of all closed polylines, mPoly(k) = first point of polyline k
+Private mPX() As Double
+Private mPY() As Double
+Private mPts As Long
+Private mPoly() As Long
+Private mPolys As Long
+
+' bars
 Private mX() As Double
 Private mY() As Double
 Private mCount As Long
 
 Public Sub KOLON_DXF_OLUSTUR()
-    Dim B As Double, H As Double, t As Double, chf As Double
-    Dim cov As Double, phiMm As Double, sMin As Double, targetRo As Double
-    Dim nc As Long, nx As Long, ny As Long, n1 As Long, n2 As Long, nTot As Long
-    Dim ac As Double, ab As Double, actualRo As Double
-    Dim sc As Double, sx As Double, sy As Double
-    Dim folderPath As String, fileName As String, outPath As String
-    Dim summary As String, ans As VbMsgBoxResult
+    Dim s As TSection, tipIn As Double, nTot As Long
+    Dim folderPath As String, outPath As String, summary As String
 
     On Error GoTo Fail
 
     If UiHas("b") Then
         ' started from the macro window: its fields (keys of the '@TOOL line)
-        B = UiNum("b", DEF_B): H = UiNum("h", DEF_H): t = UiNum("t", DEF_T)
-        chf = 0#
-        If UiIdx("pah", 1) = 1 Then chf = UiNum("c", DEF_CHAMFER)
-        cov = UiNum("d", DEF_COVER): phiMm = UiNum("phi", DEF_PHI_MM)
-        sMin = UiNum("smin", DEF_SMIN): targetRo = UiNum("ro", DEF_RO)
+        s.tip = UiIdx("tip", TIP_KUTU)
+        s.B = UiNum("b", DEF_B): s.H = UiNum("h", DEF_H)
+        If s.tip = TIP_KUTU Then
+            s.t = UiNum("t", DEF_T)
+            If UiIdx("pah", 1) = 1 Then s.chf = UiNum("c", DEF_CHAMFER)
+        End If
+        s.cov = UiNum("d", DEF_COVER): s.phiMm = UiNum("phi", DEF_PHI_MM)
+        s.sMin = UiNum("smin", DEF_SMIN): s.targetRo = UiNum("ro", DEF_RO)
     Else
-        If Not AskDouble("Dis genislik B (m):", DEF_B, B) Then Exit Sub
-        If Not AskDouble("Dis yukseklik H (m):", DEF_H, H) Then Exit Sub
-        If Not AskDouble("Perde kalinligi t (m):", DEF_T, t) Then Exit Sub
-        If Not AskDouble("Kose pah boyutu c (m, 0 = pahsiz):", DEF_CHAMFER, chf) Then Exit Sub
-        If Not AskDouble("Donati merkezine paspayi d' (m):", DEF_COVER, cov) Then Exit Sub
-        If Not AskDouble("Boyuna donati capi phi (mm):", DEF_PHI_MM, phiMm) Then Exit Sub
-        If Not AskDouble("1. sira min. donati araligi s_min (m):", DEF_SMIN, sMin) Then Exit Sub
-        If Not AskDouble("Hedef donati orani ro (%):", DEF_RO, targetRo) Then Exit Sub
+        If Not AskDouble("Kesit tipi (1 = Kutu, 2 = Oval):", TIP_KUTU, tipIn) Then Exit Sub
+        If tipIn <> TIP_KUTU And tipIn <> TIP_OVAL Then Err.Raise vbObjectError + 20, , "Kesit tipi 1 (Kutu) veya 2 (Oval) olmalidir."
+        s.tip = CLng(tipIn)
+        If Not AskDouble("Dis genislik B (m):", DEF_B, s.B) Then Exit Sub
+        If Not AskDouble("Dis yukseklik H (m):", DEF_H, s.H) Then Exit Sub
+        If s.tip = TIP_KUTU Then
+            If Not AskDouble("Perde kalinligi t (m):", DEF_T, s.t) Then Exit Sub
+            If Not AskDouble("Kose pah boyutu c (m, 0 = pahsiz):", DEF_CHAMFER, s.chf) Then Exit Sub
+        End If
+        If Not AskDouble("Donati merkezine paspayi d' (m):", DEF_COVER, s.cov) Then Exit Sub
+        If Not AskDouble("Boyuna donati capi phi (mm):", DEF_PHI_MM, s.phiMm) Then Exit Sub
+        If Not AskDouble("1. sira min. donati araligi s_min (m):", DEF_SMIN, s.sMin) Then Exit Sub
+        If Not AskDouble("Hedef donati orani ro (%):", DEF_RO, s.targetRo) Then Exit Sub
     End If
 
-    ValidateInputs B, H, t, chf, cov, phiMm, sMin, targetRo
-    SolveLayout B, H, t, chf, cov, phiMm, sMin, targetRo, nc, nx, ny, n1, n2, ac, ab, actualRo, sc, sx, sy
-    nTot = n1 + n2
+    SolveSection s
+    nTot = s.n1 + s.n2
 
     folderPath = PickFolder()
     If folderPath = "" Then Exit Sub
 
-    fileName = "KOLON_" & Format$(Round(B * 100#, 0), "0") & "x" & Format$(Round(H * 100#, 0), "0") & _
-        "_phi" & Format$(Round(phiMm, 0), "0") & "_ro" & DotFixed(actualRo, 2) & ".dxf"
     outPath = folderPath
     If Right$(outPath, 1) <> "\" Then outPath = outPath & "\"
-    outPath = outPath & fileName
+    outPath = outPath & "KOLON_" & s.fileTag & Format$(Round(s.B * 100#, 0), "0") & "x" & Format$(Round(s.H * 100#, 0), "0") & _
+        "_phi" & Format$(Round(s.phiMm, 0), "0") & "_ro" & DotFixed(s.actualRo, 2) & ".dxf"
 
-    summary = "Kesit: " & DotFixed(B, 2) & " x " & DotFixed(H, 2) & " m  (t = " & DotFixed(t, 2) & " m, pah = " & DotFixed(chf * 100#, 1) & " cm)" & vbCrLf & _
-        "Net beton alani Ac = " & DotFixed(ac, 4) & " m2" & vbCrLf & _
-        "Donati: " & nTot & " phi" & Format$(Round(phiMm, 0), "0") & "  (1. sira: " & n1 & ", 2. sira: " & n2 & ")" & vbCrLf & _
-        "Gercek ro = " & DotFixed(actualRo, 3) & "%  (hedef <= " & DotFixed(targetRo, 3) & "%)" & vbCrLf & _
-        "1. sira bolumleri: nc=" & nc & " (" & DotFixed(sc * 100#, 2) & " cm), nx=" & nx & " (" & DotFixed(sx * 100#, 2) & " cm), ny=" & ny & " (" & DotFixed(sy * 100#, 2) & " cm)" & vbCrLf & vbCrLf & _
+    summary = "Kesit: " & s.sizeTxt & vbCrLf & _
+        s.areaTxt & " Ac = " & DotFixed(s.ac, 4) & " m2" & vbCrLf & _
+        "Donati: " & nTot & " phi" & Format$(Round(s.phiMm, 0), "0") & "  (1. sira: " & s.n1 & ", 2. sira: " & s.n2 & ")" & vbCrLf & _
+        "Gercek ro = " & DotFixed(s.actualRo, 3) & "%  (hedef <= " & DotFixed(s.targetRo, 3) & "%)" & vbCrLf & _
+        "1. sira bolumleri: " & s.spaceTxt & vbCrLf & s.warnTxt & vbCrLf & _
         "Dosya: " & outPath & vbCrLf & vbCrLf & _
         "DXF olusturulsun mu?"
 
-    ans = UiMsg(summary, vbYesNo + vbQuestion, MSG_TITLE)
-    If ans <> vbYes Then UiLog "DXF yazilmadi.": Exit Sub
+    If UiMsg(summary, vbYesNo + vbQuestion, MSG_TITLE) <> vbYes Then UiLog "DXF yazilmadi.": Exit Sub
 
-    WriteBoxDxf outPath, B, H, t, chf, phiMm
-    UiMsg "DXF olusturuldu (" & nTot & " donati, ro = " & DotFixed(actualRo, 3) & "%):" & vbCrLf & outPath, vbInformation, MSG_TITLE
+    WriteSectionDxf outPath, s
+    UiMsg "DXF olusturuldu (" & nTot & " donati, ro = " & DotFixed(s.actualRo, 3) & "%):" & vbCrLf & outPath, vbInformation, MSG_TITLE
     Exit Sub
 
 Fail:
@@ -118,18 +156,58 @@ End Sub
 Public Function KOLON_DXF_BUILD(ByVal B As Double, ByVal H As Double, ByVal t As Double, _
     ByVal chf As Double, ByVal cov As Double, ByVal phiMm As Double, _
     ByVal sMin As Double, ByVal targetRo As Double, ByVal outPath As String) As String
-    Dim nc As Long, nx As Long, ny As Long, n1 As Long, n2 As Long
-    Dim ac As Double, ab As Double, actualRo As Double
-    Dim sc As Double, sx As Double, sy As Double
-
-    ValidateInputs B, H, t, chf, cov, phiMm, sMin, targetRo
-    SolveLayout B, H, t, chf, cov, phiMm, sMin, targetRo, nc, nx, ny, n1, n2, ac, ab, actualRo, sc, sx, sy
-    WriteBoxDxf outPath, B, H, t, chf, phiMm
-
-    KOLON_DXF_BUILD = "OK|N=" & (n1 + n2) & "|N1=" & n1 & "|N2=" & n2 & _
-        "|ro=" & DotFixed(actualRo, 4) & "|nc=" & nc & "|nx=" & nx & "|ny=" & ny & _
-        "|sc=" & DotFixed(sc * 100#, 2) & "|sx=" & DotFixed(sx * 100#, 2) & "|sy=" & DotFixed(sy * 100#, 2)
+    KOLON_DXF_BUILD = KOLON_DXF_BUILD_TIP("KUTU", B, H, t, chf, cov, phiMm, sMin, targetRo, outPath)
 End Function
+
+Public Function KOLON_DXF_BUILD_TIP(ByVal tipNm As String, ByVal B As Double, ByVal H As Double, ByVal t As Double, _
+    ByVal chf As Double, ByVal cov As Double, ByVal phiMm As Double, _
+    ByVal sMin As Double, ByVal targetRo As Double, ByVal outPath As String) As String
+    Dim s As TSection
+    s.tip = TipNo(tipNm)
+    s.B = B: s.H = H: s.t = t: s.chf = chf
+    s.cov = cov: s.phiMm = phiMm: s.sMin = sMin: s.targetRo = targetRo
+    SolveSection s
+    WriteSectionDxf outPath, s
+    KOLON_DXF_BUILD_TIP = "OK|N=" & (s.n1 + s.n2) & "|N1=" & s.n1 & "|N2=" & s.n2 & "|ro=" & DotFixed(s.actualRo, 4) & s.buildTxt
+End Function
+
+Private Function TipNo(ByVal nm As String) As Long
+    Select Case UCase$(Trim$(nm))
+        Case "KUTU": TipNo = TIP_KUTU
+        Case "OVAL": TipNo = TIP_OVAL
+        Case Else: Err.Raise vbObjectError + 23, , "Bilinmeyen kesit tipi: " & nm
+    End Select
+End Function
+
+' checks, bars (mX / mY), outline (mPX / mPY) and message texts of one section
+Private Sub SolveSection(ByRef s As TSection)
+    Dim nc As Long, nx As Long, ny As Long, sc As Double, sx As Double, sy As Double
+
+    mPts = 0: mPolys = 0
+    Select Case s.tip
+        Case TIP_KUTU
+            ValidateInputs s.B, s.H, s.t, s.chf, s.cov, s.phiMm, s.sMin, s.targetRo
+            SolveLayout s.B, s.H, s.t, s.chf, s.cov, s.phiMm, s.sMin, s.targetRo, nc, nx, ny, s.n1, s.n2, s.ac, s.ab, s.actualRo, sc, sx, sy
+            OutlineBox s.B, s.H, s.t, s.chf
+            s.sizeTxt = DotFixed(s.B, 2) & " x " & DotFixed(s.H, 2) & " m  (t = " & DotFixed(s.t, 2) & " m, pah = " & DotFixed(s.chf * 100#, 1) & " cm)"
+            s.areaTxt = "Net beton alani"
+            s.spaceTxt = "nc=" & nc & " (" & DotFixed(sc * 100#, 2) & " cm), nx=" & nx & " (" & DotFixed(sx * 100#, 2) & " cm), ny=" & ny & " (" & DotFixed(sy * 100#, 2) & " cm)"
+            s.buildTxt = "|nc=" & nc & "|nx=" & nx & "|ny=" & ny & "|sc=" & DotFixed(sc * 100#, 2) & "|sx=" & DotFixed(sx * 100#, 2) & "|sy=" & DotFixed(sy * 100#, 2)
+        Case TIP_OVAL
+            ' ny / sy = spaces of one round end
+            ValidateOval s.B, s.H, s.cov, s.phiMm, s.sMin, s.targetRo
+            SolveOval s.B, s.H, s.cov, s.phiMm, s.sMin, s.targetRo, nx, ny, s.n1, s.n2, s.ac, s.ab, s.actualRo, sx, sy
+            OutlineOval s.B, s.H
+            s.fileTag = "OVAL_"
+            s.sizeTxt = "Oval (dolu) " & DotFixed(s.B, 2) & " x " & DotFixed(s.H, 2) & " m  (duz kisim " & DotFixed(Abs(s.B - s.H), 2) & " m, uc yaricapi " & DotFixed(IIf(s.B < s.H, s.B, s.H) / 2#, 2) & " m)"
+            s.areaTxt = "Beton alani"
+            s.spaceTxt = "duz kenar " & nx & " (" & DotFixed(sx * 100#, 2) & " cm), yuvarlak uc " & ny & " (" & DotFixed(sy * 100#, 2) & " cm)"
+            If (s.n1 + s.n2 + 4) * s.ab / s.ac * 100# <= s.targetRo Then s.warnTxt = "UYARI: bu s_min ile iki sira hedef orana ulasmiyor." & vbCrLf
+            s.buildTxt = "|nx=" & nx & "|na=" & ny & "|sx=" & DotFixed(sx * 100#, 2) & "|sa=" & DotFixed(sy * 100#, 2)
+        Case Else
+            Err.Raise vbObjectError + 20, , "Kesit tipi 1 (Kutu) veya 2 (Oval) olmalidir."
+    End Select
+End Sub
 
 Private Sub ValidateInputs(ByVal B As Double, ByVal H As Double, ByVal t As Double, _
     ByVal chf As Double, ByVal cov As Double, ByVal phiMm As Double, _
@@ -140,10 +218,7 @@ Private Sub ValidateInputs(ByVal B As Double, ByVal H As Double, ByVal t As Doub
     If B <= 2# * t Or H <= 2# * t Then Err.Raise vbObjectError + 2, , "Ic bosluk pozitif olmalidir (B > 2t ve H > 2t)."
     If chf < 0# Or chf >= t / 2# Then Err.Raise vbObjectError + 3, , "Pah boyutu gecersiz."
     If cov <= 0# Or 2# * cov >= t Then Err.Raise vbObjectError + 4, , "Paspayi perde kalinligina gore cok buyuk (2*d' < t olmali)."
-    If phiMm <= 0# Then Err.Raise vbObjectError + 5, , "Donati capi pozitif olmalidir."
-    If sMin <= phiMm / 1000# Then Err.Raise vbObjectError + 6, , "Min. aralik donati capindan buyuk olmalidir."
-    If targetRo <= 0# Or targetRo > 8# Then Err.Raise vbObjectError + 7, , "Hedef ro %0 ile %8 arasinda olmalidir."
-    If cov <= phiM / 2# Then Err.Raise vbObjectError + 8, , "Paspayi d' donati yaricapindan buyuk olmalidir (d' > phi/2)."
+    ValidateBars cov, phiMm, sMin, targetRo
     ' Fixed anchor bars: corner leg t - 2d', void width (B - 2t) + 2d', void height (H - 2t) + 2d'
     If t - 2# * cov < sMin - 0.0000001 Then Err.Raise vbObjectError + 12, , _
         "Perde ince: t - 2d' = " & DotFixed((t - 2# * cov) * 100#, 1) & " cm < s_min = " & DotFixed(sMin * 100#, 1) & " cm (sabit ankraj donatilari s_min'den yakin olur)."
@@ -152,6 +227,16 @@ Private Sub ValidateInputs(ByVal B As Double, ByVal H As Double, ByVal t As Doub
     ' Chamfer face distance to the outer corner bar centre = (2d' - c) / sqrt(2)
     If chf > 0# And (2# * cov - chf) / Sqr(2#) < phiM / 2# Then Err.Raise vbObjectError + 14, , _
         "Pah kose donatisini kesiyor: (2d' - c)/kok2 = " & DotFixed((2# * cov - chf) / Sqr(2#) * 1000#, 1) & " mm < phi/2."
+End Sub
+
+' checks every shape needs
+Private Sub ValidateBars(ByVal cov As Double, ByVal phiMm As Double, ByVal sMin As Double, ByVal targetRo As Double)
+    Dim phiM As Double
+    phiM = phiMm / 1000#
+    If phiMm <= 0# Then Err.Raise vbObjectError + 5, , "Donati capi pozitif olmalidir."
+    If sMin <= phiMm / 1000# Then Err.Raise vbObjectError + 6, , "Min. aralik donati capindan buyuk olmalidir."
+    If targetRo <= 0# Or targetRo > 8# Then Err.Raise vbObjectError + 7, , "Hedef ro %0 ile %8 arasinda olmalidir."
+    If cov <= phiM / 2# Then Err.Raise vbObjectError + 8, , "Paspayi d' donati yaricapindan buyuk olmalidir (d' > phi/2)."
 End Sub
 
 Private Sub SolveLayout(ByVal B As Double, ByVal H As Double, ByVal t As Double, _
@@ -253,6 +338,229 @@ Private Sub SolveLayout(ByVal B As Double, ByVal H As Double, ByVal t As Double,
     End If
 
     actualRo = (CDbl(n1 + n2) * ab / ac) * 100#
+End Sub
+
+Private Sub ValidateOval(ByVal B As Double, ByVal H As Double, ByVal cov As Double, _
+    ByVal phiMm As Double, ByVal sMin As Double, ByVal targetRo As Double)
+    Dim r As Double
+    If B <= 0# Or H <= 0# Then Err.Raise vbObjectError + 1, , "B ve H pozitif olmalidir."
+    ValidateBars cov, phiMm, sMin, targetRo
+    ' fixed bars at the ends of the straight side: |B - H| apart
+    If Abs(B - H) < sMin - 0.0000001 Then Err.Raise vbObjectError + 21, , _
+        "Oval kesitte B ile H farki en az s_min = " & DotFixed(sMin * 100#, 1) & " cm olmalidir (B = H: daire kesit)."
+    r = IIf(B < H, B, H) / 2# - cov
+    If r * Sqr(2#) < sMin - 0.0000001 Then Err.Raise vbObjectError + 22, , _
+        "Yuvarlak uc s_min icin cok kucuk (iki aralik sigmiyor)."
+End Sub
+
+' Solid oval. Worked out with the long side along X; SwapBars turns the bars when H > B.
+Private Sub SolveOval(ByVal B As Double, ByVal H As Double, ByVal cov As Double, _
+    ByVal phiMm As Double, ByVal sMin As Double, ByVal targetRo As Double, _
+    ByRef bestNx As Long, ByRef bestNa As Long, ByRef n1 As Long, ByRef n2 As Long, _
+    ByRef ac As Double, ByRef ab As Double, ByRef actualRo As Double, ByRef sx As Double, ByRef sa As Double)
+    Dim pi As Double, shortS As Double, ls As Double, r As Double, phiM As Double
+    Dim nMax As Long, maxNx As Long, maxNa As Long, n1Cap As Long, nx As Long, na As Long, nCand As Long
+    Dim bestN1 As Long, spread As Double, bestSpread As Double, row2Off As Double
+
+    pi = 4# * Atn(1#)
+    phiM = phiMm / 1000#
+    shortS = IIf(B < H, B, H)
+    ls = Abs(B - H)
+    r = shortS / 2# - cov
+    ac = ls * shortS + pi * shortS * shortS / 4#
+    ab = pi * phiM * phiM / 4#
+
+    nMax = Int(((targetRo / 100#) * ac / ab) + 0.000000001)
+    If nMax < 6 Then Err.Raise vbObjectError + 10, , "Hedef ro cok dusuk: en az 6 donati gerekir (min ro = " & DotFixed(6# * ab / ac * 100#, 3) & "%)."
+
+    maxNx = Int(ls / sMin + 0.0000001): If maxNx < 1 Then maxNx = 1
+    maxNa = Int(pi * r / sMin + 0.0000001)
+    Do While maxNa > 2
+        If 2# * r * Sin(pi / (2# * maxNa)) >= sMin - 0.0000001 Then Exit Do
+        maxNa = maxNa - 1
+    Loop
+    If maxNa < 2 Then maxNa = 2
+    n1Cap = 2 * (maxNx + maxNa)
+
+    If nMax <= n1Cap Then
+        bestN1 = -1: bestSpread = 1E+30
+        For nx = 1 To maxNx
+            For na = 2 To maxNa
+                nCand = 2 * (nx + na)
+                If nCand <= nMax Then
+                    spread = Abs(ls / nx - 2# * r * Sin(pi / (2# * na)))
+                    If nCand > bestN1 Or (nCand = bestN1 And spread < bestSpread - 0.0000001) Then
+                        bestN1 = nCand: bestSpread = spread
+                        bestNx = nx: bestNa = na
+                    End If
+                End If
+            Next na
+        Next nx
+    Else
+        bestNx = maxNx: bestNa = maxNa
+    End If
+    sx = ls / bestNx
+    sa = 2# * r * Sin(pi / (2# * bestNa))     ' centre to centre, straight
+
+    mCount = 0
+    ReDim mX(1 To nMax + 64)
+    ReDim mY(1 To nMax + 64)
+    BuildOvalRow1 ls, r, bestNx, bestNa
+    n1 = mCount
+
+    n2 = 0
+    If nMax - n1 >= 2 And nMax > n1Cap Then
+        row2Off = 2# * phiM
+        If row2Off < 0.05 Then row2Off = 0.05
+        AddOvalRow2 ls, r, bestNx, bestNa, row2Off, nMax - n1
+        n2 = mCount - n1
+    End If
+
+    If H > B Then SwapBars
+    actualRo = (CDbl(n1 + n2) * ab / ac) * 100#
+End Sub
+
+Private Sub BuildOvalRow1(ByVal ls As Double, ByVal r As Double, ByVal nx As Long, ByVal na As Long)
+    Dim i As Long, x As Double, a As Double, pi As Double
+    pi = 4# * Atn(1#)
+    ' straight sides, with the 4 fixed bars where they meet the round ends
+    For i = 0 To nx
+        x = -ls / 2# + ls * (CDbl(i) / CDbl(nx))
+        AddBar x, r: AddBar x, -r
+    Next i
+    ' round ends, between the fixed bars
+    For i = 1 To na - 1
+        a = -pi / 2# + pi * (CDbl(i) / CDbl(na))
+        AddBar ls / 2# + r * Cos(a), r * Sin(a)
+        AddBar -ls / 2# - r * Cos(a), r * Sin(a)
+    Next i
+End Sub
+
+' Row 2 directly behind Row 1: straight sides first, then the round ends (owner 2026-12-28)
+Private Sub AddOvalRow2(ByVal ls As Double, ByVal r As Double, ByVal nx As Long, ByVal na As Long, _
+    ByVal row2Off As Double, ByVal need2 As Long)
+    Dim i As Long, k As Long, n As Long, take As Long, idx As Long, remBars As Long
+    Dim r2 As Double, x As Double, a As Double, aLast As Double, pi As Double, tip As Boolean
+    Dim pos() As Double, used() As Boolean
+
+    pi = 4# * Atn(1#)
+    r2 = r - row2Off
+    If 2# * r2 < row2Off Then Exit Sub
+    remBars = need2
+
+    ReDim pos(1 To nx + 1)
+    For i = 0 To nx
+        x = -ls / 2# + ls * (CDbl(i) / CDbl(nx))
+        If x >= -0.000001 Then
+            If x < 0.000001 Then x = 0#
+            n = n + 1: pos(n) = x
+        End If
+    Next i
+    remBars = PlaceSymmetricHoriz(pos, n, r2, remBars, row2Off)
+    If remBars < 2 Then Exit Sub
+
+    ' round ends: angles from the tip to the straight side; a bar closer than row2Off to a
+    ' placed one, to its mirror bar or to the last angle taken is skipped
+    n = 0
+    ReDim pos(1 To na)
+    tip = (na Mod 2 = 0)
+    If tip Then tip = Not TooClose(ls / 2# + r2, 0#, row2Off)
+    aLast = IIf(tip, 0#, -1#)
+    For i = na \ 2 + 1 To na - 1
+        a = -pi / 2# + pi * (CDbl(i) / CDbl(na))
+        If 2# * r2 * Sin(a) >= row2Off - 0.00000001 Then
+            If aLast < 0# Or 2# * r2 * Sin((a - aLast) / 2#) >= row2Off - 0.00000001 Then
+                If Not TooClose(ls / 2# + r2 * Cos(a), r2 * Sin(a), row2Off) Then n = n + 1: pos(n) = a: aLast = a
+            End If
+        End If
+    Next i
+
+    take = remBars \ 4
+    If take > n Then take = n
+    If take > 0 Then
+        ReDim used(1 To n)
+        For k = 1 To take
+            If take = n Then
+                idx = k
+            ElseIf take = 1 Then
+                idx = n
+            Else
+                idx = 1 + CLng(Round(CDbl(k - 1) * CDbl(n - 1) / CDbl(take - 1), 0))
+            End If
+            Do While used(idx) And idx < n: idx = idx + 1: Loop
+            Do While used(idx) And idx > 1: idx = idx - 1: Loop
+            used(idx) = True
+            x = ls / 2# + r2 * Cos(pos(idx))
+            AddBar x, r2 * Sin(pos(idx)): AddBar -x, r2 * Sin(pos(idx))
+            AddBar x, -r2 * Sin(pos(idx)): AddBar -x, -r2 * Sin(pos(idx))
+            remBars = remBars - 4
+        Next k
+    End If
+    If tip And remBars >= 2 Then AddBar ls / 2# + r2, 0#: AddBar -ls / 2# - r2, 0#
+End Sub
+
+Private Sub SwapBars()
+    Dim i As Long, v As Double
+    For i = 1 To mCount
+        v = mX(i): mX(i) = mY(i): mY(i) = v
+    Next i
+End Sub
+
+' ---- concrete outlines: closed polylines, centred at (0, 0) ----
+Private Sub StartOutline()
+    mPolys = mPolys + 1
+    If mPolys = 1 Then ReDim mPoly(1 To 4) Else If mPolys > UBound(mPoly) Then ReDim Preserve mPoly(1 To 2 * mPolys)
+    mPoly(mPolys) = mPts + 1
+End Sub
+
+Private Sub AddPt(ByVal x As Double, ByVal y As Double)
+    mPts = mPts + 1
+    If mPts = 1 Then
+        ReDim mPX(1 To 128): ReDim mPY(1 To 128)
+    ElseIf mPts > UBound(mPX) Then
+        ReDim Preserve mPX(1 To 2 * mPts): ReDim Preserve mPY(1 To 2 * mPts)
+    End If
+    mPX(mPts) = x: mPY(mPts) = y
+End Sub
+
+' arc from angle a0 to a1 (degrees) as straight pieces of about ARC_STEP_DEG, both ends included
+Private Sub AddArcPts(ByVal xc As Double, ByVal yc As Double, ByVal r As Double, ByVal a0 As Double, ByVal a1 As Double)
+    Dim n As Long, i As Long, a As Double
+    n = CLng(Abs(a1 - a0) / ARC_STEP_DEG): If n < 1 Then n = 1
+    For i = 0 To n
+        a = (a0 + (a1 - a0) * (CDbl(i) / CDbl(n))) * Atn(1#) / 45#
+        AddPt xc + r * Cos(a), yc + r * Sin(a)
+    Next i
+End Sub
+
+Private Sub OutlineBox(ByVal B As Double, ByVal H As Double, ByVal t As Double, ByVal chf As Double)
+    Dim hb As Double, hh As Double, ib As Double, ih As Double
+    hb = B / 2#: hh = H / 2#
+    ib = hb - t: ih = hh - t
+    StartOutline
+    If chf > 0# Then
+        AddPt hb - chf, hh: AddPt -hb + chf, hh
+        AddPt -hb, hh - chf: AddPt -hb, -hh + chf
+        AddPt -hb + chf, -hh: AddPt hb - chf, -hh
+        AddPt hb, -hh + chf: AddPt hb, hh - chf
+    Else
+        AddPt hb, hh: AddPt -hb, hh: AddPt -hb, -hh: AddPt hb, -hh
+    End If
+    ' inner void
+    StartOutline
+    AddPt ib, -ih: AddPt ib, ih: AddPt -ib, ih: AddPt -ib, -ih
+End Sub
+
+Private Sub OutlineOval(ByVal B As Double, ByVal H As Double)
+    Dim r As Double, o As Double
+    r = IIf(B < H, B, H) / 2#
+    o = Abs(B - H) / 2#
+    StartOutline
+    If B > H Then
+        AddArcPts o, 0#, r, -90#, 90#: AddArcPts -o, 0#, r, 90#, 270#
+    Else
+        AddArcPts 0#, o, r, 0#, 180#: AddArcPts 0#, -o, r, 180#, 360#
+    End If
 End Sub
 
 Private Sub BuildRow1(ByVal xOut As Double, ByVal yOut As Double, ByVal xIn As Double, ByVal yIn As Double, _
@@ -516,14 +824,12 @@ Private Function PlaceSymmetricVert(ByRef posY() As Double, ByVal cnt As Long, B
     PlaceSymmetricVert = remBars
 End Function
 
-Private Sub WriteBoxDxf(ByVal outPath As String, ByVal B As Double, ByVal H As Double, _
-    ByVal t As Double, ByVal chf As Double, ByVal phiMm As Double)
-    Dim f As Integer, hb As Double, hh As Double, ib As Double, ih As Double
-    Dim blkScale As Double, i As Long, hNext As Long, handSeed As String
+Private Sub WriteSectionDxf(ByVal outPath As String, ByRef s As TSection)
+    Dim f As Integer, hb As Double, hh As Double
+    Dim blkScale As Double, i As Long, k As Long, last As Long, hNext As Long, handSeed As String
 
-    hb = B / 2#: hh = H / 2#
-    ib = hb - t: ih = hh - t
-    blkScale = phiMm / 30#
+    hb = s.B / 2#: hh = s.H / 2#
+    blkScale = s.phiMm / 30#
     hNext = &H100&
     handSeed = Hex$(hNext + mCount + 32)
 
@@ -683,31 +989,14 @@ Private Sub WriteBoxDxf(ByVal outPath As String, ByVal B As Double, ByVal H As D
     Print #f, "0": Print #f, "SECTION"
     Print #f, "2": Print #f, "ENTITIES"
 
-    ' Outer concrete boundary (closed LWPOLYLINE)
-    If chf > 0# Then
-        StartLwPoly f, NextHandle(hNext), LAY_CONC, 8
-        AddLwPt f, hb - chf, hh
-        AddLwPt f, -hb + chf, hh
-        AddLwPt f, -hb, hh - chf
-        AddLwPt f, -hb, -hh + chf
-        AddLwPt f, -hb + chf, -hh
-        AddLwPt f, hb - chf, -hh
-        AddLwPt f, hb, -hh + chf
-        AddLwPt f, hb, hh - chf
-    Else
-        StartLwPoly f, NextHandle(hNext), LAY_CONC, 4
-        AddLwPt f, hb, hh
-        AddLwPt f, -hb, hh
-        AddLwPt f, -hb, -hh
-        AddLwPt f, hb, -hh
-    End If
-
-    ' Inner hollow void (closed LWPOLYLINE)
-    StartLwPoly f, NextHandle(hNext), LAY_CONC, 4
-    AddLwPt f, ib, -ih
-    AddLwPt f, ib, ih
-    AddLwPt f, -ib, ih
-    AddLwPt f, -ib, -ih
+    ' Concrete outlines (closed LWPOLYLINEs)
+    For k = 1 To mPolys
+        last = mPts: If k < mPolys Then last = mPoly(k + 1) - 1
+        StartLwPoly f, NextHandle(hNext), LAY_CONC, last - mPoly(k) + 1
+        For i = mPoly(k) To last
+            AddLwPt f, mPX(i), mPY(i)
+        Next i
+    Next k
 
     ' Longitudinal rebars (INSERT of block B on DEMIR-30)
     For i = 1 To mCount
