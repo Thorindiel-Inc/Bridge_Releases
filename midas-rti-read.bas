@@ -54,8 +54,8 @@ Private Declare PtrSafe Function ShowWindow Lib "user32" (ByVal h As LongPtr, By
 ' ============================================================================
 
 Private Const SCRIPT_ID As String = "midas-rti-read"
-Private Const SCRIPT_VERSION As String = "2026-12-22a"
-Private Const SCRIPT_CHANGELOG As String = "Second model of the short ranked run of MIDAS_KOPRU 2026-12-22b (owner 2026-12-22): read as a combined model, dB and the temperature stages compared with its record (_SIRA.txt), warning when a governing position stands low in its list. Page 3 of a combined model is drawn from the values read: LM71, TU+, TU-, worst tension, worst compression with limits and train; pictures pasted by hand go only after a yes. " & _
+Private Const SCRIPT_VERSION As String = "2026-12-28a"
+Private Const SCRIPT_CHANGELOG As String = "The records of the full and the first model (_TAM.txt, _SIRA.txt) are found in a model folder with Turkish letters too. Before: 2026-12-22a second model of the short ranked run of MIDAS_KOPRU 2026-12-22b (owner 2026-12-22): read as a combined model, dB and the temperature stages compared with its record (_SIRA.txt), warning when a governing position stands low in its list. Page 3 of a combined model is drawn from the values read: LM71, TU+, TU-, worst tension, worst compression with limits and train; pictures pasted by hand go only after a yes. " & _
     "2026-12-21b: Small model of MIDAS_KOPRU 2026-12-21b2 (owner 2026-12-21): its values are compared with the record of the full run beside the model (_TAM.txt), a difference stops the macro before anything is written; the stamp says that every stage was searched. A full combined model with more than 25 piers is refused: make the small model first. " & _
     "2026-12-21a: Combined run of MIDAS_KOPRU 2026-12-21b (owner 2026-12-21): with stages <window>_TP / _TM in the model the rail stress is the largest and smallest of these stages, nothing is added from separate cases; dB (du, dabs) from the braking stages, dH and dV from the LM71 envelope as before. Other models are read as before. " & _
     "2026-12-03a: Window: the picture size shows only when pictures are taken (PANEL 2026-12-03a). 2026-11-24a: The picture sheet is found by the name M_RTI_SON_SAYFA, so it may be renamed (3-5_RTI_Y); Its macro-window row is declared in this module ('@TOOL line), so a changed or new tool needs no PANEL release; Cells read and written found by M_ names (MIDAS_CORE McAnchor), created at the old address when missing; Shared helpers (key, HTTP, JSON, files) are in the module MIDAS_CORE, which UPDATE adds; MAPI key order: G_MAPI_KEY, INPUT!T3, MIDAS_MAPI_KEY, prompt; Model pictures (pages 1 and 2) get a thin black border, as the owner frames them; Rail stress page: each place gets only its short label, on top of the picture in the corner away from the governing element; pictures there are never deleted (pasted by hand or captured earlier), an empty place gets a grey picture to replace"
@@ -677,9 +677,9 @@ Private Function ReadFullRecord(ByVal pj As String, ByRef msg As String) As Bool
     If mPlay <> "" Then
         f = mPlay & "\small_record.txt"
     Else
-        f = Replace(JStr(pj, "DIR"), "\\", "\")
+        f = JText(JStr(pj, "DIR"))
         If Right$(f, 1) <> "\" Then f = f & "\"
-        f = f & JStr(pj, "FILE_NAME") & "_TAM.txt"
+        f = f & JText(JStr(pj, "FILE_NAME")) & "_TAM.txt"
     End If
     If Not CreateObject("Scripting.FileSystemObject").FileExists(f) Then msg = "the small model needs the values of its full run, but there is no file " & f & ". Nothing was written.": Exit Function
     s = Replace(ReadUtf8(f), ChrW(&HFEFF), "")
@@ -724,9 +724,9 @@ Private Function ReadRankRecord(ByVal pj As String, ByRef msg As String) As Bool
     If mPlay <> "" Then
         f = mPlay & "\short_record.txt"
     Else
-        f = Replace(JStr(pj, "DIR"), "\\", "\")
+        f = JText(JStr(pj, "DIR"))
         If Right$(f, 1) <> "\" Then f = f & "\"
-        f = f & JStr(pj, "FILE_NAME") & "_SIRA.txt"
+        f = f & JText(JStr(pj, "FILE_NAME")) & "_SIRA.txt"
     End If
     If Not CreateObject("Scripting.FileSystemObject").FileExists(f) Then msg = "the short run needs the lists of its first model, but there is no file " & f & ". Nothing was written.": Exit Function
     s = Replace(ReadUtf8(f), ChrW(&HFEFF), "")
@@ -2297,6 +2297,55 @@ Private Function JStr(ByVal s As String, ByVal key As String) As String
     If p = 0 Then Exit Function
     q = InStr(p + 1, s, """", vbBinaryCompare)
     If q > p Then JStr = Mid$(s, p + 1, q - p - 1)
+End Function
+
+' text of a JSON value as it stands in the model, read in one pass: escapes (\\, \/, \u00D6) become letters, then FromUtf8
+Private Function JText(ByVal s As String) As String
+    Dim p As Long, c As String, o As String
+    If InStr(1, s, "\", vbBinaryCompare) = 0 Then JText = FromUtf8(s): Exit Function
+    p = 1
+    Do While p <= Len(s)
+        c = Mid$(s, p, 1)
+        If c = "\" Then
+            p = p + 1: c = Mid$(s, p, 1)
+            Select Case c
+                Case "u": c = ChrW$(CLng("&H" & Mid$(s, p + 1, 4))): p = p + 4
+                Case "n": c = vbLf
+                Case "r": c = vbCr
+                Case "t": c = vbTab
+            End Select
+        End If
+        o = o & c: p = p + 1
+    Loop
+    JText = FromUtf8(o)
+End Function
+
+' an answer in UTF-8 whose header names no charset comes out of WinHTTP with one letter per byte (measured 2026-12-28 on a test server): the bytes
+' are put together again. Text that is not such bytes stays as it is
+Private Function FromUtf8(ByVal s As String) As String
+    Dim i As Long, j As Long, n As Long, c As Long, k As Long, o As String
+    FromUtf8 = s
+    i = 1
+    Do While i <= Len(s)
+        c = AscW(Mid$(s, i, 1)) And &HFFFF&
+        If c < 128 Then
+            n = 0
+        ElseIf c >= &HC2 And c <= &HDF Then
+            n = 1: c = c And &H1F
+        ElseIf c >= &HE0 And c <= &HEF Then
+            n = 2: c = c And &HF
+        Else
+            Exit Function
+        End If
+        For j = 1 To n
+            k = 0
+            If i + j <= Len(s) Then k = AscW(Mid$(s, i + j, 1)) And &HFFFF&
+            If k < &H80 Or k > &HBF Then Exit Function
+            c = c * 64 + (k And &H3F)
+        Next j
+        o = o & ChrW$(c): i = i + n + 1
+    Loop
+    FromUtf8 = o
 End Function
 
 ' pictures without the read: the governing windows and places come from RTI_SONUC (E / F)

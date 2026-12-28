@@ -78,8 +78,9 @@ Option Explicit
 ' ============================================================================
 
 Private Const SCRIPT_ID As String = "midas-kinematic"
-Private Const SCRIPT_VERSION As String = "2026-12-26a"
-Private Const SCRIPT_CHANGELOG As String = "Step 2 writes the places and fiber sections of the pile hinges into mafsal_<group>[_P<n>].json for the pier push (MIDAS_ITME). Before: 2026-12-24a step 2: the read-back check accepts the concrete area without the bars (AREA_CONSIDER_REBAR), which Civil NX may fill in itself. Before: 2026-12-22a step 2 writes the shears and moments of the dead loads at every pile head too (four new columns at the end of kuvvet_<group>.csv); MIDAS_KAZIK 2026-12-22a needs them. Before: 2026-12-20c real dead loads on the cap instead of the pile head loads: forces and moments at the feet of the walls / columns, fill pressure, self weight of the cap. Run step 1 again with the analysed inertial model open (new file cap_<group>.csv). Before: 2026-12-20b fiber hinges in every pile (pile steel in the block L47:N55 of the KKZE sheet), head loads and push in one case per direction, front soil factor at most 0.90, every step checked."
+Private Const SCRIPT_VERSION As String = "2026-12-28a"
+Private Const SCRIPT_CHANGELOG As String = "The typed pile grid (IZGARA) works again: since 2026-12-19a it had no piles; a rigid cap (RIJIT) works in a new Excel session; steps 1 and 3 say that they need the route MODEL. A model folder or file name with Turkish letters works. " & _
+    "Before: 2026-12-26a step 2 writes the places and fiber sections of the pile hinges into mafsal_<group>[_P<n>].json for the pier push (MIDAS_ITME). Before: 2026-12-24a step 2: the read-back check accepts the concrete area without the bars (AREA_CONSIDER_REBAR), which Civil NX may fill in itself. Before: 2026-12-22a step 2 writes the shears and moments of the dead loads at every pile head too (four new columns at the end of kuvvet_<group>.csv); MIDAS_KAZIK 2026-12-22a needs them. Before: 2026-12-20c real dead loads on the cap instead of the pile head loads: forces and moments at the feet of the walls / columns, fill pressure, self weight of the cap. Run step 1 again with the analysed inertial model open (new file cap_<group>.csv). Before: 2026-12-20b fiber hinges in every pile (pile steel in the block L47:N55 of the KKZE sheet), head loads and push in one case per direction, front soil factor at most 0.90, every step checked."
 Private Const SCRIPT_NEEDS As String = "midas-core"
 Private Const MSG_TITLE As String = "MIDAS_KINEMATIK"
 '@TOOL 74|MIDAS modelleri|Kinematik etkile\u015Fim (KKZE-B)|MIDAS_KINEMATIK_AC|KKZE_*|KKZE grup sayfas\u0131: 1 atalet modelini oku, 2 kinematik modeli kur ve \u00E7\u00F6z, 3 yaylar\u0131 yaz, 4 aya\u011F\u0131n sonucunu g\u00F6ster.|islem~\u0130\u015Flem~c~1 Atalet modelinin anl\u0131k g\u00F6r\u00FCnt\u00FCs\u00FC/2 Kinematik model: kur + \u00E7\u00F6z + oku/3 Yaylar\u0131 atalet modeline yaz/4 Aya\u011F\u0131n sonucunu g\u00F6ster;ayak~Ayak (2, 4)~w~MIDAS_KINEMATIK.MIDAS_KINEMATIK_AYAKLAR~islem=2,4;yay~Yay (3)~c~Kinematik k_eq (2. a\u015Fama)/Yaz\u0131lan y_EQ (1. ve 2. a\u015Fama)~islem=3;kdag~k_eq da\u011F\u0131l\u0131m\u0131 (3)~c~Derinlik ortalamas\u0131 (y\u00F6n belirsiz)/Kaz\u0131k baz\u0131nda (+X, +Y itme)~islem=3&yay=1;yhar~Hareketsiz / geri giden d\u00FC\u011F\u00FCm, p-y (3)~c~Ba\u015Flang\u0131\u00E7 rijitli\u011Fi/Yaz\u0131lan y_EQ~islem=3&yay=1;dusey~D\u00FC\u015Fey yaylar (3)~c~Ba\u015Flang\u0131\u00E7 rijitli\u011Fi/Yaz\u0131lan z_EQ~islem=3
@@ -394,6 +395,7 @@ Public Sub MIDAS_KINEMATIK_OKU(ByVal reportFile As String, ByVal sheetName As St
     ReadProfile
     ReadSteel
     LoadSnapshot SnapFolder()
+    If geoGrid Then MakeDirs SnapFolder()
     CheckGroup True
     For u = 1 To nU
         SelectUnit u
@@ -491,6 +493,7 @@ End Sub
 Private Function StepSnapshot() As String
     Dim dirP As String, t As Variant, resp As String, pj As String, nm As String, msg As String, iu As Long, dlF As String, sh As Long
     stage = "StepSnapshot"
+    If geoGrid Then Err.Raise vbObjectError + 36, , "The typed grid has no model to read: step 1 is for the route MODEL. Nothing was changed."
     If Not GetKey() Then Err.Raise vbObjectError + 60, , "Cancelled: no MAPI key."
     McCloseHttp
     ProgReset 11
@@ -547,7 +550,6 @@ Private Function HeadLoads(ByVal dirP As String) As String
     Dim u As Long, c As Variant, lc As String, hv As Object, dz As Object, rz As Object, spr As String, p As Long, k As String, kk As Variant
     Dim nE() As Double, nS() As Double, sE As Double, sS As Double, sR As Double, lines As String, msg As String, kh() As Double, mn As Double, mx As Double
     stage = "HeadLoads"
-    If geoGrid Then Err.Raise vbObjectError + 36, , "The typed grid has no model to read: step 1 is for the route MODEL."
     If dlCases = "" Then Err.Raise vbObjectError + 36, , "The open model has no dead load case (type DC, DW or EV, or a type D case named DC / DW) and none is typed in " & ws.Name & " row " & ayar.Cells(K_DLCASE + 1, 1).Row & "."
     spr = Compact(ReadUtf8(dirP & "\NSPR.json"))
     For u = 1 To nU
@@ -883,7 +885,7 @@ Private Sub ReadCapLoads(ByVal dirP As String)
     stage = "ReadCapLoads"
     Set cpF = CreateObject("Scripting.Dictionary"): Set cpP = CreateObject("Scripting.Dictionary"): cpW = 0: cpSum = 0
     fn = CapFile(dirP)
-    If Len(Dir$(fn)) = 0 Then Err.Raise vbObjectError + 36, , "No loads on the cap (" & fn & "; new in version 2026-12-20c): run step 1 again with the analysed inertial model open."
+    If Not HasFile(fn) Then Err.Raise vbObjectError + 36, , "No loads on the cap (" & fn & "; new in version 2026-12-20c): run step 1 again with the analysed inertial model open."
     ln = Split(Replace(ReadUtf8(fn), vbCr, ""), vbLf)
     If Stamp(ln(0), "model") <> snapName Or Stamp(ln(0), "typed") <> dlTyped Or Stamp(ln(0), "cases") <> dlCases Then Err.Raise vbObjectError + 36, , "The loads on the cap are of " & Stamp(ln(0), "model") & ", cases " & Stamp(ln(0), "cases") & "; the snapshot is of " & snapName & ", cases " & dlCases & ": run step 1 again."
     If ln(1) <> CAP_HEAD Then Err.Raise vbObjectError + 36, , fn & ": unknown header."
@@ -997,7 +999,7 @@ Private Sub ReadHeadLoads(ByVal dirP As String, Optional ByVal withCap As Boolea
         Exit Sub
     End If
     fn = HeadFile(dirP)
-    If Len(Dir$(fn)) = 0 Then Err.Raise vbObjectError + 36, , "No pile head loads (" & fn & "): run step 1 with the analysed inertial model open."
+    If Not HasFile(fn) Then Err.Raise vbObjectError + 36, , "No pile head loads (" & fn & "): run step 1 with the analysed inertial model open."
     ln = Split(Replace(ReadUtf8(fn), vbCr, ""), vbLf)
     If Stamp(ln(0), "model") <> snapName Then Err.Raise vbObjectError + 36, , "The pile head loads are of " & Stamp(ln(0), "model") & ", the snapshot of " & snapName & ": run step 1 again."
     If Stamp(ln(0), "typed") <> dlTyped Then Err.Raise vbObjectError + 36, , "The pile head loads were read for the typed list '" & Stamp(ln(0), "typed") & "', the sheet says '" & dlTyped & "': run step 1 again."
@@ -1041,6 +1043,7 @@ Private Function StepKinematic() As String
     ReadProfile
     ReadSteel
     LoadSnapshot SnapFolder()
+    If geoGrid Then MakeDirs SnapFolder()
     CheckGroup True
     ' every model is built before the open one is closed: a wrong input stops here
     For iu = 1 To nU
@@ -1049,7 +1052,7 @@ Private Function StepKinematic() As String
         BuildKinematic
         n = n + TableChunks()
         lst = lst & UnitMcb(iu) & vbCrLf
-        If Len(Dir$(UnitMcb(iu))) > 0 Then old = old & UnitMcb(iu) & vbCrLf
+        If HasFile(UnitMcb(iu)) Then old = old & UnitMcb(iu) & vbCrLf
     Next iu
     If Not GetKey() Then Err.Raise vbObjectError + 60, , "Cancelled: no MAPI key."
     McCloseHttp
@@ -1144,8 +1147,29 @@ Private Function IterNote() As String
     If Api("GET", "db/ACTL", "", resp) Then IterNote = "Analysis control: " & Left$(Compact(resp), 300) Else IterNote = "Analysis control: program default (db/ACTL is empty)."
 End Function
 
+' file calls that take every letter of a path: Dir$, Kill, MkDir and FileDateTime know only the letters of the PC's code page
+Private Function Fso() As Object
+    Static o As Object
+    If o Is Nothing Then Set o = CreateObject("Scripting.FileSystemObject")
+    Set Fso = o
+End Function
+
+Private Function HasFile(ByVal f As String) As Boolean
+    HasFile = Fso.FileExists(f)
+End Function
+
+Private Function FileTime(ByVal f As String) As Date
+    FileTime = Fso.GetFile(f).DateLastModified
+End Function
+
+' path for Open: the short name when a letter is outside the code page
+Private Function OpenPath(ByVal f As String) As String
+    OpenPath = f
+    If StrComp(StrConv(StrConv(f, vbFromUnicode), vbUnicode), f, vbBinaryCompare) <> 0 Then OpenPath = Fso.GetFile(f).ShortPath
+End Function
+
 Private Sub DropFile(ByVal f As String)
-    If Len(Dir$(f)) > 0 Then Kill f
+    If HasFile(f) Then Fso.DeleteFile f
 End Sub
 
 ' file of the kinematic model of one pier: typed or beside the inertial model; a pier group adds the pier
@@ -1225,6 +1249,7 @@ End Function
 ' springs of every pier of the group; gate 1 takes the sheet's results (one pile group) or each pier's own results file
 Private Function GroupSprings(ByVal gate As Long, ByVal vert As Long) As String
     Dim u As Long, s As String, v As Variant, r0 As Range
+    If geoGrid Then Err.Raise vbObjectError + 36, , "The springs go to the piles of the open model, the typed grid has its own node numbers: set " & ws.Name & "!" & ayar.Cells(K_GEO + 1, 1).Address(False, False) & " to MODEL and run step 3 again. Nothing was written."
     Erase nLow
     For u = 1 To nU
         SelectUnit u
@@ -1456,7 +1481,7 @@ End Function
 
 Private Function SnapDir_() As String
     Dim t As String
-    t = JsonStr(ReadUtf8(SnapFolder() & "\PJCF.json"), "DIR")
+    If HasFile(SnapFolder() & "\PJCF.json") Then t = JsonStr(ReadUtf8(SnapFolder() & "\PJCF.json"), "DIR")      ' the typed grid has no step 1
     If t = "" Then t = SnapFolder()
     SnapDir_ = t
 End Function
@@ -1661,10 +1686,10 @@ Private Sub LoadSnapshot(ByVal dirP As String)
     If geoGrid Then
         nU = 1: pierRoute = False: bridgeMdl = False: ReDim uName(1 To 1): uName(1) = grpName
         snapDirTxt = dirP: snapName = "IZGARA"
-        GridPiles: curU = 1
+        Call GridPiles: curU = 1        ' without Call the name is a line label (18c to 26a: no piles)
         Exit Sub
     End If
-    If Len(Dir$(dirP & "\NODE.json")) = 0 Then Err.Raise vbObjectError + 38, , "No snapshot in " & dirP & ": run step 1 with the inertial model open."
+    If Not HasFile(dirP & "\NODE.json") Then Err.Raise vbObjectError + 38, , "No snapshot in " & dirP & ": run step 1 with the inertial model open."
     snapDirTxt = dirP
     pj = ReadUtf8(dirP & "\PJCF.json")
     snapName = JsonStr(pj, "FILE_NAME")
@@ -1737,7 +1762,7 @@ Private Sub LoadSnapshot(ByVal dirP As String)
         Next e
     Next u
     Set sRigd = Nothing
-    If Len(Dir$(dirP & "\RIGD.json")) > 0 Then Set sRigd = ParseJson(ReadUtf8(dirP & "\RIGD.json"))
+    If HasFile(dirP & "\RIGD.json") Then Set sRigd = ParseJson(ReadUtf8(dirP & "\RIGD.json"))
     SelectUnit 1
 End Sub
 
@@ -1864,9 +1889,9 @@ End Sub
 ' of the profile (deepest tip of the group); a pier stops, the one typed pile group (may be irregular) warns
 Private Function CheckGroup(ByVal needDepth As Boolean) As String
     Dim u As Long, nx As Long, ny As Long, nx1 As Long, ny1 As Long, t As String, tip As Double, w As String, sec As String, d As Double
-    Dim offX As Double, offY As Double, gapX As Double, gapY As Double
+    Dim offX As Double, offY As Double, gapX As Double, gapY As Double, capTxt As String
     If Not geoGrid Then
-        If Len(Dir$(snapDirTxt & "\SECT.json")) > 0 Then sec = Compact(ReadUtf8(snapDirTxt & "\SECT.json"))
+        If HasFile(snapDirTxt & "\SECT.json") Then sec = Compact(ReadUtf8(snapDirTxt & "\SECT.json"))
     End If
     For u = 1 To nU
         SelectUnit u
@@ -1895,8 +1920,9 @@ Private Function CheckGroup(ByVal needDepth As Boolean) As String
             If u = 1 Then nx1 = nx: ny1 = ny
             If nx <> nx1 Or ny <> ny1 Then Err.Raise vbObjectError + 56, , UnitText(u) & " has " & nx & " x " & ny & " piles, " & UnitText(1) & " " & nx1 & " x " & ny1 & ": one layout per group."
         End If
+        capTxt = "rigid": If capPlates Then capTxt = UBound(sCapE) + 1 & " plates"      ' no IIf: it works out both, there are no plates on a rigid cap
         CheckGroup = CheckGroup & "  " & UnitText(u) & ": " & nP & " piles (" & nx & " x " & ny & "), " & nPN & " pile nodes, segment " & JN(Round(segL, 4)) & " m, length " & JN(pDep(1, nPN \ nP - 1)) & " m, cap " & _
-                     IIf(capPlates, UBound(sCapE) + 1 & " plates", "rigid") & IIf(pierRoute, ", turned " & JN(Round(unitAng, 3)) & " deg", "") & "." & vbCrLf
+                     capTxt & IIf(pierRoute, ", turned " & JN(Round(unitAng, 3)) & " deg", "") & "." & vbCrLf
     Next u
     If needDepth Then
         t = ""
@@ -3348,9 +3374,9 @@ End Sub
 ' solver log of a time history case: of this analysis and without an ERROR line (doc/ANAL answers the same text either way)
 Private Sub LogCheck(ByVal fn As String, ByVal t0 As Date, ByVal live As Boolean)
     Dim s As String, p As Long, e As Long
-    If Len(Dir$(fn)) = 0 Then Err.Raise vbObjectError + 45, , UnitText(curU) & ": no solver log " & fn & " (did the analysis run?). Nothing was written for this pier."
+    If Not HasFile(fn) Then Err.Raise vbObjectError + 45, , UnitText(curU) & ": no solver log " & fn & " (did the analysis run?). Nothing was written for this pier."
     If live Then
-        If FileDateTime(fn) < t0 Then Err.Raise vbObjectError + 45, , UnitText(curU) & ": " & fn & " is older than this analysis. Nothing was written for this pier."
+        If FileTime(fn) < t0 Then Err.Raise vbObjectError + 45, , UnitText(curU) & ": " & fn & " is older than this analysis. Nothing was written for this pier."
     End If
     s = ReadUtf8(fn)
     p = InStr(1, s, "ERROR [", vbTextCompare)
@@ -3367,9 +3393,9 @@ Private Sub ReadKrnl(ByVal fn As String, ByVal dd As Long, ByVal t0 As Date, ByV
     Dim i As Long, p As Long, q As Long, d As Long, st As Long, ns As Long, x As Double, nd As Long, sz As Double, em As String
     ns = 2 * nStep
     stage = "ReadKrnl"
-    If Len(Dir$(fn)) = 0 Then Err.Raise vbObjectError + 45, , UnitText(curU) & ": no result file " & fn & ". Nothing was written for this pier."
+    If Not HasFile(fn) Then Err.Raise vbObjectError + 45, , UnitText(curU) & ": no result file " & fn & ". Nothing was written for this pier."
     If live Then
-        If FileDateTime(fn) < t0 Then Err.Raise vbObjectError + 45, , UnitText(curU) & ": " & fn & " is older than this analysis. Nothing was written for this pier."
+        If FileTime(fn) < t0 Then Err.Raise vbObjectError + 45, , UnitText(curU) & ": " & fn & " is older than this analysis. Nothing was written for this pier."
     End If
     ReDim ndC(0 To nL): ReDim ndT(0 To nL): ReDim ndG(0 To nL, 1 To 2)
     For q = 0 To nL
@@ -3379,7 +3405,7 @@ Private Sub ReadKrnl(ByVal fn As String, ByVal dd As Long, ByVal t0 As Date, ByV
         End If
     Next q
     ff = FreeFile
-    Open fn For Binary Access Read Shared As #ff
+    Open OpenPath(fn) For Binary Access Read Shared As #ff
     On Error GoTo Fail
     sz = LOF(ff)
     ReDim h(0 To 49)
@@ -3463,16 +3489,16 @@ End Sub
 
 ' axial force of the head elements under the head loads against the inertial model
 Private Function DeadCheck() As String
-    Dim p As Long, d As String, a As Double, w As Double, wp As Long
-    d = IIf(pushX, "X|", "Y|")
+    Dim p As Long, d As String, a As Double, w As Double, wp As Long, ref As String
+    d = IIf(pushX, "X|", "Y|"): ref = IIf(geoGrid, "an equal share of the cap load", "the inertial model")
     For p = 1 To nP
         If dlN(p) <> 0 Then
             a = Abs(resF(d & p)(6) / dlN(p) - 1)
             If a > w Then w = a: wp = p
         End If
     Next p
-    DeadCheck = "Dead loads " & Format$(-LoadSum(), "0.0") & " kN; pile head axials within " & Format$(w * 100, "0.0") & " % of the inertial model"
-    If w > 0.1 Then Warn UnitText(curU) & ": DL axial of pile element " & pElem(wp, 0) & " is " & Format$(-resF(d & wp)(6), "0.0") & " kN, " & Format$(-dlN(wp), "0.0") & " in the inertial model (the largest of the differences over 10 %)."
+    DeadCheck = "Dead loads " & Format$(-LoadSum(), "0.0") & " kN; pile head axials within " & Format$(w * 100, "0.0") & " % of " & ref
+    If w > 0.1 Then Warn UnitText(curU) & ": DL axial of pile element " & pElem(wp, 0) & " is " & Format$(-resF(d & wp)(6), "0.0") & " kN, " & Format$(-dlN(wp), "0.0") & " in " & ref & " (the largest of the differences over 10 %)."
 End Function
 
 ' size and place of the large result files; the macro never deletes them (owner 2026-12-20)
@@ -3754,7 +3780,7 @@ End Function
 ' rows of a results file (1 To n, 1 To NRC); hdr = its stamp line
 Private Function ReadSonuc(ByVal fn As String, ByRef hdr As String) As Variant
     Dim ln As Variant, i As Long, j As Long, f As Variant, o() As Variant, n As Long
-    If Len(Dir$(fn)) = 0 Then Err.Raise vbObjectError + 80, , "No kinematic results (" & fn & "): run step 2 first."
+    If Not HasFile(fn) Then Err.Raise vbObjectError + 80, , "No kinematic results (" & fn & "): run step 2 first."
     ln = Split(Replace(ReadUtf8(fn), vbCr, ""), vbLf)
     If UBound(ln) < 3 Then Err.Raise vbObjectError + 80, , fn & " holds no results."
     If ln(1) <> SON_HEAD Then Err.Raise vbObjectError + 80, , fn & ": unknown header."
@@ -3777,7 +3803,7 @@ Private Function ShowUnit(ByVal pick As String) As String
     fn = SonucFile(SafeName(grpName) & "_" & pick)
     If pick = "" Then
         fn = SonucFile(SafeName(grpName))
-    ElseIf Len(Dir$(fn)) = 0 Then
+    ElseIf Not HasFile(fn) Then
         If UCase$(pick) <> UCase$(grpName) Then Err.Raise vbObjectError + 80, , "No kinematic results of " & pick & " (" & fn & "): run step 2 first, or pick a pier of this group."
         fn = SonucFile(SafeName(grpName))
     End If
@@ -3898,11 +3924,10 @@ Private Sub MakeDirs(ByVal p As String)
     On Error Resume Next
     For i = 1 To UBound(parts)
         cur = cur & "\" & parts(i)
-        MkDir cur
+        If Not Fso.FolderExists(cur) Then Fso.CreateFolder cur
         Err.Clear
     Next i
-    ok = ((GetAttr(p) And vbDirectory) <> 0)
-    If Err.Number <> 0 Then ok = False
+    ok = Fso.FolderExists(p)
     On Error GoTo 0
     If Not ok Then Err.Raise vbObjectError + 43, , "Folder " & p & " could not be made."
 End Sub
@@ -3910,10 +3935,17 @@ End Sub
 ' value of a text key ("KEY":"value") anywhere in a JSON text
 Private Function JsonStr(ByVal s As String, ByVal key As String) As String
     Dim p As Long, q As Long
-    s = Compact(s)
-    p = InStr(1, s, """" & key & """:""", vbBinaryCompare)
-    If p = 0 Then Exit Function
-    p = p + Len(key) + 4
+    p = 1
+    Do                                  ' "KEY" : "value", blanks between them allowed; the blanks inside the value stay
+        p = InStr(p, s, """" & key & """", vbBinaryCompare)
+        If p = 0 Then Exit Function
+        p = SkipBlank(s, p + Len(key) + 2)
+        If Mid$(s, p, 1) = ":" Then
+            p = SkipBlank(s, p + 1)
+            If Mid$(s, p, 1) = """" Then Exit Do
+        End If
+    Loop
+    p = p + 1
     q = p
     Do While q <= Len(s)
         If Mid$(s, q, 1) = "\" Then
@@ -3924,7 +3956,64 @@ Private Function JsonStr(ByVal s As String, ByVal key As String) As String
             q = q + 1
         End If
     Loop
-    JsonStr = Replace(Replace(Mid$(s, p, q - p), "\\", "\"), "\/", "/")
+    JsonStr = JText(Mid$(s, p, q - p))
+End Function
+
+Private Function SkipBlank(ByRef s As String, ByVal p As Long) As Long
+    Do While p <= Len(s)
+        If InStr(1, " " & vbTab & vbCr & vbLf, Mid$(s, p, 1), vbBinaryCompare) = 0 Then Exit Do
+        p = p + 1
+    Loop
+    SkipBlank = p
+End Function
+
+' text of a JSON value as it stands in the model, read in one pass: escapes (\\, \/, \u00D6) become letters, then FromUtf8
+Private Function JText(ByVal s As String) As String
+    Dim p As Long, c As String, o As String
+    If InStr(1, s, "\", vbBinaryCompare) = 0 Then JText = FromUtf8(s): Exit Function
+    p = 1
+    Do While p <= Len(s)
+        c = Mid$(s, p, 1)
+        If c = "\" Then
+            p = p + 1: c = Mid$(s, p, 1)
+            Select Case c
+                Case "u": c = ChrW$(CLng("&H" & Mid$(s, p + 1, 4))): p = p + 4
+                Case "n": c = vbLf
+                Case "r": c = vbCr
+                Case "t": c = vbTab
+            End Select
+        End If
+        o = o & c: p = p + 1
+    Loop
+    JText = FromUtf8(o)
+End Function
+
+' an answer in UTF-8 whose header names no charset comes out of WinHTTP with one letter per byte (measured 2026-12-28 on a test server): the bytes
+' are put together again. Text that is not such bytes stays as it is
+Private Function FromUtf8(ByVal s As String) As String
+    Dim i As Long, j As Long, n As Long, c As Long, k As Long, o As String
+    FromUtf8 = s
+    i = 1
+    Do While i <= Len(s)
+        c = AscW(Mid$(s, i, 1)) And &HFFFF&
+        If c < 128 Then
+            n = 0
+        ElseIf c >= &HC2 And c <= &HDF Then
+            n = 1: c = c And &H1F
+        ElseIf c >= &HE0 And c <= &HEF Then
+            n = 2: c = c And &HF
+        Else
+            Exit Function
+        End If
+        For j = 1 To n
+            k = 0
+            If i + j <= Len(s) Then k = AscW(Mid$(s, i + j, 1)) And &HFFFF&
+            If k < &H80 Or k > &HBF Then Exit Function
+            c = c * 64 + (k And &H3F)
+        Next j
+        o = o & ChrW$(c): i = i + n + 1
+    Loop
+    FromUtf8 = o
 End Function
 
 Private Function NumAfter(ByRef s As String, ByVal p As Long, ByVal key As String) As Double
