@@ -8,8 +8,8 @@ Option Explicit
 ' ============================================================================
 
 Private Const SCRIPT_ID As String = "manuals"
-Private Const SCRIPT_VERSION As String = "2026-12-28a"
-Private Const SCRIPT_CHANGELOG As String = "2026-12-28a: MIDAS_KOPRU 2026-12-28b: combination IVME/FREN is an envelope on one track, braking + traction on two tracks. 2026-12-24a: MIDAS_KAZIK 2026-12-22a: the dead load shears and moments of the kinematic file go to M_KIN_OLU, an older file stops; MIDAS_KOPRU 2026-12-24a: version only. 2026-12-22b: EK2 page: sheet YAY_INPUT, the table of the linear springs (EK2_YAY 2026-12-22a), and the button that clears the nonlinear springs. 2026-12-22a: MIDAS_KOPRU 2026-12-22b: combined RTI runs of the live load list (full, small model, short) and how MIDAS_RTI 2026-12-22a reads them, page 3 drawn by the macro. 2026-12-21g: MIDAS_KAZIK 2026-12-21c: kinematic pile forces read into the second phase (DD1) foundation workbook; TEMEL_GRUP 2026-12-21a: group sheets of that workbook. 2026-12-21f: EK2 page: up to 16 kh layers per spring group."
+Private Const SCRIPT_VERSION As String = "2026-12-29a"
+Private Const SCRIPT_CHANGELOG As String = "2026-12-29a: MIDAS_OA_SEKIL 2026-12-29a: axial figure of a pier with one column shows the Min side of the envelope only. 2026-12-28a: MIDAS_KOPRU 2026-12-28b: combination IVME/FREN is an envelope on one track, braking + traction on two tracks. 2026-12-24a: MIDAS_KAZIK 2026-12-22a: the dead load shears and moments of the kinematic file go to M_KIN_OLU, an older file stops; MIDAS_KOPRU 2026-12-24a: version only. 2026-12-22b: EK2 page: sheet YAY_INPUT, the table of the linear springs (EK2_YAY 2026-12-22a), and the button that clears the nonlinear springs. 2026-12-22a: MIDAS_KOPRU 2026-12-22b: combined RTI runs of the live load list (full, small model, short) and how MIDAS_RTI 2026-12-22a reads them, page 3 drawn by the macro. 2026-12-21g: MIDAS_KAZIK 2026-12-21c: kinematic pile forces read into the second phase (DD1) foundation workbook; TEMEL_GRUP 2026-12-21a: group sheets of that workbook."
 
 Public Sub KILAVUZ_AC()
     Dim d As String
@@ -2937,7 +2937,7 @@ Private Function P6_1() As String
     s = s & "</nav>" & vbLf
     s = s & "<main>" & vbLf
     s = s & "<h1 id=""midas_oa_sekil-reference-manual"">MIDAS_OA_SEKIL - reference manual</h1>" & vbLf
-    s = s & "<p>Macro <code>scripts/midas/MIDAS_OA_SEKIL.bas</code>, version <strong>2026-12-21a</strong> (SCRIPT_ID <code>midas-pier-figures</code>, needs" & vbLf
+    s = s & "<p>Macro <code>scripts/midas/MIDAS_OA_SEKIL.bas</code>, version <strong>2026-12-29a</strong> (SCRIPT_ID <code>midas-pier-figures</code>, needs" & vbLf
     s = s & "<code>midas-core</code> and <code>midas-pier-forces</code>). It takes the force diagrams of the pier columns from the analysed" & vbLf
     s = s & "<strong>seismic bridge model</strong> open in <strong>MIDAS Civil NX</strong> and puts them in the figures of the pier group sheets of" & vbLf
     s = s & "the pier workbook (8'7). It changes only the view in Civil NX and writes nothing to the model.</p>" & vbLf
@@ -2990,7 +2990,10 @@ Private Function P6_1() As String
     s = s & "<hr />" & vbLf
     s = s & "<h2 id=""2-the-figures"">2. The figures</h2>" & vbLf
     s = s & "<p>Every figure shows <strong>all piers of the group</strong> side by side in one row, with the pier name under each. The" & vbLf
-    s = s & "values are those of the envelope <code>ENV_DEP</code>, largest and smallest together, written at 30 degrees.</p>" & vbLf
+    s = s & "values are those of the envelope <code>ENV_DEP</code>, largest and smallest together, written at 30 degrees." & vbLf
+    s = s & "Only <strong>Bas&#305;n&#231;</strong> of a pier with <strong>one column</strong> shows the smallest values alone (<code>Min</code>, the largest compression):" & vbLf
+    s = s & "both sides are compression there and their numbers were written over each other. With 2 or more columns it" & vbLf
+    s = s & "shows both.</p>" & vbLf
     s = s & "<div class=""tw""><table>" & vbLf
     s = s & "<thead>" & vbLf
     s = s & "<tr>" & vbLf
@@ -3061,14 +3064,14 @@ Private Function P6_1() As String
     s = s & "<h2 id=""5-when-it-stops"">5. When it stops</h2>" & vbLf
     s = s & "<div class=""tw""><table>" & vbLf
     s = s & "<thead>" & vbLf
-    s = s & "<tr>" & vbLf
-    s = s & "<th>Message</th>" & vbLf
-    s = s & "<th>What to do</th>" & vbLf
     P6_1 = s
 End Function
 
 Private Function P6_2() As String
     Dim s As String
+    s = s & "<tr>" & vbLf
+    s = s & "<th>Message</th>" & vbLf
+    s = s & "<th>What to do</th>" & vbLf
     s = s & "</tr>" & vbLf
     s = s & "</thead>" & vbLf
     s = s & "<tbody>" & vbLf

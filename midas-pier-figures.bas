@@ -16,7 +16,10 @@ Private Declare PtrSafe Function ShowWindow Lib "user32" (ByVal h As LongPtr, By
 '  the model.
 '
 '  Every figure shows every pier of its group side by side in one row, the pier name under each (owner, layout A).
-'  Envelope ENV_DEP as MIDAS_KOPRU builds it (8 TKDY-EQ + 8 H-TKDY-EQ), Max and Min together (owner).
+'  Envelope ENV_DEP as MIDAS_KOPRU builds it (8 TKDY-EQ + 8 H-TKDY-EQ), Max and Min together (owner). Only the axial
+'  figure of a pier with one column takes the Min side alone (owner 2026-12-29): both sides are normally compression, drawn on
+'  the same side of the column, so the values were written over each other (SideOf). Its scale and its value in the
+'  report are those of the Min side too.
 '  Piers: MIDAS_AYAK.AyakKolonlari (group SG_KOLON against the pier table; a model that is not the one of the table
 '  stops the run). Components as in MIDAS_AYAK: long direction My / Fz, short direction Mz / Fy.
 '
@@ -42,8 +45,8 @@ Private Declare PtrSafe Function ShowWindow Lib "user32" (ByVal h As LongPtr, By
 ' ============================================================================
 
 Private Const SCRIPT_ID As String = "midas-pier-figures"
-Private Const SCRIPT_VERSION As String = "2026-12-21a"
-Private Const SCRIPT_CHANGELOG As String = "New: axial, moment, shear and torsion diagrams (ENV_DEP) of every pier of each group from the open seismic model into the figures of the group sheets"
+Private Const SCRIPT_VERSION As String = "2026-12-29a"
+Private Const SCRIPT_CHANGELOG As String = "Axial figure of a pier with one column: only the Min side of ENV_DEP (Max and Min were written over each other); 2 or more columns keep both. 2026-12-21a: New: axial, moment, shear and torsion diagrams (ENV_DEP) of every pier of each group from the open seismic model into the figures of the group sheets"
 Private Const SCRIPT_NEEDS As String = "midas-core,midas-pier-forces"   ' UPDATE adds these modules when the workbook lacks them
 ' macro-window row(s) of this module (PANEL reads them): order|group|title|macro|sheet|text|fields[|modules]
 '@TOOL 89|MIDAS sonu\u00E7lar\u0131|Ayak \u015Fekilleri|MIDAS_OA_SEKIL_AL||Civil NX'te a\u00E7\u0131k, analizi yap\u0131lm\u0131\u015F sismik k\u00F6pr\u00FC modelinden her ayak grubunun b\u00FCt\u00FCn ayaklar\u0131n\u0131n bas\u0131n\u00E7, moment, kesme ve burulma diyagramlar\u0131n\u0131 (ENV_DEP) al\u0131r ve grup sayfas\u0131ndaki \u015Fekillere yerle\u015Ftirir. Modele bir \u015Fey yazmaz.|grup~Gruplar~c~T\u00FCm\u00FC/Se\u00E7ili gruplar;sekil~\u015Eekiller~c~Hepsi/Bas\u0131n\u00E7/Moment/Kesme/Burulma;res~\u00C7\u00F6z\u00FCn\u00FCrl\u00FCk (px)~c~Otomatik/4000 px/3000 px/2000 px
@@ -326,7 +329,12 @@ Private Function CamHor(ByVal i As Long, c As Variant) As Double
     CamHor = h - 360# * Int(h / 360#)
 End Function
 
-' largest |value| of every element of the envelope: mPeak(elem) = Array(Fx, My, Mz, Fy, Fz, Mx)
+' side of the envelope figure i shows for column c: Min for the axial force of a pier with one column, else both
+Private Function SideOf(ByVal i As Long, c As Variant) As String
+    SideOf = IIf(mFig(i).ix = 0 And c(4) <= 1, "Min", "All")
+End Function
+
+' largest |value| of every element of the envelope: mPeak(elem) = Array(Fx, My, Mz, Fy, Fz, Mx, Fx of the Min side)
 Private Sub ReadPeaks(ByVal keys As String)
     Dim side As Variant, body As String, resp As String, root As Object, head As Variant, data As Variant, col(0 To 5) As Long, iE As Long
     Dim j As Long, r As Long, e As String, v As Variant, x As Double, k As Variant
@@ -358,10 +366,11 @@ Private Sub ReadPeaks(ByVal keys As String)
         Next j
         For r = 1 To UBound(data)
             e = CStr(CLng(Val(CStr(data(r)(iE)))))
-            If mPeak.Exists(e) Then v = mPeak(e) Else v = Array(0#, 0#, 0#, 0#, 0#, 0#)
+            If mPeak.Exists(e) Then v = mPeak(e) Else v = Array(0#, 0#, 0#, 0#, 0#, 0#, 0#)
             For j = 0 To 5
                 x = Abs(Val(CStr(data(r)(col(j)))))
                 If x > v(j) Then v(j) = x
+                If j = 0 And side = "min" And x > v(6) Then v(6) = x
             Next j
             mPeak(e) = v
         Next r
@@ -371,8 +380,10 @@ Private Sub ReadPeaks(ByVal keys As String)
     Next k
 End Sub
 
-Private Function PierPeak(c As Variant, ByVal ix As Long) As Double
-    Dim e As Variant, v As Variant, x As Double
+' largest |value| of figure i on column c, of the side it shows
+Private Function PierPeak(c As Variant, ByVal i As Long) As Double
+    Dim e As Variant, v As Variant, x As Double, ix As Long
+    ix = IIf(SideOf(i, c) = "Min", 6, mFig(i).ix)
     For Each e In Split(c(5), ",")
         v = mPeak(CStr(e))
         If v(ix) > x Then x = v(ix)
@@ -384,9 +395,9 @@ Private Function PeakLine(ByVal k As Long, piers As Collection, ByVal part As Lo
     Dim i As Long, c As Variant, s As String
     For i = 1 To 6
         If part = 1 Or part = mFig(i).part Then
-            s = s & vbCrLf & "  group " & k & ", " & mFig(i).title & " (" & mFig(i).comp & "):"
+            s = s & vbCrLf & "  group " & k & ", " & mFig(i).title & " (" & mFig(i).comp & IIf(SideOf(i, piers(1)) = "Min", ", Min", "") & "):"
             For Each c In piers
-                s = s & " " & PierLabel(c) & " " & Format$(PierPeak(c, mFig(i).ix), "0") & ";"
+                s = s & " " & PierLabel(c) & " " & Format$(PierPeak(c, i), "0") & ";"
             Next c
         End If
     Next i
@@ -394,19 +405,19 @@ Private Function PeakLine(ByVal k As Long, piers As Collection, ByVal part As Lo
 End Function
 
 ' ---- captures ----
-' DISPLAY and RESULT_GRAPHIC of figure i
-Private Function DiagJ(ByVal i As Long, ByVal diagScale As Double) As String
-    DiagJ = """DISPLAY"":{" & VIEW_OFF & "},""RESULT_GRAPHIC"":{""CURRENT_MODE"":""BeamDiagrams"",""LOAD_CASE_COMB"":{""TYPE"":""CB"",""MINMAX"":""All"",""NAME"":" & QS(ENV_D) & "}," & _
+' DISPLAY and RESULT_GRAPHIC of figure i, side = Min / Max / All of the envelope
+Private Function DiagJ(ByVal i As Long, ByVal diagScale As Double, ByVal side As String) As String
+    DiagJ = """DISPLAY"":{" & VIEW_OFF & "},""RESULT_GRAPHIC"":{""CURRENT_MODE"":""BeamDiagrams"",""LOAD_CASE_COMB"":{""TYPE"":""CB"",""MINMAX"":" & QS(side) & ",""NAME"":" & QS(ENV_D) & "}," & _
             """COMPONENTS"":{""PART"":""Total"",""COMP"":" & QS(mFig(i).comp) & "}," & _
             """DISPLAY_OPTIONS"":{""FIDELITY"":""5Points"",""FILL"":""Solid"",""SCALE"":" & JNum(diagScale) & "}," & _
             """TYPE_OF_DISPLAY"":{" & ContourJ() & ",""VALUES"":{""OPT_CHECK"":true,""VALUE_EXP"":false,""DECIMAL_PT"":0,""SET_ORIENT"":" & VAL_ANGLE & "},""LEGEND"":{""OPT_CHECK"":false}}," & _
             """OUTPUT_SECT_LOCATION"":{""OPT_BY_MEMBER"":false,""OPT_MAX_MINMAX_ALL"":""AbsMax""}}"
 End Function
 
-Private Function BodyOf(ByVal f As String, ByVal i As Long, ByVal hor As Double, ByVal eList As String, ByVal w As Long, ByVal h As Long, ByVal zoom As Long, ByVal diagScale As Double) As String
+Private Function BodyOf(ByVal f As String, ByVal i As Long, ByVal hor As Double, ByVal eList As String, ByVal w As Long, ByVal h As Long, ByVal zoom As Long, ByVal diagScale As Double, ByVal side As String) As String
     BodyOf = "{""Argument"":{""EXPORT_PATH"":""" & PathJ(f) & """," & IIf(w > 0, """WIDTH"":" & w & ",""HEIGHT"":" & h & ",", "") & _
              """ZOOM_LEVEL"":" & zoom & ",""ANGLE"":{""HORIZONTAL"":" & JNum(hor) & ",""VERTICAL"":" & JNum(CAM_V) & "},""SET_MODE"":""post"",""SET_HIDDEN"":false," & _
-             """ACTIVE"":{""ACTIVE_MODE"":""Active"",""E_LIST"":[" & eList & "]}," & DiagJ(i, diagScale) & "}}"
+             """ACTIVE"":{""ACTIVE_MODE"":""Active"",""E_LIST"":[" & eList & "]}," & DiagJ(i, diagScale, side) & "}}"
 End Function
 
 ' the first result view: tells the shape of the Civil NX view and whether the model has results; "" = fine
@@ -416,7 +427,7 @@ Private Function FirstView(ByVal folder As String, ByVal keys As String) As Stri
     Logp "Civil NX: first result view"
     MaximizeCivil
     If Not KillFile(f) Then FirstView = "cannot delete the old image " & f & ".": Exit Function
-    If Not Api("POST", "view/CAPTURE", BodyOf(f, 2, 0, keys, 0, 0, 100, 1), resp) Then
+    If Not Api("POST", "view/CAPTURE", BodyOf(f, 2, 0, keys, 0, 0, 100, 1, "All"), resp) Then
         FirstView = "Civil NX refused the result view (" & Left$(resp, 200) & "): is the model analysed?": Exit Function
     End If
     If Not WaitForFile(f, WAIT_S) Then FirstView = "Civil NX accepted the request, but no image appeared.": Exit Function
@@ -436,15 +447,15 @@ Private Function Capture(ByVal folder As String, ws As Worksheet, fr As Range, B
     mWm = 0: mHm = c(6)
     zoom = ZoomFor(asp, pw / ph, FILL_H)
     For Each q In piers
-        x = PierPeak(q, mFig(i).ix)
+        x = PierPeak(q, i)
         If x > mx Then mx = x
     Next q
     sc = BaseScale(pw, ph)
-    If mx > 0 Then sc = sc * PierPeak(c, mFig(i).ix) / mx
+    If mx > 0 Then sc = sc * PierPeak(c, i) / mx
     If sc < 0.01 Then sc = 0.01
     Logp "Civil NX: group " & k & ", " & mFig(i).title & ", " & PierLabel(c) & ", zoom " & zoom
     If Not KillFile(f) Then Capture = "cannot delete the old image " & f: Exit Function
-    If Not Api("POST", "view/CAPTURE", BodyOf(f, i, CamHor(i, c), CStr(c(5)), w, h, zoom, sc), resp) Then Capture = "Civil NX: " & Left$(resp, 200): Exit Function
+    If Not Api("POST", "view/CAPTURE", BodyOf(f, i, CamHor(i, c), CStr(c(5)), w, h, zoom, sc, SideOf(i, c)), resp) Then Capture = "Civil NX: " & Left$(resp, 200): Exit Function
     mResized = True
     If Not WaitForFile(f, WAIT_S) Then Capture = "Civil NX accepted the request, but no image appeared"
     MaximizeCivil
@@ -671,7 +682,7 @@ Private Function PlanText(ByVal nG As Long) As String
                         mWm = 0: mHm = c(6)
                         CapSize wd, pw, ph, 1.725, w, h
                         zoom = ZoomFor(w / h, pw / ph, FILL_H)
-                        s = s & "    " & PierLabel(c) & " " & Format$(c(6), "0.00") & " m, elements " & c(5) & vbCrLf & "    " & BodyShort(BodyOf("C:\T\x.png", i, CamHor(i, c), CStr(c(5)), w, h, zoom, BaseScale(pw, ph))) & vbCrLf
+                        s = s & "    " & PierLabel(c) & " " & Format$(c(6), "0.00") & " m, elements " & c(5) & vbCrLf & "    " & BodyShort(BodyOf("C:\T\x.png", i, CamHor(i, c), CStr(c(5)), w, h, zoom, BaseScale(pw, ph), SideOf(i, c))) & vbCrLf
                     Next c
                 End If
             Next i
