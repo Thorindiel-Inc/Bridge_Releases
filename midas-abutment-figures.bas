@@ -84,6 +84,8 @@ Private Declare PtrSafe Function ShowWindow Lib "user32" (ByVal h As LongPtr, By
 '  2026-12-28a (owner): the footing pictures (MTE, MTB, VT) also leave out the footing plates round the pile heads (group
 '  KAZIK_RJT). As with RJT, the value printed at a node on the edge of a hidden plate still averages all its plates.
 '  The ear-wall page is shown / hidden before the pictures, a slot on hidden rows is skipped and named.
+'  2026-12-29a (owner): load pictures not in the solid (hidden) view any more: the plates are drawn flat, without their
+'  thickness (SET_HIDDEN false, the API has no thickness switch of its own). The model picture stays solid.
 '  MAPI key: read by MIDAS_CORE (G_MAPI_KEY, INPUT!T3, MIDAS_MAPI_KEY, asked; memory only).
 '  Test entries: MIDAS_KA_SEKIL_PLAN [tableDir] [reportFile] (slots, pictures and request bodies;
 '  tables from the open model or from a folder of saved db tables / a MIDAS_KENARAYAK_PAYLOAD folder;
@@ -93,8 +95,8 @@ Private Declare PtrSafe Function ShowWindow Lib "user32" (ByVal h As LongPtr, By
 ' ============================================================================
 
 Private Const SCRIPT_ID As String = "midas-abutment-figures"
-Private Const SCRIPT_VERSION As String = "2026-12-28a"
-Private Const SCRIPT_CHANGELOG As String = "Footing pictures leave out the plates round the pile heads (group KAZIK_RJT); ear-wall page shown before its pictures. 2026-12-24a: Box abutment: two parallel bearing walls or parapets give two panels, each seen face-on. Second phase workbook (9'8A): its own figure pages, earthquake pictures only. 2026-12-22a: values of the result pictures at 30 degrees. 2026-12-21b: Pile moment diagrams only from the Eylemsizlik model (bridge model or own seismic model, envelope ENV_DEP_Y): piles matched as in the Eylemsizlik table, My / Mz and camera from the pile axes, results checked first. 2026-12-21a: No pile moment diagrams when AKIS has no KKZE (gate KA_KKZE_SAYFA = 0: their page is hidden). 2026-12-10d: load pictures solid, framed tighter, cut before insert (3 px/pt); EV from above, BR/ACC from the side."
+Private Const SCRIPT_VERSION As String = "2026-12-29a"
+Private Const SCRIPT_CHANGELOG As String = "Load pictures show the plates flat, without thickness (no solid view). 2026-12-28a: Footing pictures leave out the plates round the pile heads (group KAZIK_RJT); ear-wall page shown before its pictures. 2026-12-24a: Box abutment: two parallel bearing walls or parapets give two panels, each seen face-on. Second phase workbook (9'8A): its own figure pages, earthquake pictures only. 2026-12-22a: values of the result pictures at 30 degrees. 2026-12-21b: Pile moment diagrams only from the Eylemsizlik model (bridge model or own seismic model, envelope ENV_DEP_Y): piles matched as in the Eylemsizlik table, My / Mz and camera from the pile axes, results checked first. 2026-12-21a: No pile moment diagrams when AKIS has no KKZE (gate KA_KKZE_SAYFA = 0: their page is hidden). 2026-12-10d: load pictures solid, framed tighter, cut before insert (3 px/pt); EV from above, BR/ACC from the side."
 Private Const SCRIPT_NEEDS As String = "midas-core,midas-pile-loads"   ' UPDATE adds this module when the workbook lacks it
 ' macro-window row(s) of this module (PANEL reads them): order|group|title|macro|sheet|text|fields[|modules]
 '@TOOL 86|MIDAS sonu\u00E7lar\u0131|Kenar ayak \u015Fekilleri|MIDAS_KA_SEKIL_AL||Civil NX'te a\u00E7\u0131k kenar ayak modelinin model, y\u00FCkleme ve sonu\u00E7 (moment, kesme) g\u00F6r\u00FCnt\u00FClerini al\u0131p 1_RAPOR \u015Fekil sayfalar\u0131na yerle\u015Ftirir. A\u00E7\u0131k model Eylemsizlik modeliyse (genel model ya da kenar aya\u011F\u0131n kendi deprem modeli, ENV_DEP_Y) yaln\u0131z 2A_KAZIK kaz\u0131k moment diyagramlar\u0131n\u0131 al\u0131r. Modele bir \u015Fey yazmaz.|islem~\u0130\u015Flem~c~Hepsi/Model + y\u00FCkler/Sonu\u00E7lar;res~\u00C7\u00F6z\u00FCn\u00FCrl\u00FCk (px)~c~Ekran boyutu/4000 px/3000 px/2000 px
@@ -121,7 +123,7 @@ Private Const SEAT_TOP_ROOM As Double = 0.35       ' share of a seat picture's h
 Private Const SEAT_BAND As Double = 1.5             ' m of the stem below the seat shown with the seat loads
 Private Const CAM_MODEL_H As Double = 210, CAM_MODEL_V As Double = 25   ' span side (owner 2026-12-10)
 Private Const CAM_LOAD_H As Double = 200, CAM_LOAD_V As Double = 20
-Private Const LOAD_HIDDEN As Boolean = True        ' load pictures in the solid view, as the reference (owner 2026-12-10)
+Private Const LOAD_HIDDEN As Boolean = False       ' load pictures: plates flat, no thickness (owner 2026-12-29; True = solid view, 2026-12-10d to 2026-12-28a)
 Private Const CAM_EV_V As Double = 45              ' EV: look down on the footing (owner 2026-12-10: better camera)
 Private Const CAM_SEAT_Y_H As Double = 235         ' seat loads along the bridge (BR/ACC, PEQ-X): arrows seen from the side
 Private Const N_COLOR As Long = 12
