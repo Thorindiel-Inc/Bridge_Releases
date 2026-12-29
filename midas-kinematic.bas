@@ -34,7 +34,7 @@ Option Explicit
 '      feet, pressures and nodal loads of the model on the cap plates, unit weight of the cap; the sum must agree with the pile heads;
 '      checks of sX, sY, D and of one layout in the group
 '    2 kinematic model per pier: new file next to the inertial model, piles (0.5 EI), cap = the model's footing plates +
-'      a rigid link from the plate node above to each head (or one rigid master), nothing above the cap; per pile node 4
+'      a stiff elastic link from the plate node above to each head (or one rigid master), nothing above the cap; per pile node 4
 '      one-sided multilinear links to ground nodes 0.1 m away (active behind, passive in front, Pm on the passive links only,
 '      K22), a multilinear t-z link to a ground node below, at the tip also Q-z (compression only) on its own ground node
 '      (TKDY 7.2.3.2). Dead loads on the cap (owner 2026-12-20): foot forces of the walls on the cap nodes along the wall lines, one load
@@ -78,8 +78,9 @@ Option Explicit
 ' ============================================================================
 
 Private Const SCRIPT_ID As String = "midas-kinematic"
-Private Const SCRIPT_VERSION As String = "2026-12-28a"
-Private Const SCRIPT_CHANGELOG As String = "The typed pile grid (IZGARA) works again: since 2026-12-19a it had no piles; a rigid cap (RIJIT) works in a new Excel session; steps 1 and 3 say that they need the route MODEL. A model folder or file name with Turkish letters works. " & _
+Private Const SCRIPT_VERSION As String = "2026-12-29a"
+Private Const SCRIPT_CHANGELOG As String = "Step 2: every pile head hangs on its own cap plate node by its own stiff elastic link (1E9 kN/m), also under a column (before: a slanted rigid link to the load node of the column). " & _
+    "Before: 2026-12-28a the typed pile grid (IZGARA) works again: since 2026-12-19a it had no piles; a rigid cap (RIJIT) works in a new Excel session; steps 1 and 3 say that they need the route MODEL. A model folder or file name with Turkish letters works. " & _
     "Before: 2026-12-26a step 2 writes the places and fiber sections of the pile hinges into mafsal_<group>[_P<n>].json for the pier push (MIDAS_ITME). Before: 2026-12-24a step 2: the read-back check accepts the concrete area without the bars (AREA_CONSIDER_REBAR), which Civil NX may fill in itself. Before: 2026-12-22a step 2 writes the shears and moments of the dead loads at every pile head too (four new columns at the end of kuvvet_<group>.csv); MIDAS_KAZIK 2026-12-22a needs them. Before: 2026-12-20c real dead loads on the cap instead of the pile head loads: forces and moments at the feet of the walls / columns, fill pressure, self weight of the cap. Run step 1 again with the analysed inertial model open (new file cap_<group>.csv). Before: 2026-12-20b fiber hinges in every pile (pile steel in the block L47:N55 of the KKZE sheet), head loads and push in one case per direction, front soil factor at most 0.90, every step checked."
 Private Const SCRIPT_NEEDS As String = "midas-core"
 Private Const MSG_TITLE As String = "MIDAS_KINEMATIK"
@@ -160,6 +161,7 @@ Private Const NKG As Long = 162                 ' last curvature of the section 
 Private Const PM_MAX As Double = 0.9            ' front factor of the kinematic run, at most
 Private Const CHK_TOL As Double = 5             ' kN: pile force from the displacements against the springs below it
 ' model numbering (kin_model.py)
+Private Const HEAD_K As String = "1000000000,1000000000,1000000000,1000000000,1000000000,1000000000"   ' link cap plate - pile head: kN/m, kNm/rad
 Private Const OFF As Double = 0.1
 Private Const SER_AX As Long = 100000
 Private Const SER_PX As Long = 200000
@@ -213,6 +215,7 @@ Private snapName As String, snapDirTxt As String
 Private sNid As Object, sNX() As Double, sNY() As Double, sNZ() As Double, sNN As Long
 Private sEl As Object        ' element id -> Array(type, nodes(), angle, stype, section / thickness, material)
 Private sRigd As Object      ' parsed RIGD table
+Private nHeadLk As Long      ' stiff elastic links cap plate - pile head of the built model
 Private sKazikE As Variant, sCapE As Variant
 Private oX() As Double, oY() As Double          ' node coordinates as read (sNX / sNY of a pier are turned into its frame)
 ' piers of the group (one entry = the typed pile group)
@@ -2612,11 +2615,6 @@ Private Sub BuildKinematic()
             TAdd "PRES", CStr(kk), "{""ITEMS"":[{""ID"":1,""LCNAME"":""" & LC_DL & """,""GROUP_NAME"":"""",""CMD"":""PRES"",""ELEM_TYPE"":""PLATE"",""FACE_EDGE_TYPE"":""FACE"",""DIRECTION"":""LZ"",""FORCES"":[" & JN(cpP(kk)) & ",0,0,0,0]}]}"
         Next kk
         If cpW <> 0 Then TAdd "BODF", "1", "{""LCNAME"":""" & LC_DL & """,""GROUP_NAME"":"""",""FV"":[0,0,-1]}"
-        For p = 1 To nP
-            k = pCap(p)
-            If k <> pHead(p) And undr.Exists(k) Then k = undr(k)          ' under a column: no chain of two rigid links
-            If k <> pHead(p) Then capS(k) = capS(k) & IIf(capS(k) = "", "", ",") & pHead(p)
-        Next p
     Else
         For p = 1 To nP: xc = xc + pX(p) / nP: yc = yc + pY(p) / nP: Next p
         TAdd "NODE", "1", "{""X"":" & JN(xc) & ",""Y"":" & JN(yc) & ",""Z"":" & JN(sNZ(sNid(pHead(1)))) & "}"
@@ -2695,6 +2693,18 @@ Private Sub BuildKinematic()
             End If
         Next s
     Next p
+    ' cap plates to pile heads (owner 2026-12-29, as MIDAS_TEMEL): one stiff elastic link per pile from the plate node above it, also under a column: that
+    ' node stays on the rigid link of the load node, and an elastic link is no second rigid link. Not the type RIGID (about 9E15 N/m): with it the time
+    ' history cases found a singular column node and did not converge (measured 2026-12-29). Last, so the spring links keep their numbers
+    nHeadLk = 0
+    If capPlates Then
+        For p = 1 To nP
+            If pCap(p) <> pHead(p) Then
+                ek = ek + 1: nHeadLk = nHeadLk + 1
+                TAdd "ELNK", CStr(ek), "{""NODE"":[" & pCap(p) & "," & pHead(p) & "],""ANGLE"":0,""LINK"":""GEN"",""R_S"":[false,false,false,false,false,false],""SDR"":[" & HEAD_K & "],""bSHEAR"":true,""DR"":[0.5,0.5],""BNGR_NAME"":""KIN""}"
+            End If
+        Next p
+    End If
     ' material nonlinear only (MATL: no P-delta, measured 2026-12-19). The static cases are only the loads of the time history cases; without NLCT Civil NX shows warning 4024
     TAdd "NLCT", "1", "{""NONLINEAR_TYPE"":""MATL"",""ITERATION_METHOD"":""NEWTON"",""NUMBER_STEPS"":" & nStep & ",""MAX_ITERATIONS"":50," & _
                     """OPT_ENERGY_NORM"":false,""OPT_DISPLACEMENT_NORM"":true,""DISPLACEMENT_NORM"":0.001,""OPT_FORCE_NORM"":false}"
@@ -2709,7 +2719,7 @@ Private Sub BuildKinematic()
     CaseTables
 End Sub
 
-' load node of a pier column as in the inertial model: its place in the frame of the pier, its rigid link to the cap nodes under it (undr: cap node -> load node)
+' load node of a pier column as in the inertial model: its place in the frame of the pier, its rigid link to the cap nodes under it (undr: cap nodes already taken)
 Private Sub ColumnNode(ByVal b As Long, capN As Object, capS As Object, undr As Object)
     Dim it As Variant, q As Variant, f As Double, e As Variant, n As Variant, k As Long, m As Long, cx As Double, cy As Double, x As Double, y As Double
     CheckNo b
@@ -2900,7 +2910,7 @@ Private Sub SendChunked(ByVal ep As String, ByVal body As String)
     Next i
 End Sub
 
-' read back: record counts per table
+' read back: record counts per table, and that every pile head still hangs on its stiff elastic link
 Private Function ReadBackCounts() As String
     Dim t As Variant, resp As String, n As Long, bad As String
     For Each t In Split("NODE,ELEM,CONS,RIGD,MLFC,ELNK,STLD,CNLD,PRES,BODF,SDSP,NLCT,IEHG", ",")
@@ -2908,8 +2918,13 @@ Private Function ReadBackCounts() As String
             If Not Api("GET", "db/" & t, "", resp) Then
                 bad = bad & t & " (no answer) "
             Else
-                n = RecordCount(Compact(resp))
+                resp = Compact(resp)
+                n = RecordCount(resp)
                 If n <> tbl(t).Count Then bad = bad & t & " " & n & "/" & tbl(t).Count & " "
+                If t = "ELNK" Then
+                    n = (Len(resp) - Len(Replace(resp, """LINK"":""GEN""", ""))) \ Len("""LINK"":""GEN""")
+                    If n <> nHeadLk Then bad = bad & "links of the pile heads " & n & "/" & nHeadLk & " "
+                End If
             End If
         End If
     Next t
