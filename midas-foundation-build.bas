@@ -82,6 +82,8 @@ Option Explicit
 '    (one of the lengths), else they stop; the piers built with another length than their own are warned.
 '  Model gate (D1, window field Model): 1 Karma (all rows), 2 Statik (rows not seismic, all on ST), 3 Deprem (seismic
 '  rows only, all on EQ); seismic = the reader's prefix test (name starts TKDY- or H-TKDY-).
+'  Sending (owner 2026-12-31): the whole model as one MCT (TemelMct, doc/IMPORTMXT), the fill as one line per run of plates
+'  and case; tables outside MCT_TABLES by API after it. No MCT (a text it cannot hold, a file refused) = every table by API.
 '  Live gate: SIGN_MEASURED (True since L0 measured BASE_MAP on 2026-11-30); while False OLUSTUR and BUILD stop and
 '  PAYLOAD marks PROVISIONAL.
 '  Mesh size (owner 2026-12-29): window field Temel ag boyu (m); empty = asked, T_AG_BOYU of the group proposed; the scripted
@@ -95,8 +97,9 @@ Option Explicit
 ' ============================================================================
 
 Private Const SCRIPT_ID As String = "midas-foundation-build"
-Private Const SCRIPT_VERSION As String = "2026-12-29a"
-Private Const SCRIPT_CHANGELOG As String = "Pile links: one vertical rigid elastic link (ELNK RIGID) per pile, also under a column (before: rigid links, the piles under a column hung on its load node); pile forces unchanged. Window field Temel ag boyu (empty = asked). New envelopes ENV_STR and ENV_DEP over every pier of the model, beside the ones per pier. Group KAZIK_RJT holds every footing plate on the pile-head square. Mesh: a 45-degree line of a round or oval column that would cut a pile square is left out. " & _
+Private Const SCRIPT_VERSION As String = "2026-12-31a"
+Private Const SCRIPT_CHANGELOG As String = "The model goes to Civil NX as one MCT import (owner 2026-12-31) instead of table by table: the time of a group with many piers was the fill pressure, plates x cases. Loads, cases and envelopes unchanged; project info, colours, envelopes and the boundary assignment by API after it; a file Civil NX refuses is sent table by table as before. " & _
+    "2026-12-29a: Pile links: one vertical rigid elastic link (ELNK RIGID) per pile, also under a column (before: rigid links, the piles under a column hung on its load node); pile forces unchanged. Window field Temel ag boyu (empty = asked). New envelopes ENV_STR and ENV_DEP over every pier of the model, beside the ones per pier. Group KAZIK_RJT holds every footing plate on the pile-head square. Mesh: a 45-degree line of a round or oval column that would cut a pile square is left out. " & _
     "2026-12-21e: Up to 16 kh layers per EK-2 spring group. OVAL columns (owner 2026-12-21): solid, round ends on the longer side, footing mesh lines also at the 45-degree points of the round ends; the other shapes unchanged. " & _
     "2026-12-19a: Run from the project input app, the app gives the file (the Excel file window stays for every other start). 2026-12-18a: Pile length per pier (owner 2026-12-18): T_KAZIK_BOY_AYAK beside T_GRUP_NO, empty = the group's T_KAZIK_BOY; setup 3 builds the picked pier's own length, setups 1 / 2 ask which length when the piers differ (scripted: last argument pileLen, else a stop); payloads as 2026-12-14a when all are empty. 2026-12-14a: kh layers and pile tip kv from the EK-2 spring group of this foundation group (KIN_YAY_GRUBU map, sheet YAY_GRUP); T_ZEMIN_TABAKA / T_KAZIK_UC_KV no longer read; stop when EK-2, the Yay grubu or its block is missing. " & _
     "2026-12-11a: p-y bands from the EK-2 file next to this one (its Kaynak 8'8 row), stop when D / sX / sY differ; 8'8 PY not read. 2026-12-03b: Zemin yaylari 4 = p-y initial (p1 / y1 of the first point with y > 0 of each p-y, t-z and Q-z curve, one set for every model, as MIDAS_KOPRU Yay tipi 1; no y / z needed). 2026-12-03a: Window: Pm shows only where a p-y spring set uses it (PANEL 2026-12-03a). 2026-12-01a: Pm choice (owner 2026-12-01): window field Pm (Kazik), 1 Satir (gercek) = the row factors from the front as before, 2 Ortalama = one typed Pm X / Pm Y of the PY band (block A, Ort.) on every pile; p-y springs: window field Zemin yaylari (1 Dogrusal = 2026-11-30a, 2 p-y: static kh + EQ secant, 3 p-y: static and EQ secant) from the PY sheet: nearest curve, row factors from the front, t-z shaft, Q-z tip; Karma with two spring sets YAY_ST / YAY_EQ (measured live on scratch models)"
@@ -123,6 +126,8 @@ Private Const PILE0 As Long = 14000
 Private Const GRAV_STYP As Double = 9.806
 Private Const CHUNK As Long = 300
 Private Const PRES_BYTES As Long = 400000     ' PRES request size (R3: about 0.4 MB, the largest measured; raise after M5)
+' tables the one MCT holds (owner 2026-12-31); PJCF, colours, LCOM-GEN and BCCT go by API after the import
+Private Const MCT_TABLES As String = "|UNIT|STYP|MATL|SECT|THIK|NODE|ELEM|GRUP|BNGR|LDGR|NSPR|RIGD|ELNK|SECF|STLD|BODF|CNLD|PRES|"
 Private Const PROG_BAR_WIDTH As Long = 24
 Private Const EPS As Double = 0.000001
 Private Const LTOL As Double = 0.0005          ' node on an outline (keys are rounded to 0.1 mm)
@@ -245,6 +250,8 @@ Private payloads As Collection
 Private progStep As Long, progTotal As Long
 Private nGrupW As Long, nBodfW As Long, nCnldN As Long, nCnldI As Long, nPresE As Long, nPresI As Long, nPresReq As Long, nSeisW As Long, nEnvW As Long, nEnvMemW As Long
 Private nShared As Long, shNm(1 To 4) As String, shEQ(1 To 4) As Boolean, shDC(1 To 4) As Boolean, nCombW As Long, nCombMemW As Long
+Private prLc() As String, prVal() As Double, nPr As Long   ' fill pressure per load case, the same on every fill plate
+Private mctBuf() As String, mctCnt As Long, mctBad As String
 Private apF() As Double, prepSec As Double, outBytes As Double, presBytes As Double, maxReq As Double
 
 ' ============================================================================
@@ -2225,13 +2232,14 @@ Private Sub BuildPayloads()
     Next c
     If nb > 0 Then Add "db/CNLD", "{""Assign"":{" & SbJoin(buf, nb) & "}}"
     ' fill (F13 c): the same items on every fill plate, so they are written once and repeated; cut by size (R3)
-    ReDim items(1 To nCase + 4): nIt = 0
+    ReDim items(1 To nCase + 4): ReDim prLc(1 To nCase + 4): ReDim prVal(1 To nCase + 4): nIt = 0
     For m = 1 To nCase
         pEV = -FacEV(m) * hFill * gFill
         If Abs(pEV) > EPS And nFillPl > 0 Then
             If ldSetup <> 2 Then
                 nIt = nIt + 1
                 items(nIt) = PresItem(nIt, csName(m), "EV", pEV)
+                prLc(nIt) = csName(m): prVal(nIt) = pEV
             End If
             apF(m, 3) = apF(m, 3) + pEV * fillA
             apF(m, 4) = apF(m, 4) + pEV * fillAy: apF(m, 5) = apF(m, 5) - pEV * fillAx
@@ -2242,8 +2250,10 @@ Private Sub BuildPayloads()
         If Not shDC(i) Then
             nIt = nIt + 1
             items(nIt) = PresItem(nIt, shNm(i), "EV", -hFill * gFill)
+            prLc(nIt) = shNm(i): prVal(nIt) = -hFill * gFill
         End If
     Next i
+    nPr = nIt
     If nIt > 0 Then
         it = SbJoin(items, nIt)
         ReDim buf(1 To 64): nb = 0: curLen = 0
@@ -2459,7 +2469,7 @@ End Sub
 
 ' dry run: NNN_<table>.json (numbered from 000, R3) and summary.txt
 Private Sub WritePayloads(ByVal dirPath As String)
-    Dim i As Long, p As Variant, t0 As Double, ws As Double
+    Dim i As Long, p As Variant, t0 As Double, ws As Double, mct As String, why As String
     t0 = Timer
     MakeDir dirPath
     outBytes = 0: presBytes = 0: maxReq = 0
@@ -2470,6 +2480,8 @@ Private Sub WritePayloads(ByVal dirPath As String)
         If p(1) = "db/PRES" Then presBytes = presBytes + Len(CStr(p(2)))
         If Len(CStr(p(2))) > maxReq Then maxReq = Len(CStr(p(2)))
     Next i
+    mct = TemelMct(why)
+    If mct <> "" Then WriteText dirPath & "\TEMEL_whole.mct", mct Else WriteText dirPath & "\TEMEL_whole_FALLBACK.txt", why
     ws = Timer - t0
     If ws < 0 Then ws = ws + 86400#
     WriteText dirPath & "\summary.txt", Summary(True) & "Dry run: payloads built in " & Format(prepSec, "0.0") & " s, written in " & Format(ws, "0.0") & " s (" & payloads.Count & " files)." & vbCrLf
@@ -2479,28 +2491,74 @@ End Sub
 '  send and check (live; blocked while SIGN_MEASURED is False)
 ' ============================================================================
 Private Function SendAll(Optional ByVal saveModel As Boolean = True) As String
-    Dim rep As String, i As Long, p As Variant, resp As String, t0 As Single, cleanRep As String
+    Dim rep As String, i As Long, p As Variant, resp As String, t0 As Single, cleanRep As String, mct As String, why As String, mctPath As String, mctNote As String, nApi As Long, tImp As Single, pjOld As String, rest As String, okImp As Boolean
     t0 = Timer
     If Not GetKey() Then SendAll = "FAIL: no MAPI key.": Exit Function
     McCloseHttp
     If Not Api("GET", "db/NODE", "", resp) Then SendAll = "FAIL: Civil NX does not answer (db/NODE): " & Left$(resp, 300): Exit Function
     If Not ModelOk(rep) Then SendAll = rep: Exit Function
     rep = ""
-    If ModelIsEmpty() Then
-        ProgReset 1 + payloads.Count + 8
+    mct = TemelMct(why)
+    For i = 1 To payloads.Count
+        If mct = "" Or Not InMct(CStr(payloads(i)(1))) Then nApi = nApi + 1
+    Next i
+    If mct <> "" Then
+        ProgReset 3 + nApi + 8
+        cleanRep = "No clean pass: the MCT import replaces the open model."
+    ElseIf ModelIsEmpty() Then
+        ProgReset 2 + nApi + 8
         cleanRep = "Clean pass skipped: the open model is empty."
     Else
-        ProgReset 2 * (UBound(CleanTables()) + 1) + 1 + payloads.Count + 8
+        ProgReset 2 * (UBound(CleanTables()) + 1) + 2 + nApi + 8
         cleanRep = CleanModel()
     End If
     If Left$(cleanRep, 7) = "STOPPED" Then SendAll = cleanRep & vbCrLf & "Nothing was written.": Exit Function
+    ' doc/IMPORTMXT replaces the whole model, so it runs before every table sent by API
+    If mct <> "" Then
+        mctPath = Environ$("TEMP") & "\midas_temel.mct"
+        WriteText mctPath, mct
+        If Not Api("GET", "db/PJCF", "", pjOld) Then pjOld = ""
+        Prog "whole model (one MCT import, " & Format$(Len(mct) / 1024#, "0") & " kB)"
+        tImp = Timer
+        okImp = McApi("POST", "doc/IMPORTMXT", "{""Argument"":" & QS(mctPath) & "}", resp, 1, 3600000)
+        If okImp Then
+            Prog "check that nothing of the old model is left"
+            rest = LeftOver()
+            If rest <> "" Then
+                ProgReset 2 * (UBound(CleanTables()) + 1) + 3 + nApi + 8
+                cleanRep = CleanModel()
+                If Left$(cleanRep, 7) = "STOPPED" Then SendAll = cleanRep & vbCrLf & "Model is incomplete; nothing saved.": Exit Function
+                cleanRep = "The first import left records of the old model (" & rest & "): cleaned and imported again. " & cleanRep
+                Prog "whole model (second MCT import)"
+                okImp = McApi("POST", "doc/IMPORTMXT", "{""Argument"":" & QS(mctPath) & "}", resp, 1, 3600000)
+            End If
+        End If
+        If okImp Then
+            mctNote = "Whole model by one MCT import (" & Format$(SecSince(tImp), "0") & " s), " & nApi & " tables by API after it."
+            PjBack pjOld
+        ElseIf McStatus() = 400 Then
+            ' the file was refused: every table by API, as before 2026-12-31
+            mctNote = "The MCT import was refused (" & mctPath & "): " & Left$(resp, 200) & vbCrLf & "Every table was sent by API."
+            mct = ""
+            ProgReset 2 * (UBound(CleanTables()) + 1) + 1 + payloads.Count + 8
+            cleanRep = CleanModel()
+            If Left$(cleanRep, 7) = "STOPPED" Then SendAll = mctNote & vbCrLf & cleanRep & vbCrLf & "Model is incomplete; nothing saved.": Exit Function
+        Else
+            SendAll = cleanRep & vbCrLf & "FAIL: MCT import of the whole model (" & mctPath & "): " & Left$(resp, 300) & vbCrLf & "Model is incomplete; nothing saved."
+            Exit Function
+        End If
+    Else
+        mctNote = "No MCT (" & why & "): every table was sent by API."
+    End If
     For i = 1 To payloads.Count
         p = payloads(i)
+        If mct <> "" And InMct(CStr(p(1))) Then GoTo NextTable
         Prog "table " & i & "/" & payloads.Count & "  " & p(1) & "  " & Format$(Len(CStr(p(2))) / 1024#, "0") & " kB"
         If Not Api(CStr(p(0)), CStr(p(1)), CStr(p(2)), resp) Then
             SendAll = cleanRep & vbCrLf & "FAIL at step " & i & " (" & p(1) & "):" & vbCrLf & Left$(resp, 600) & vbCrLf & vbCrLf & "Model is incomplete; nothing saved."
             Exit Function
         End If
+NextTable:
     Next i
     rep = ReadBack()
     Prog "save"
@@ -2514,7 +2572,316 @@ Private Function SendAll(Optional ByVal saveModel As Boolean = True) As String
         rep = rep & "FAIL save: " & Left$(resp, 300) & vbCrLf
     End If
     If warnText <> "" Then rep = rep & "WARNINGS:" & vbCrLf & warnText
-    SendAll = cleanRep & vbCrLf & "All " & payloads.Count & " tables sent (" & Format(Timer - t0, "0") & " s)." & vbCrLf & rep & vbCrLf & AppliedTable() & vbCrLf & OpenItems() & vbCrLf & SCRIPT_ID & " " & SCRIPT_VERSION & ", group " & grpNo & " " & grpName
+    SendAll = cleanRep & vbCrLf & mctNote & vbCrLf & "All " & payloads.Count & " tables sent (" & Format(SecSince(t0), "0") & " s)." & vbCrLf & rep & vbCrLf & AppliedTable() & vbCrLf & OpenItems() & vbCrLf & SCRIPT_ID & " " & SCRIPT_VERSION & ", group " & grpNo & " " & grpName
+End Function
+
+Private Function SecSince(ByVal t0 As Single) As Double
+    SecSince = Timer - t0
+    If SecSince < 0 Then SecSince = SecSince + 86400#
+End Function
+
+' tables the MCT does not hold must be empty after the import, else a part of the old model is still there; the counts of the
+' tables it holds are checked by the read-back
+Private Function LeftOver() As String
+    Dim t As Variant, resp As String
+    For Each t In CleanTables()
+        If Not InMct("db/" & t) Then
+            If Not Api("GET", "db/" & t, "", resp) Then
+                LeftOver = LeftOver & IIf(LeftOver = "", "", ", ") & t & " not readable"
+            ElseIf TableHasRecords(resp, CStr(t)) Then
+                LeftOver = LeftOver & IIf(LeftOver = "", "", ", ") & t
+            End If
+        End If
+    Next t
+End Function
+
+' the import blanks the project info: the texts that stood there (address, ...) are written back before the macro's own ones
+Private Sub PjBack(ByVal raw As String)
+    Dim root As Object, r As Object, k As Variant, s As String, resp As String
+    On Error GoTo Quit
+    Set root = ParseJson(raw)
+    If root Is Nothing Then Exit Sub
+    If Not root.Exists("PJCF") Then Exit Sub
+    Set r = root("PJCF")("1")
+    For Each k In r.Keys
+        If VarType(r(k)) = vbString And InStr("|FILE_NAME|DIR|FILE_SIZE|CREATED|MODIFIED|", "|" & k & "|") = 0 Then s = s & IIf(s = "", "", ",") & QS(CStr(k)) & ":" & QS(CStr(r(k)))
+    Next k
+    If s <> "" Then Call Api("PUT", "db/PJCF", "{""Assign"":{""1"":{" & s & "}}}", resp)
+Quit:
+End Sub
+
+Private Function InMct(ByVal ep As String) As Boolean
+    InMct = InStr(MCT_TABLES, "|" & Mid$(ep, 4) & "|") > 0
+End Function
+
+' ---------------------------------------------------------------------------
+'  the whole model as one MCT (owner 2026-12-31), record forms of the Civil NX
+'  exports models/MCT/ALT_1AS_T_P1.mct and 1AS_KA1_K.mct; every table but PRES is
+'  written from its payload, the fill from prLc / prVal. A record the writer
+'  does not know -> "" and the reason in why (then every table goes by API).
+' ---------------------------------------------------------------------------
+Private Sub MctLine(ByVal s As String)
+    If mctCnt > UBound(mctBuf) Then ReDim Preserve mctBuf(0 To 2 * UBound(mctBuf) + 1)
+    mctBuf(mctCnt) = s: mctCnt = mctCnt + 1
+End Sub
+
+' a long line broken at spaces with " \" (as Civil NX exports groups)
+Private Sub MctLong(ByVal s As String)
+    Dim cut As Long
+    Do While Len(s) > 100
+        cut = InStrRev(s, " ", 100)
+        If cut <= 9 Then cut = InStr(101, s, " ")
+        If cut = 0 Then Exit Do
+        MctLine Left$(s, cut - 1) & " \"
+        s = "        " & Mid$(s, cut + 1)
+    Loop
+    MctLine s
+End Sub
+
+Private Function MctN(ByVal v As Variant) As String
+    If VarType(v) = vbBoolean Then MctN = IIf(v, "YES", "NO") Else MctN = JN(CDbl(v))
+End Function
+
+' a name inside an MCT line: a comma, a semicolon or a letter outside ASCII would break the record
+Private Function MctT(ByVal v As Variant) As String
+    Dim i As Long, c As Long
+    MctT = CStr(v)
+    For i = 1 To Len(MctT)
+        c = AscW(Mid$(MctT, i, 1)) And &HFFFF&
+        If c < 32 Or c > 126 Or c = 44 Or c = 59 Then mctBad = "the name '" & MctT & "' cannot stand in an MCT": Exit Function
+    Next i
+End Function
+
+' every value of an array field, ", " before each one
+Private Function MctAll(ByVal r As Object, ByVal f As String) As String
+    Dim a As Variant, i As Long
+    a = r(f)
+    For i = LBound(a) To UBound(a): MctAll = MctAll & ", " & MctN(a(i)): Next i
+End Function
+
+' the first n values of an array field, ", " before each one
+Private Function MctFirst(ByVal r As Object, ByVal f As String, ByVal n As Long) As String
+    Dim a As Variant, i As Long
+    a = r(f)
+    For i = LBound(a) To LBound(a) + n - 1: MctFirst = MctFirst & ", " & MctN(a(i)): Next i
+End Function
+
+' node / element numbers as MCT ranges, a space between: 1to790 791to1318by17 1320
+Private Function MctRng(ByVal arr As Variant) As String
+    Dim a() As Long, n As Long, i As Long, j As Long, t As Long, st As Long, o As String
+    If Not IsArray(arr) Then Exit Function
+    n = UBound(arr) - LBound(arr) + 1
+    If n < 1 Then Exit Function
+    ReDim a(1 To n)
+    For i = 1 To n: a(i) = CLng(arr(LBound(arr) + i - 1)): Next i
+    For i = 2 To n                                  ' insertion sort: the lists come nearly sorted
+        t = a(i): j = i - 1
+        Do While j >= 1
+            If a(j) <= t Then Exit Do
+            a(j + 1) = a(j): j = j - 1
+        Loop
+        a(j + 1) = t
+    Next i
+    i = 1
+    Do While i <= n
+        j = i
+        If i + 2 <= n Then
+            st = a(i + 1) - a(i)
+            Do While j < n
+                If a(j + 1) - a(j) <> st Then Exit Do
+                j = j + 1
+            Loop
+        End If
+        If j - i >= 2 Then
+            o = o & " " & a(i) & "to" & a(j) & IIf(st = 1, "", "by" & st)
+            i = j + 1
+        Else
+            o = o & " " & a(i)
+            i = i + 1
+        End If
+    Loop
+    MctRng = Mid$(o, 2)
+End Function
+
+Private Function TemelMct(ByRef why As String) As String
+    Dim tabs As Object, i As Long, j As Long, n As Long, p As Variant, t As String, d As Object, asg As Object, td As Object, k As Variant, r As Object, b As Object, x As Object
+    Dim a As Variant, s As String, v As Variant, lc As String, sw As Object, nl As Object, pr As Object, c As Collection, fp() As Long, runs As Variant
+    why = "": mctBad = ""
+    Set tabs = CreateObject("Scripting.Dictionary")
+    For i = 1 To payloads.Count
+        p = payloads(i): t = Mid$(CStr(p(1)), 4)
+        If t <> "PRES" And InMct(CStr(p(1))) Then
+            Set d = ParseJson(CStr(p(2)))
+            If d Is Nothing Then why = "payload " & i & " (" & t & ") does not parse": Exit Function
+            If Not tabs.Exists(t) Then tabs.Add t, CreateObject("Scripting.Dictionary")
+            Set td = tabs(t): Set asg = d("Assign")
+            For Each k In asg.Keys: Set td(k) = asg(k): Next k
+        End If
+    Next i
+    For Each v In Array("UNIT", "STYP", "MATL", "SECT", "THIK", "NODE", "ELEM", "GRUP", "BNGR", "LDGR", "NSPR", "RIGD", "ELNK", "SECF", "STLD")
+        If Not tabs.Exists(v) Then why = "no " & v & " table": Exit Function
+    Next v
+    ReDim mctBuf(0 To 16383): mctCnt = 0
+
+    Set r = tabs("UNIT")("1")
+    MctLine "*UNIT    ; Unit System": MctLine "   " & r("FORCE") & ", " & r("DIST") & ", " & r("HEAT") & ", " & r("TEMPER")
+    Set r = tabs("STYP")("1")
+    ' columns of the exports: iSTYP, iMASS, iSMAS, bMASSOFFSET, bSELFWEIGHT, GRAV, TEMPER, bALIGNBEAM, bALIGNSLAB, bROTRIGID, nMassAtNode;
+    ' measured 2026-12-31: the fourth column is the opposite of the API field bMASSOFFSET (API false = YES)
+    MctLine "*STRUCTYPE    ; Structure Type"
+    MctLine "   " & MctN(r("STYP")) & ", " & MctN(r("MASS")) & ", " & MctN(r("SMASS")) & ", " & IIf(r("bMASSOFFSET"), "NO", "YES") & ", " & MctN(r("bSELFWEIGHT")) & ", " & _
+            MctN(r("GRAV")) & ", " & MctN(r("TEMP")) & ", " & MctN(r("bALIGNBEAM")) & ", " & MctN(r("bALIGNSLAB")) & ", NO, 1"
+    MctLine "*NODE    ; Nodes"
+    Set td = tabs("NODE")
+    For Each k In td.Keys
+        Set r = td(k): MctLine "   " & k & ", " & MctN(r("X")) & ", " & MctN(r("Y")) & ", " & MctN(r("Z"))
+    Next k
+    MctLine "*ELEMENT    ; Elements"
+    Set td = tabs("ELEM")
+    For Each k In td.Keys
+        Set r = td(k)
+        Select Case r("TYPE")
+            Case "BEAM": MctLine "   " & k & ", BEAM, " & MctN(r("MATL")) & ", " & MctN(r("SECT")) & MctFirst(r, "NODE", 2) & ", " & MctN(r("ANGLE")) & ", " & MctN(r("STYPE"))
+            Case "PLATE": MctLine "   " & k & ", PLATE, " & MctN(r("MATL")) & ", " & MctN(r("SECT")) & MctFirst(r, "NODE", 4) & ", " & MctN(r("STYPE")) & ", 0"
+            Case Else: why = "element " & k & " type " & r("TYPE"): Exit Function
+        End Select
+    Next k
+    MctLine "*GROUP    ; Group"
+    Set td = tabs("GRUP")
+    For Each k In td.Keys
+        Set r = td(k): MctLong "   " & MctT(r("NAME")) & ", " & MctRng(r("N_LIST")) & ", " & MctRng(r("E_LIST")) & ", " & MctN(r("P_TYPE"))
+    Next k
+    MctLine "*BNDR-GROUP    ; Boundary Group"
+    Set td = tabs("BNGR")
+    For Each k In td.Keys
+        Set r = td(k): MctLine "   " & MctT(r("NAME")) & ", " & MctN(r("AUTOTYPE"))
+    Next k
+    MctLine "*LOAD-GROUP    ; Load Group"
+    Set td = tabs("LDGR")
+    For Each k In td.Keys
+        Set r = td(k): MctLine "   " & MctT(r("NAME"))
+    Next k
+    MctLine "*MATERIAL    ; Material"
+    Set td = tabs("MATL")
+    For Each k In td.Keys
+        Set r = td(k): a = r("PARAM"): Set x = a(LBound(a))
+        If CLng(x("P_TYPE")) <> 2 Then why = "material " & k & " P_TYPE " & x("P_TYPE"): Exit Function
+        MctLine "   " & k & ", " & r("TYPE") & ", " & MctT(r("NAME")) & ", " & MctN(r("HE_SPEC")) & ", " & MctN(r("HE_COND")) & ", , C, " & MctN(r("bMASS_DENS")) & ", " & MctN(r("DAMP_RAT")) & _
+                ", 2, " & MctN(x("ELAST")) & ", " & MctN(x("POISN")) & ", " & MctN(x("THERMAL")) & ", " & MctN(x("DEN")) & ", 0"
+    Next k
+    MctLine "*SECTION    ; Section"
+    Set td = tabs("SECT")
+    For Each k In td.Keys
+        Set r = td(k)
+        If r("SECTTYPE") <> "DBUSER" Then why = "section " & k & " type " & r("SECTTYPE"): Exit Function
+        Set b = r("SECT_BEFORE"): Set x = b("SECT_I")
+        MctLine "   " & k & ", DBUSER, " & MctT(r("SECT_NAME")) & ", " & b("OFFSET_PT") & ", " & MctN(b("OFFSET_CENTER")) & ", " & MctN(b("USER_OFFSET_REF")) & ", " & _
+            MctN(b("HORZ_OFFSET_OPT")) & ", " & MctN(b("USERDEF_OFFSET_YI")) & ", " & MctN(b("VERT_OFFSET_OPT")) & ", " & MctN(b("USERDEF_OFFSET_ZI")) & ", " & _
+            MctN(b("USE_SHEAR_DEFORM")) & ", " & MctN(b("USE_WARPING_EFFECT")) & ", " & b("SHAPE") & ", " & MctN(b("DATATYPE")) & MctAll(x, "vSIZE")
+    Next k
+    MctLine "*THICKNESS    ; Thickness"
+    Set td = tabs("THIK")
+    For Each k In td.Keys
+        Set r = td(k)
+        If r("TYPE") <> "VALUE" Or CBool(r("bINOUT")) Or CDbl(r("OFFSET")) <> 0 Then why = "thickness " & k & " form": Exit Function
+        MctLine "   " & k & ", VALUE, " & MctT(r("NAME")) & ", YES, " & MctN(r("T_IN")) & ", 0, NO, -1, 0"
+    Next k
+    MctLine "*STLDCASE    ; Static Load Cases"
+    Set td = tabs("STLD")
+    For Each k In td.Keys
+        Set r = td(k): MctLine "   " & MctT(r("NAME")) & ", " & r("TYPE") & ", "
+    Next k
+    MctLine "*SPRING    ; Point Spring Supports"
+    Set td = tabs("NSPR")
+    For Each k In td.Keys
+        Set r = td(k): a = r("ITEMS")
+        For j = LBound(a) To UBound(a)
+            Set x = a(j)
+            If x("TYPE") <> "LINEAR" Then why = "spring " & k & " type " & x("TYPE"): Exit Function
+            MctLine "   " & k & ", LINEAR" & MctAll(x, "F_S") & MctAll(x, "SDR") & ", " & MctN(x("DAMPING")) & MctAll(x, "Cr") & ", " & MctT(x("GROUP_NAME")) & ", " & MctN(x("FormType")) & ", " & MctN(x("EFFAREA")) & MctAll(x, "DK")
+        Next j
+    Next k
+    MctLine "*ELASTICLINK    ; Elastic Link"
+    Set td = tabs("ELNK")
+    For Each k In td.Keys
+        Set r = td(k)
+        If r("LINK") <> "RIGID" Then why = "elastic link " & k & " type " & r("LINK"): Exit Function
+        MctLine "   " & k & MctFirst(r, "NODE", 2) & ", RIGID, " & MctN(r("ANGLE")) & ", NO, 0, 0, " & MctT(r("BNGR_NAME"))
+    Next k
+    MctLine "*RIGIDLINK    ; Rigid Link"
+    Set td = tabs("RIGD")
+    For Each k In td.Keys
+        Set r = td(k): a = r("ITEMS")
+        For j = LBound(a) To UBound(a)
+            Set x = a(j): MctLong "   " & k & ", " & MctN(x("DOF")) & ", " & MctRng(x("S_NODE")) & ", " & MctT(x("GROUP_NAME"))
+        Next j
+    Next k
+    MctLine "*SECT-SCALE    ; Section Stiffness Scale Factor"
+    Set td = tabs("SECF")
+    For Each k In td.Keys
+        Set r = td(k): a = r("ITEMS")
+        For j = LBound(a) To UBound(a)
+            Set x = a(j)
+            If CBool(x("bDiffIJ")) Then why = "section factor " & k & " differs at I and J": Exit Function
+            MctLine "   " & k & ", " & MctN(x("AREA_SF")) & ", " & MctN(x("ASY_SF")) & ", " & MctN(x("ASZ_SF")) & ", " & MctN(x("IXX_SF")) & ", " & MctN(x("IYY_SF")) & ", " & MctN(x("IZZ_SF")) & ", " & _
+                    MctN(x("WGT_SF")) & ", " & MctT(x("GROUP_NAME")) & ", " & MctN(x("IPART")) & ", NO"
+        Next j
+    Next k
+    ' loads, one block per case: self weight, column forces, fill
+    Set sw = CreateObject("Scripting.Dictionary"): Set nl = CreateObject("Scripting.Dictionary"): Set pr = CreateObject("Scripting.Dictionary")
+    If tabs.Exists("BODF") Then
+        Set td = tabs("BODF")
+        For Each k In td.Keys
+            Set r = td(k)
+            If sw.Exists(r("LCNAME")) Then why = "two self-weight records in " & r("LCNAME"): Exit Function
+            sw(r("LCNAME")) = "   " & Mid$(MctAll(r, "FV"), 3) & ", " & MctT(r("GROUP_NAME"))
+        Next k
+    End If
+    If tabs.Exists("CNLD") Then
+        Set td = tabs("CNLD")
+        For Each k In td.Keys
+            Set r = td(k): a = r("ITEMS")
+            For j = LBound(a) To UBound(a)
+                Set x = a(j)
+                If Not nl.Exists(x("LCNAME")) Then nl.Add x("LCNAME"), New Collection
+                Set c = nl(x("LCNAME"))
+                c.Add "   " & k & ", " & MctN(x("FX")) & ", " & MctN(x("FY")) & ", " & MctN(x("FZ")) & ", " & MctN(x("MX")) & ", " & MctN(x("MY")) & ", " & MctN(x("MZ")) & ", " & MctT(x("GROUP_NAME")) & ", "
+            Next j
+        Next k
+    End If
+    If nPr > 0 And nPresE > 0 Then
+        ReDim fp(1 To nPresE)
+        For i = 1 To nPlate
+            If FillPlate(i) Then n = n + 1: fp(n) = eId(i)
+        Next i
+        runs = Split(MctRng(fp), " ")
+        For i = 1 To nPr: pr(prLc(i)) = prVal(i): Next i
+        If pr.Count <> nPr Then why = "two fill pressures in one case": Exit Function
+    End If
+    Set td = tabs("STLD")
+    For Each k In td.Keys
+        lc = td(k)("NAME")
+        If sw.Exists(lc) Or nl.Exists(lc) Or pr.Exists(lc) Then
+            MctLine "*USE-STLD, " & lc
+            If sw.Exists(lc) Then MctLine "*SELFWEIGHT    ; Self Weight": MctLine CStr(sw(lc))
+            If nl.Exists(lc) Then
+                MctLine "*CONLOAD    ; Nodal Loads"
+                Set c = nl(lc)
+                For j = 1 To c.Count: MctLine CStr(c(j)): Next j
+            End If
+            If pr.Exists(lc) Then
+                MctLine "*PRESSURE    ; Pressure Loads"
+                For Each v In runs
+                    MctLine "   " & v & ", PRES , PLATE, FACE, LZ, 0, 0, 0, NO, " & JN(CDbl(pr(lc))) & ", 0, 0, 0, 0, EV, 0"
+                Next v
+            End If
+        End If
+    Next k
+    MctLine "*ENDDATA"
+    If mctBad <> "" Then why = mctBad: Exit Function
+    ReDim Preserve mctBuf(0 To mctCnt - 1)
+    TemelMct = Join(mctBuf, vbCrLf) & vbCrLf
+    Erase mctBuf
 End Function
 
 ' read back every table written and compare counts and key values; any FAIL = the model is not saved
@@ -2846,6 +3213,7 @@ Private Function Summary(ByVal full As Boolean) As String
     If nLeft > 0 Then s = s & "Rows of an unknown class left out: " & nLeft & ": " & leftL & vbCrLf
     s = s & "Factors T_YUK_KATSAYI (DC / EV): "
     For k = 1 To 6: s = s & ClassName(k) & " " & JN(facT(1, k)) & " / " & JN(facT(2, k)) & IIf(k < 6, ", ", vbCrLf): Next k
+    s = s & "Sent as one MCT import, project info, colours, envelopes and boundary assignment by API after it (table by table when Civil NX refuses the file)" & vbCrLf
     s = s & "Payload: " & payloads.Count & " tables; PRES " & nPresE & " plates x " & IIf(nPresE > 0, nPresI \ nPresE, 0) & " = " & nPresI & " items in " & nPresReq & " request(s)" & _
         IIf(outBytes > 0, ", " & Format(presBytes / 1048576#, "0.00") & " MB; all tables " & Format(outBytes / 1048576#, "0.00") & " MB, largest request " & Format(maxReq / 1048576#, "0.000") & " MB", "") & vbCrLf
     s = s & "Reader limits: GSD rows with all heads " & nP * nCase & " / " & GSD_MAX & IIf(nP * nCase > GSD_MAX, " (over: pick elements in the GSD read)", "") & "; pile rows " & nP * nIn & " / " & PILE_ROWS_MAX & IIf(nP * nIn > PILE_ROWS_MAX, " (over)", "") & vbCrLf

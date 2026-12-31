@@ -8,8 +8,8 @@ Option Explicit
 ' ============================================================================
 
 Private Const SCRIPT_ID As String = "manuals"
-Private Const SCRIPT_VERSION As String = "2026-12-31b"
-Private Const SCRIPT_CHANGELOG As String = "2026-12-31b: TEMEL_GRUP 2026-12-31a: Temel tesirleri takes groups with more than 8 piers. 2026-12-31a: new page MIDAS_ITME 2026-12-31b, pushover of one pier (chapter 9.6); MIDAS_TEMEL 2026-12-29a: each pile on its own vertical link. 2026-12-29a: MIDAS_OA_SEKIL 2026-12-29a: axial figure of a pier with one column shows the Min side of the envelope only. 2026-12-28a: MIDAS_KOPRU 2026-12-28b: combination IVME/FREN is an envelope on one track, braking + traction on two tracks. 2026-12-24a: MIDAS_KAZIK 2026-12-22a: the dead load shears and moments of the kinematic file go to M_KIN_OLU, an older file stops; MIDAS_KOPRU 2026-12-24a: version only. 2026-12-22b: EK2 page: sheet YAY_INPUT, the table of the linear springs (EK2_YAY 2026-12-22a), and the button that clears the nonlinear springs. 2026-12-22a: MIDAS_KOPRU 2026-12-22b: combined RTI runs of the live load list (full, small model, short) and how MIDAS_RTI 2026-12-22a reads them, page 3 drawn by the macro."
+Private Const SCRIPT_VERSION As String = "2026-12-31c"
+Private Const SCRIPT_CHANGELOG As String = "2026-12-31c: MIDAS_TEMEL 2026-12-31a: the foundation model is sent as one MCT import. 2026-12-31b: TEMEL_GRUP 2026-12-31a: Temel tesirleri takes groups with more than 8 piers. 2026-12-31a: new page MIDAS_ITME 2026-12-31b, pushover of one pier (chapter 9.6); MIDAS_TEMEL 2026-12-29a: each pile on its own vertical link. 2026-12-29a: MIDAS_OA_SEKIL 2026-12-29a: axial figure of a pier with one column shows the Min side of the envelope only. 2026-12-28a: MIDAS_KOPRU 2026-12-28b: combination IVME/FREN is an envelope on one track, braking + traction on two tracks. 2026-12-24a: MIDAS_KAZIK 2026-12-22a: the dead load shears and moments of the kinematic file go to M_KIN_OLU, an older file stops; MIDAS_KOPRU 2026-12-24a: version only. 2026-12-22b: EK2 page: sheet YAY_INPUT, the table of the linear springs (EK2_YAY 2026-12-22a), and the button that clears the nonlinear springs."
 
 Public Sub KILAVUZ_AC()
     Dim d As String
@@ -3627,7 +3627,10 @@ Private Function P8_1() As String
     s = s & "</ul>" & vbLf
     s = s & "</li>" & vbLf
     s = s & "<li><a href=""#4-inputs"">4. Inputs</a></li>" & vbLf
-    s = s & "<li><a href=""#5-what-it-builds"">5. What it builds</a></li>" & vbLf
+    s = s & "<li><a href=""#5-what-it-builds"">5. What it builds</a><ul>" & vbLf
+    s = s & "<li><a href=""#how-it-is-sent"">How it is sent</a></li>" & vbLf
+    s = s & "</ul>" & vbLf
+    s = s & "</li>" & vbLf
     s = s & "<li><a href=""#6-stops-and-warnings"">6. Stops and warnings</a></li>" & vbLf
     s = s & "<li><a href=""#7-sign-map"">7. Sign map</a></li>" & vbLf
     s = s & "<li><a href=""#8-not-run-yet"">8. Not run yet</a></li>" & vbLf
@@ -3635,7 +3638,7 @@ Private Function P8_1() As String
     s = s & "</nav>" & vbLf
     s = s & "<main>" & vbLf
     s = s & "<h1 id=""midas_temel-reference-manual"">MIDAS_TEMEL - reference manual</h1>" & vbLf
-    s = s & "<p>Macro <code>scripts/midas/MIDAS_TEMEL.bas</code>, version <strong>2026-12-29a</strong> (SCRIPT_ID <code>midas-foundation-build</code>)." & vbLf
+    s = s & "<p>Macro <code>scripts/midas/MIDAS_TEMEL.bas</code>, version <strong>2026-12-31a</strong> (SCRIPT_ID <code>midas-foundation-build</code>)." & vbLf
     s = s & "It builds the piled foundation model of <strong>one foundation group</strong> (footing, piles, pile springs, the" & vbLf
     s = s & "column forces of every pier of the group as load cases) in <strong>MIDAS Civil NX</strong> through the MAPI REST API." & vbLf
     s = s & "You run it from <code>global/8'8_GEN_XXXXX_ALT_T_1AS.xlsm</code>, from the <strong>MAKROLAR</strong> window, group" & vbLf
@@ -3675,7 +3678,7 @@ Private Function P8_1() As String
     s = s & "</tr>" & vbLf
     s = s & "<tr>" & vbLf
     s = s & "<td><code>MIDAS_TEMEL_PAYLOAD outDir [, modelKind [, grp [, loadSetup [, critPier [, springGate [, pmMode]]]]]]</code></td>" & vbLf
-    s = s & "<td>Dry run: no HTTP. Writes <code>NNN_&lt;table&gt;.json</code> and <code>summary.txt</code></td>" & vbLf
+    s = s & "<td>Dry run: no HTTP. Writes <code>NNN_&lt;table&gt;.json</code>, <code>summary.txt</code> and the MCT of the build, <code>TEMEL_whole.mct</code></td>" & vbLf
     s = s & "</tr>" & vbLf
     s = s & "<tr>" & vbLf
     s = s & "<td><code>MIDAS_TEMEL_BUILD reportFile, apiKey [, saveModel [, modelKind [, grp [, loadSetup [, critPier [, springGate [, pmMode]]]]]]]</code></td>" & vbLf
@@ -3738,7 +3741,7 @@ Private Function P8_1() As String
     s = s & "<tbody>" & vbLf
     s = s & "<tr>" & vbLf
     s = s & "<td>1 <code>T&#252;m ayaklar, ayr&#305; dolgu</code></td>" & vbLf
-    s = s & "<td>Every row of every pier is one factored load case with its own self weight and fill. Heavy for a group with many piers</td>" & vbLf
+    s = s & "<td>Every row of every pier is one factored load case with its own self weight and fill. A group of 9 piers (396 cases) is built in about 1 minute</td>" & vbLf
     s = s & "</tr>" & vbLf
     s = s & "<tr>" & vbLf
     s = s & "<td>2 <code>T&#252;m ayaklar, ortak dolgu</code></td>" & vbLf
@@ -3751,14 +3754,14 @@ Private Function P8_1() As String
     s = s & "</tbody>" & vbLf
     s = s & "</table></div>" & vbLf
     s = s & "<p><strong>Pile length per pier.</strong> A pier can have its own pile length in 8'8 <code>INPUT</code> column O (<code>T_KAZIK_BOY_AYAK</code>, beside" & vbLf
-    s = s & "Grup No); an empty cell takes the group's <code>T_KAZIK_BOY</code>. Setup 3 builds the picked pier with its own length. When" & vbLf
-    s = s & "the piers of setup 1 or 2 have one length, the model takes it. When they differ, the window asks which of the" & vbLf
-    s = s & "lengths to use (each length is listed with its piers), and a warning names the piers that are built with another" & vbLf
     P8_1 = s
 End Function
 
 Private Function P8_2() As String
     Dim s As String
+    s = s & "Grup No); an empty cell takes the group's <code>T_KAZIK_BOY</code>. Setup 3 builds the picked pier with its own length. When" & vbLf
+    s = s & "the piers of setup 1 or 2 have one length, the model takes it. When they differ, the window asks which of the" & vbLf
+    s = s & "lengths to use (each length is listed with its piers), and a warning names the piers that are built with another" & vbLf
     s = s & "length than their own; to build every pier with its own length, use setup 3 per pier. The scripted entries take" & vbLf
     s = s & "the length as their last argument <code>pileLen</code> (it must be one of the lengths) and stop without it. The tip kv stays" & vbLf
     s = s & "the group's EK-2 value whatever the length.</p>" & vbLf
@@ -3899,6 +3902,12 @@ Private Function P8_2() As String
     s = s & "<li><strong>Envelopes per pier:</strong> <code>ENV_SER_&lt;pier&gt;</code>, <code>ENV_STR_&lt;pier&gt;</code>, <code>ENV_DEP_&lt;pier&gt;</code>, read by" & vbLf
     s = s & "  <a href=""midas-kazik-manual.html"">midas-kazik-manual.html</a>. <strong>Over all piers:</strong> <code>ENV_STR</code> and <code>ENV_DEP</code>, for the figures.</li>" & vbLf
     s = s & "</ul>" & vbLf
+    s = s & "<h3 id=""how-it-is-sent"">How it is sent</h3>" & vbLf
+    s = s & "<p>The whole model goes to Civil NX as one MCT file (<code>%TEMP%\midas_temel.mct</code>, one <code>doc/IMPORTMXT</code>), which replaces the" & vbLf
+    s = s & "open model. Project info, colours, envelopes and the boundary assignment follow by API. The macro then checks that" & vbLf
+    s = s & "nothing of the old model is left, reads every table back and saves only when all counts agree. When Civil NX refuses" & vbLf
+    s = s & "the file, or a name holds a letter an MCT cannot take, every table is sent by API as before 2026-12-31: the result is" & vbLf
+    s = s & "the same, but a group with many piers then takes long (9 piers 17 minutes). The report says which way was used.</p>" & vbLf
     s = s & "<hr />" & vbLf
     s = s & "<h2 id=""6-stops-and-warnings"">6. Stops and warnings</h2>" & vbLf
     s = s & "<p>The build stops, naming the group and the cell, when:</p>" & vbLf
@@ -3930,6 +3939,11 @@ Private Function P8_2() As String
     s = s & "<hr />" & vbLf
     s = s & "<h2 id=""7-sign-map"">7. Sign map</h2>" & vbLf
     s = s & "<p>The column base forces as <code>MIDAS_AYAK</code> reads them (internal beam forces at the J end: Pu = -Axial, My and Vz" & vbLf
+    P8_2 = s
+End Function
+
+Private Function P8_3() As String
+    Dim s As String
     s = s & "along the bridge, Mz and Vy across it, T torsion) become the action of the column on the footing top:</p>" & vbLf
     s = s & "<div class=""tw""><table>" & vbLf
     s = s & "<thead>" & vbLf
@@ -3939,11 +3953,6 @@ Private Function P8_2() As String
     s = s & "</tr>" & vbLf
     s = s & "</thead>" & vbLf
     s = s & "<tbody>" & vbLf
-    P8_2 = s
-End Function
-
-Private Function P8_3() As String
-    Dim s As String
     s = s & "<tr>" & vbLf
     s = s & "<td>FX</td>" & vbLf
     s = s & "<td>-Vz</td>" & vbLf
@@ -3974,8 +3983,8 @@ Private Function P8_3() As String
     s = s & "<hr />" & vbLf
     s = s & "<h2 id=""8-not-run-yet"">8. Not run yet</h2>" & vbLf
     s = s & "<p>The window path (button click and question boxes), load setup 3 live, a GSD read in setup 2 (more head" & vbLf
-    s = s & "rows than the GSD load table takes, so elements must be chosen), setup 1 for a group of 7 piers (too slow" & vbLf
-    s = s & "live, retest pending), p-y springs live with real curves, and the round" & vbLf
+    s = s & "rows than the GSD load table takes, so elements must be chosen), p-y springs live with real curves, the MCT" & vbLf
+    s = s & "import with two p-y spring sets and with columns other than oval, a pile read of a model built by MCT, and the round" & vbLf
     s = s & "column with a wall (the build stops with ""not built yet"").</p>" & vbLf
     s = s & "</main>" & vbLf
     s = s & "</div>" & vbLf
