@@ -8,8 +8,8 @@ Option Explicit
 ' ============================================================================
 
 Private Const SCRIPT_ID As String = "manuals"
-Private Const SCRIPT_VERSION As String = "2026-12-29a"
-Private Const SCRIPT_CHANGELOG As String = "2026-12-29a: MIDAS_OA_SEKIL 2026-12-29a: axial figure of a pier with one column shows the Min side of the envelope only. 2026-12-28a: MIDAS_KOPRU 2026-12-28b: combination IVME/FREN is an envelope on one track, braking + traction on two tracks. 2026-12-24a: MIDAS_KAZIK 2026-12-22a: the dead load shears and moments of the kinematic file go to M_KIN_OLU, an older file stops; MIDAS_KOPRU 2026-12-24a: version only. 2026-12-22b: EK2 page: sheet YAY_INPUT, the table of the linear springs (EK2_YAY 2026-12-22a), and the button that clears the nonlinear springs. 2026-12-22a: MIDAS_KOPRU 2026-12-22b: combined RTI runs of the live load list (full, small model, short) and how MIDAS_RTI 2026-12-22a reads them, page 3 drawn by the macro. 2026-12-21g: MIDAS_KAZIK 2026-12-21c: kinematic pile forces read into the second phase (DD1) foundation workbook; TEMEL_GRUP 2026-12-21a: group sheets of that workbook."
+Private Const SCRIPT_VERSION As String = "2026-12-31a"
+Private Const SCRIPT_CHANGELOG As String = "2026-12-31a: new page MIDAS_ITME 2026-12-31b, pushover of one pier (chapter 9.6); MIDAS_TEMEL 2026-12-29a: each pile on its own vertical link. 2026-12-29a: MIDAS_OA_SEKIL 2026-12-29a: axial figure of a pier with one column shows the Min side of the envelope only. 2026-12-28a: MIDAS_KOPRU 2026-12-28b: combination IVME/FREN is an envelope on one track, braking + traction on two tracks. 2026-12-24a: MIDAS_KAZIK 2026-12-22a: the dead load shears and moments of the kinematic file go to M_KIN_OLU, an older file stops; MIDAS_KOPRU 2026-12-24a: version only. 2026-12-22b: EK2 page: sheet YAY_INPUT, the table of the linear springs (EK2_YAY 2026-12-22a), and the button that clears the nonlinear springs. 2026-12-22a: MIDAS_KOPRU 2026-12-22b: combined RTI runs of the live load list (full, small model, short) and how MIDAS_RTI 2026-12-22a reads them, page 3 drawn by the macro."
 
 Public Sub KILAVUZ_AC()
     Dim d As String
@@ -31,14 +31,15 @@ Private Sub WriteAll(ByVal d As String)
     WriteText d & "\ek2-py-manual.html", P1_1() & P1_2() & P1_3()
     WriteText d & "\makrolar-window-manual.html", P2_1() & P2_2()
     WriteText d & "\midas-dyn-manual.html", P3_1() & P3_2()
-    WriteText d & "\midas-kazik-manual.html", P4_1() & P4_2()
-    WriteText d & "\midas-kopru-manual.html", P5_1() & P5_2() & P5_3() & P5_4() & P5_5() & P5_6() & P5_7() & P5_8()
-    WriteText d & "\midas-oa-sekil-manual.html", P6_1() & P6_2()
-    WriteText d & "\midas-temel-manual.html", P7_1() & P7_2() & P7_3()
-    WriteText d & "\midas-ustyapi-manual.html", P8_1() & P8_2() & P8_3() & P8_4() & P8_5()
-    WriteText d & "\tdth-manual.html", P9_1() & P9_2()
-    WriteText d & "\temel-grup-manual.html", P10_1()
-    WriteText d & "\index.html", P11_1()
+    WriteText d & "\midas-itme-manual.html", P4_1() & P4_2() & P4_3()
+    WriteText d & "\midas-kazik-manual.html", P5_1() & P5_2()
+    WriteText d & "\midas-kopru-manual.html", P6_1() & P6_2() & P6_3() & P6_4() & P6_5() & P6_6() & P6_7() & P6_8()
+    WriteText d & "\midas-oa-sekil-manual.html", P7_1() & P7_2()
+    WriteText d & "\midas-temel-manual.html", P8_1() & P8_2() & P8_3()
+    WriteText d & "\midas-ustyapi-manual.html", P9_1() & P9_2() & P9_3() & P9_4() & P9_5()
+    WriteText d & "\tdth-manual.html", P10_1() & P10_2()
+    WriteText d & "\temel-grup-manual.html", P11_1()
+    WriteText d & "\index.html", P12_1()
 End Sub
 
 Private Sub WriteText(ByVal p As String, ByVal t As String)
@@ -1260,6 +1261,442 @@ Private Function P4_1() As String
     s = s & "<head>" & vbLf
     s = s & "<meta charset=""utf-8"">" & vbLf
     s = s & "<meta name=""viewport"" content=""width=device-width, initial-scale=1"">" & vbLf
+    s = s & "<title>MIDAS_ITME - reference manual</title>" & vbLf
+    s = s & "<style>" & vbLf
+    s = s & ":root{--ink:#1d2733;--muted:#5b6876;--line:#d9dfe6;--tint:#f3f5f8;--accent:#1f5f99}" & vbLf
+    s = s & "*{box-sizing:border-box}" & vbLf
+    s = s & "html{scroll-behavior:smooth;scroll-padding-top:16px}" & vbLf
+    s = s & "body{margin:0;color:var(--ink);background:#fff;font:16px/1.55 ""Segoe UI"",Arial,sans-serif}" & vbLf
+    s = s & ".wrap{display:flex;align-items:flex-start;max-width:1240px;margin:0 auto}" & vbLf
+    s = s & "nav{position:sticky;top:0;flex:0 0 270px;max-height:100vh;overflow:auto;padding:28px 18px 28px 22px;border-right:1px solid var(--line);font-size:14px}" & vbLf
+    s = s & "nav .t{font-weight:600;margin-bottom:10px}" & vbLf
+    s = s & "nav .b{display:block;margin-bottom:12px;color:var(--muted)}" & vbLf
+    s = s & "nav ul{list-style:none;margin:0;padding:0}" & vbLf
+    s = s & "nav ul ul{padding-left:12px}" & vbLf
+    s = s & "nav a{display:block;padding:4px 6px;border-radius:4px;color:var(--ink);text-decoration:none}" & vbLf
+    s = s & "nav a:hover{background:var(--tint);color:var(--accent)}" & vbLf
+    s = s & "main{flex:1;min-width:0;padding:28px 40px 64px}" & vbLf
+    s = s & "h1{font-size:30px;line-height:1.2;margin:0 0 14px}" & vbLf
+    s = s & "h2{font-size:22px;margin:40px 0 12px;padding-top:12px;border-top:1px solid var(--line)}" & vbLf
+    s = s & "h3{font-size:17px;margin:26px 0 8px}" & vbLf
+    s = s & "a{color:var(--accent)}" & vbLf
+    s = s & "hr{display:none}" & vbLf
+    s = s & ".tw{overflow-x:auto;margin:14px 0}" & vbLf
+    s = s & "table{border-collapse:collapse;width:100%;font-size:14.5px}" & vbLf
+    s = s & "th,td{border:1px solid var(--line);padding:7px 10px;text-align:left;vertical-align:top}" & vbLf
+    s = s & "th{background:var(--tint);font-weight:600}" & vbLf
+    s = s & "code{font:13.5px Consolas,""Courier New"",monospace;background:var(--tint);padding:1px 4px;border-radius:3px}" & vbLf
+    s = s & "pre{background:var(--tint);padding:12px 14px;border-radius:6px;overflow-x:auto}" & vbLf
+    s = s & "pre code{background:none;padding:0}" & vbLf
+    s = s & ".list{max-width:720px;margin:0 auto;padding:40px 24px}" & vbLf
+    s = s & ".list a{display:block;padding:14px 16px;margin:10px 0;border:1px solid var(--line);border-radius:6px;font-weight:600;text-decoration:none}" & vbLf
+    s = s & ".list a:hover{background:var(--tint)}" & vbLf
+    s = s & "@media (max-width:860px){.wrap{display:block}nav{position:static;max-height:none;border-right:0;border-bottom:1px solid var(--line)}main{padding:20px}}" & vbLf
+    s = s & "@media print{nav{display:none}main{padding:0}h2{break-after:avoid}tr{break-inside:avoid}}" & vbLf
+    s = s & "</style>" & vbLf
+    s = s & "</head>" & vbLf
+    s = s & "<body>" & vbLf
+    s = s & "<div class=""wrap"">" & vbLf
+    s = s & "<nav><a class=""b"" href=""index.html"">All manuals</a><div class=""t"">MIDAS_ITME - reference manual</div>" & vbLf
+    s = s & "<ul>" & vbLf
+    s = s & "<li><a href=""#1-before-the-first-run"">1. Before the first run</a></li>" & vbLf
+    s = s & "<li><a href=""#2-how-to-run-it"">2. How to run it</a></li>" & vbLf
+    s = s & "<li><a href=""#3-the-push-model"">3. The push model</a></li>" & vbLf
+    s = s & "<li><a href=""#4-what-stands-on-the-pages"">4. What stands on the pages</a></li>" & vbLf
+    s = s & "<li><a href=""#5-when-it-stops"">5. When it stops</a></li>" & vbLf
+    s = s & "</ul>" & vbLf
+    s = s & "</nav>" & vbLf
+    s = s & "<main>" & vbLf
+    s = s & "<h1 id=""midas_itme-reference-manual"">MIDAS_ITME - reference manual</h1>" & vbLf
+    s = s & "<p>Macro <code>scripts/midas/MIDAS_ITME.bas</code>, version <strong>2026-12-31b</strong> (SCRIPT_ID <code>midas-itme</code>, needs <code>midas-core</code>)." & vbLf
+    s = s & "It makes the pushover of <strong>one pier</strong> for the second phase (DD1) in <strong>MIDAS Civil NX</strong> and fills the pages of" & vbLf
+    s = s & "the pier pushover workbook (9'6): capacity tables, push curves, plastic rotations, forces of the shear check," & vbLf
+    s = s & "and a drawing of the fiber section of the hinge.</p>" & vbLf
+    s = s & "<p>When this page and the code disagree, the code is right. Related page:" & vbLf
+    s = s & "<a href=""midas-kopru-manual.html"">midas-kopru-manual.html</a> (<code>MIDAS_KOPRU</code>, which builds the DD1 bridge model the pier" & vbLf
+    s = s & "is cut from).</p>" & vbLf
+    s = s & "<hr />" & vbLf
+    s = s & "<h2 id=""1-before-the-first-run"">1. Before the first run</h2>" & vbLf
+    s = s & "<div class=""tw""><table>" & vbLf
+    s = s & "<thead>" & vbLf
+    s = s & "<tr>" & vbLf
+    s = s & "<th>What</th>" & vbLf
+    s = s & "<th>Where</th>" & vbLf
+    s = s & "</tr>" & vbLf
+    s = s & "</thead>" & vbLf
+    s = s & "<tbody>" & vbLf
+    s = s & "<tr>" & vbLf
+    s = s & "<td>One 9'6 workbook per pushed pier</td>" & vbLf
+    s = s & "<td><code>INPUT!B7</code> holds the pier, for example <code>P20</code></td>" & vbLf
+    s = s & "</tr>" & vbLf
+    s = s & "<tr>" & vbLf
+    s = s & "<td>Solved DD1 bridge model of <code>MIDAS_KOPRU</code></td>" & vbLf
+    s = s & "<td>open in Civil NX for step 1</td>" & vbLf
+    s = s & "</tr>" & vbLf
+    s = s & "<tr>" & vbLf
+    s = s & "<td><code>KOLON_DONATI.csv</code> (bar places of every pier)</td>" & vbLf
+    s = s & "<td>beside the workbook or in the pier folder. The N-M window of 8'7 writes it beside <code>KOLON_RIJITLIK.csv</code></td>" & vbLf
+    s = s & "</tr>" & vbLf
+    s = s & "<tr>" & vbLf
+    s = s & "<td>Concrete, hoops and bars of the column</td>" & vbLf
+    s = s & "<td><code>M_DORTGEN</code> for KUTU, OVAL and DIKDORTGEN, <code>M_DAIRESEL</code> for DAIRESEL (section 3)</td>" & vbLf
+    s = s & "</tr>" & vbLf
+    s = s & "<tr>" & vbLf
+    s = s & "<td>Target displacement in mm</td>" & vbLf
+    s = s & "<td><code>1_RAPOR</code> H87 (X, along the bridge) and K87 (Y, across). The macro does <strong>not</strong> read it from the model</td>" & vbLf
+    s = s & "</tr>" & vbLf
+    s = s & "<tr>" & vbLf
+    s = s & "<td><strong>One</strong> Civil NX window</td>" & vbLf
+    s = s & "<td>close every other Civil NX window before step 1. With two windows open the MAPI key can move to the other one, and the macro would then work on the wrong model</td>" & vbLf
+    s = s & "</tr>" & vbLf
+    s = s & "<tr>" & vbLf
+    s = s & "<td>Pile hinges, only for <strong>Kaz&#305;klar + yaylar</strong></td>" & vbLf
+    s = s & "<td><code>mafsal_&lt;group&gt;_P&lt;n&gt;.json</code> from step 2 of the kinematic run</td>" & vbLf
+    s = s & "</tr>" & vbLf
+    s = s & "</tbody>" & vbLf
+    s = s & "</table></div>" & vbLf
+    s = s & "<p>The column type is read from the pier list on <code>INPUT</code> (KUTU, DIKDORTGEN, OVAL, DAIRESEL). Its size must be that of the bridge" & vbLf
+    s = s & "model, else the macro stops.</p>" & vbLf
+    s = s & "<p>The bending stiffness of the column above the hinge is that of the bridge model: the factors per element when it was built" & vbLf
+    s = s & "with moment-curvature, else the factor of the section. A pier folder made by an older version of the macro (before" & vbLf
+    s = s & "2026-12-31) does not hold these factors: run step 1 again.</p>" & vbLf
+    s = s & "<p>The page multiplies the target by <code>CR</code> (TKDY 5D.1). <code>CR</code> is 1 when the governing period of the bridge is" & vbLf
+    s = s & "longer than the corner period TB; both are typed in <code>AI85:AK86</code>.</p>" & vbLf
+    s = s & "<hr />" & vbLf
+    s = s & "<h2 id=""2-how-to-run-it"">2. How to run it</h2>" & vbLf
+    s = s & "<p>In the 9'6 workbook press <strong>MAKROLAR</strong>, pick <strong>Orta ayak itme analizi</strong> under <strong>MIDAS modelleri</strong>, choose the" & vbLf
+    s = s & "step and press <strong>&#199;al&#305;&#351;t&#305;r</strong>. Run the steps in order.</p>" & vbLf
+    s = s & "<div class=""tw""><table>" & vbLf
+    s = s & "<thead>" & vbLf
+    s = s & "<tr>" & vbLf
+    s = s & "<th>Step</th>" & vbLf
+    s = s & "<th>What it does</th>" & vbLf
+    s = s & "<th>Open in Civil NX</th>" & vbLf
+    s = s & "</tr>" & vbLf
+    s = s & "</thead>" & vbLf
+    s = s & "<tbody>" & vbLf
+    s = s & "<tr>" & vbLf
+    s = s & "<td><strong>1 K&#246;pr&#252; modelini oku</strong></td>" & vbLf
+    s = s & "<td>Keeps the tables of the bridge model and the dead load on every bearing in the folder <code>ITME\P&lt;n&gt;</code> beside the workbook</td>" & vbLf
+    s = s & "<td>the solved DD1 bridge model</td>" & vbLf
+    s = s & "</tr>" & vbLf
+    s = s & "<tr>" & vbLf
+    s = s & "<td><strong>2 &#304;tme modelini kur + modlar</strong></td>" & vbLf
+    s = s & "<td>Builds the push model of the pier in a <strong>new file</strong>, solves it and keeps the mode shapes</td>" & vbLf
+    s = s & "<td>anything; the open model is closed</td>" & vbLf
+    s = s & "</tr>" & vbLf
+    s = s & "<tr>" & vbLf
+    s = s & "<td><strong>3 &#304;t</strong></td>" & vbLf
+    s = s & "<td>Dead load, then the push in X and Y. Reads the results and fills <code>1_RAPOR</code></td>" & vbLf
+    s = s & "<td>the push model; the macro opens it</td>" & vbLf
+    s = s & "</tr>" & vbLf
+    s = s & "<tr>" & vbLf
+    s = s & "<td><strong>4 Sonu&#231;lar&#305; oku</strong></td>" & vbLf
+    s = s & "<td>Reads the results and fills the pages again</td>" & vbLf
+    s = s & "<td>the push model</td>" & vbLf
+    s = s & "</tr>" & vbLf
+    s = s & "</tbody>" & vbLf
+    s = s & "</table></div>" & vbLf
+    s = s & "<div class=""tw""><table>" & vbLf
+    s = s & "<thead>" & vbLf
+    s = s & "<tr>" & vbLf
+    s = s & "<th>Field</th>" & vbLf
+    s = s & "<th>Default</th>" & vbLf
+    s = s & "<th>Meaning</th>" & vbLf
+    s = s & "</tr>" & vbLf
+    s = s & "</thead>" & vbLf
+    s = s & "<tbody>" & vbLf
+    s = s & "<tr>" & vbLf
+    s = s & "<td><strong>Temel (2)</strong></td>" & vbLf
+    s = s & "<td>Kaz&#305;klar + yaylar</td>" & vbLf
+    s = s & "<td>Footing and piles on their springs, or a fixed column base (<strong>Sabit</strong>)</td>" & vbLf
+    s = s & "</tr>" & vbLf
+    s = s & "<tr>" & vbLf
+    s = s & "<td><strong>&#304;tme y&#246;n&#252; (3)</strong></td>" & vbLf
+    s = s & "<td>X ve Y</td>" & vbLf
+    s = s & "<td>Both directions or one of them</td>" & vbLf
+    s = s & "</tr>" & vbLf
+    s = s & "<tr>" & vbLf
+    s = s & "<td><strong>Ad&#305;m say&#305;s&#305; (3)</strong></td>" & vbLf
+    s = s & "<td>40</td>" & vbLf
+    s = s & "<td>Steps of one push</td>" & vbLf
+    s = s & "</tr>" & vbLf
+    s = s & "<tr>" & vbLf
+    s = s & "<td><strong>En &#231;ok itme (3)</strong></td>" & vbLf
+    s = s & "<td>4</td>" & vbLf
+    s = s & "<td>Largest push as a multiple of the target. The target falls on a step of its own</td>" & vbLf
+    s = s & "</tr>" & vbLf
+    s = s & "</tbody>" & vbLf
+    s = s & "</table></div>" & vbLf
+    s = s & "<p><strong>Civil NX deletes the analysis results of a model when another model is opened.</strong> Step 2 closes the open model," & vbLf
+    s = s & "so the solved bridge model has to be analysed again afterwards. To keep its results, open a copy of the model for" & vbLf
+    s = s & "step 1. The macro shows the name of the open model and asks before it closes it.</p>" & vbLf
+    s = s & "<p>The push model gets its own file beside the bridge model, named <code>&lt;bridge model&gt;_ITME_P&lt;n&gt;</code>, with <code>_SABIT</code> for a" & vbLf
+    s = s & "fixed base. If that file exists, the macro asks before it writes over it. The macro never writes into the bridge" & vbLf
+    s = s & "model.</p>" & vbLf
+    s = s & "<p>Step 3 reads the results right after the push. Do not open another model before it has finished.</p>" & vbLf
+    s = s & "<hr />" & vbLf
+    P4_1 = s
+End Function
+
+Private Function P4_2() As String
+    Dim s As String
+    s = s & "<h2 id=""3-the-push-model"">3. The push model</h2>" & vbLf
+    s = s & "<div class=""tw""><table>" & vbLf
+    s = s & "<thead>" & vbLf
+    s = s & "<tr>" & vbLf
+    s = s & "<th>Part</th>" & vbLf
+    s = s & "<th>Rule</th>" & vbLf
+    s = s & "</tr>" & vbLf
+    s = s & "</thead>" & vbLf
+    s = s & "<tbody>" & vbLf
+    s = s & "<tr>" & vbLf
+    s = s & "<td>Pier</td>" & vbLf
+    s = s & "<td>columns, cap, footing, piles, springs and stiffness factors as in the bridge model</td>" & vbLf
+    s = s & "</tr>" & vbLf
+    s = s & "<tr>" & vbLf
+    s = s & "<td>Column hinge</td>" & vbLf
+    s = s & "<td>one fiber element of length Lp at the column base (TKDY Eq. 5.3); fiber cell = 1/20 of the smaller column side</td>" & vbLf
+    s = s & "</tr>" & vbLf
+    s = s & "<tr>" & vbLf
+    s = s & "<td>Several columns</td>" & vbLf
+    s = s & "<td>along the bridge hinges at the base; across it at the base and under the cap, Lp with half the column height</td>" & vbLf
+    s = s & "</tr>" & vbLf
+    s = s & "<tr>" & vbLf
+    s = s & "<td>Load</td>" & vbLf
+    s = s & "<td>mass times the governing mode shape of the direction, displacement control at the column top</td>" & vbLf
+    s = s & "</tr>" & vbLf
+    s = s & "<tr>" & vbLf
+    s = s & "<td>Dead load</td>" & vbLf
+    s = s & "<td>DC and DW, 0.2 of the live load mass and the fill, applied before the push</td>" & vbLf
+    s = s & "</tr>" & vbLf
+    s = s & "</tbody>" & vbLf
+    s = s & "</table></div>" & vbLf
+    s = s & "<div class=""tw""><table>" & vbLf
+    s = s & "<thead>" & vbLf
+    s = s & "<tr>" & vbLf
+    s = s & "<th>Column type</th>" & vbLf
+    s = s & "<th>Hinge section</th>" & vbLf
+    s = s & "<th>Confined concrete</th>" & vbLf
+    s = s & "</tr>" & vbLf
+    s = s & "</thead>" & vbLf
+    s = s & "<tbody>" & vbLf
+    s = s & "<tr>" & vbLf
+    s = s & "<td>KUTU</td>" & vbLf
+    s = s & "<td>box, cover and core on both faces</td>" & vbLf
+    s = s & "<td><code>M_DORTGEN</code>: mean of both directions for the strength, the smaller of the two largest strains</td>" & vbLf
+    s = s & "</tr>" & vbLf
+    s = s & "<tr>" & vbLf
+    s = s & "<td>DIKDORTGEN</td>" & vbLf
+    s = s & "<td>solid rectangle, one core</td>" & vbLf
+    s = s & "<td><code>M_DORTGEN</code> with one core of the full section</td>" & vbLf
+    s = s & "</tr>" & vbLf
+    s = s & "<tr>" & vbLf
+    s = s & "<td>DAIRESEL</td>" & vbLf
+    s = s & "<td>solid round</td>" & vbLf
+    s = s & "<td><code>M_DAIRESEL</code></td>" & vbLf
+    s = s & "</tr>" & vbLf
+    s = s & "<tr>" & vbLf
+    s = s & "<td>OVAL</td>" & vbLf
+    s = s & "<td>solid, round ends on the longer side (En &gt; Boy)</td>" & vbLf
+    s = s & "<td><code>M_DORTGEN</code> as a rectangle, with the core area and the perimeter of the real oval</td>" & vbLf
+    s = s & "</tr>" & vbLf
+    s = s & "</tbody>" & vbLf
+    s = s & "</table></div>" & vbLf
+    s = s & "<p>Bars to type in <code>M_DORTGEN</code>. They serve the concrete values of that page. The bars of the hinge itself always come" & vbLf
+    s = s & "from <code>KOLON_DONATI.csv</code>.</p>" & vbLf
+    s = s & "<div class=""tw""><table>" & vbLf
+    s = s & "<thead>" & vbLf
+    s = s & "<tr>" & vbLf
+    s = s & "<th>Column type</th>" & vbLf
+    s = s & "<th>N16</th>" & vbLf
+    s = s & "<th>N18</th>" & vbLf
+    s = s & "</tr>" & vbLf
+    s = s & "</thead>" & vbLf
+    s = s & "<tbody>" & vbLf
+    s = s & "<tr>" & vbLf
+    s = s & "<td>KUTU</td>" & vbLf
+    s = s & "<td>bars along En, one face</td>" & vbLf
+    s = s & "<td>bars along Boy, one face</td>" & vbLf
+    s = s & "</tr>" & vbLf
+    s = s & "<tr>" & vbLf
+    s = s & "<td>DIKDORTGEN</td>" & vbLf
+    s = s & "<td>bars of <strong>one</strong> En side, corner bars included</td>" & vbLf
+    s = s & "<td>bars of <strong>one</strong> Boy side, corner bars left out</td>" & vbLf
+    s = s & "</tr>" & vbLf
+    s = s & "<tr>" & vbLf
+    s = s & "<td>OVAL</td>" & vbLf
+    s = s & "<td>bars of <strong>one</strong> straight side</td>" & vbLf
+    s = s & "<td>bars of <strong>one</strong> round end</td>" & vbLf
+    s = s & "</tr>" & vbLf
+    s = s & "</tbody>" & vbLf
+    s = s & "</table></div>" & vbLf
+    s = s & "<p>The labels beside these cells change with the column type.</p>" & vbLf
+    s = s & "<hr />" & vbLf
+    s = s & "<h2 id=""4-what-stands-on-the-pages"">4. What stands on the pages</h2>" & vbLf
+    s = s & "<div class=""tw""><table>" & vbLf
+    s = s & "<thead>" & vbLf
+    s = s & "<tr>" & vbLf
+    s = s & "<th>Place on <code>1_RAPOR</code></th>" & vbLf
+    s = s & "<th>Content</th>" & vbLf
+    s = s & "</tr>" & vbLf
+    s = s & "</thead>" & vbLf
+    s = s & "<tbody>" & vbLf
+    s = s & "<tr>" & vbLf
+    s = s & "<td>Capacity tables</td>" & vbLf
+    s = s & "<td>yield and ultimate curvature at 12 axial forces, from the moment-curvature of the push hinge (TKDY EK 5B)</td>" & vbLf
+    s = s & "</tr>" & vbLf
+    s = s & "<tr>" & vbLf
+    s = s & "<td>&#304;tme Hesab&#305; Sonu&#231;lar&#305;</td>" & vbLf
+    s = s & "<td>target, displacement at the first hinge, ductility, shear at the target and at the mechanism, state</td>" & vbLf
+    s = s & "</tr>" & vbLf
+    s = s & "<tr>" & vbLf
+    s = s & "<td>Plastik Mafsal D&#246;nmelerinin Kontrol&#252;</td>" & vbLf
+    s = s & "<td>every hinge at the <strong>target</strong> step against the limit KH, with a tick</td>" & vbLf
+    s = s & "</tr>" & vbLf
+    s = s & "<tr>" & vbLf
+    s = s & "<td>Push curves and moment-curvature graph</td>" & vbLf
+    s = s & "<td>Excel charts, they can be edited</td>" & vbLf
+    s = s & "</tr>" & vbLf
+    s = s & "</tbody>" & vbLf
+    s = s & "</table></div>" & vbLf
+    s = s & "<p>A push curve is drawn up to its largest base shear, but never ends before the target step. The result file" & vbLf
+    s = s & "<code>itme_&lt;model&gt;.csv</code> in the pier folder keeps every step.</p>" & vbLf
+    s = s & "<div class=""tw""><table>" & vbLf
+    s = s & "<thead>" & vbLf
+    s = s & "<tr>" & vbLf
+    s = s & "<th>Other sheets</th>" & vbLf
+    s = s & "<th>Content</th>" & vbLf
+    s = s & "</tr>" & vbLf
+    s = s & "</thead>" & vbLf
+    s = s & "<tbody>" & vbLf
+    s = s & "<tr>" & vbLf
+    s = s & "<td><code>M_DORTGEN</code> or <code>M_DAIRESEL</code>, page <strong>Fiber Kesit Modeli</strong></td>" & vbLf
+    s = s & "<td>the fibers of the hinge as they are in the model: cover grey, core blue, bars red, with their numbers and areas in the table below. The page is empty until the pier has been pushed</td>" & vbLf
+    s = s & "</tr>" & vbLf
+    s = s & "<tr>" & vbLf
+    s = s & "<td><code>2_KESME_DIGER</code> (KUTU, DIKDORTGEN, OVAL)</td>" & vbLf
+    s = s & "<td>shear check, three pages. <code>2_KESME_DAIRESEL</code> is the one for round columns</td>" & vbLf
+    s = s & "</tr>" & vbLf
+    s = s & "</tbody>" & vbLf
+    s = s & "</table></div>" & vbLf
+    s = s & "<p>The section drawings on <code>M_DORTGEN</code> and <code>2_KESME_DIGER</code> follow the column type when the macro writes the pages.</p>" & vbLf
+    s = s & "<p>The shear pages take the forces at the <strong>mechanism</strong> (TKDY 5C.1.4.1): the first step where every column hinge" & vbLf
+    s = s & "has formed. If no mechanism forms they take the last step, and the page says so.</p>" & vbLf
+    s = s & "<div class=""tw""><table>" & vbLf
+    s = s & "<thead>" & vbLf
+    s = s & "<tr>" & vbLf
+    s = s & "<th>Text on the page</th>" & vbLf
+    s = s & "<th>Meaning</th>" & vbLf
+    s = s & "</tr>" & vbLf
+    s = s & "</thead>" & vbLf
+    s = s & "<tbody>" & vbLf
+    s = s & "<tr>" & vbLf
+    s = s & "<td><code>elastik</code></td>" & vbLf
+    s = s & "<td>the target is not larger than the displacement at the first hinge</td>" & vbLf
+    s = s & "</tr>" & vbLf
+    s = s & "<tr>" & vbLf
+    s = s & "<td><code>plastik</code></td>" & vbLf
+    s = s & "<td>the hinge has formed before the target</td>" & vbLf
+    s = s & "</tr>" & vbLf
+    s = s & "<tr>" & vbLf
+    s = s & "<td><code>mekanizma yok</code></td>" & vbLf
+    s = s & "<td>not every hinge formed up to the last step</td>" & vbLf
+    s = s & "</tr>" & vbLf
+    s = s & "<tr>" & vbLf
+    s = s & "<td><code>hedefe ula&#351;&#305;lmad&#305;</code></td>" & vbLf
+    s = s & "<td>the push ended before the target; no tick is given</td>" & vbLf
+    s = s & "</tr>" & vbLf
+    s = s & "<tr>" & vbLf
+    s = s & "<td><code>hedef de&#287;i&#351;ti</code></td>" & vbLf
+    s = s & "<td>H87 or K87 changed after the push: push again</td>" & vbLf
+    s = s & "</tr>" & vbLf
+    s = s & "<tr>" & vbLf
+    s = s & "<td><code>okunmad&#305;</code></td>" & vbLf
+    s = s & "<td>no result for this direction</td>" & vbLf
+    s = s & "</tr>" & vbLf
+    s = s & "</tbody>" & vbLf
+    s = s & "</table></div>" & vbLf
+    s = s & "<p>The model picture and the two shear pictures are not made by the macro. Paste them by hand.</p>" & vbLf
+    s = s & "<hr />" & vbLf
+    s = s & "<h2 id=""5-when-it-stops"">5. When it stops</h2>" & vbLf
+    s = s & "<div class=""tw""><table>" & vbLf
+    P4_2 = s
+End Function
+
+Private Function P4_3() As String
+    Dim s As String
+    s = s & "<thead>" & vbLf
+    s = s & "<tr>" & vbLf
+    s = s & "<th>Message</th>" & vbLf
+    s = s & "<th>What to do</th>" & vbLf
+    s = s & "</tr>" & vbLf
+    s = s & "</thead>" & vbLf
+    s = s & "<tbody>" & vbLf
+    s = s & "<tr>" & vbLf
+    s = s & "<td><code>INPUT shows another pier than P&lt;n&gt;</code></td>" & vbLf
+    s = s & "<td>pick the pier in <code>INPUT!B7</code></td>" & vbLf
+    s = s & "</tr>" & vbLf
+    s = s & "<tr>" & vbLf
+    s = s & "<td><code>KOLON_DONATI.csv is neither in ...</code></td>" & vbLf
+    s = s & "<td>write it with the N-M window of 8'7 and put it beside the workbook</td>" & vbLf
+    s = s & "</tr>" & vbLf
+    s = s & "<tr>" & vbLf
+    s = s & "<td><code>The bars of P&lt;n&gt; belong to a section of ...</code></td>" & vbLf
+    s = s & "<td>the bar file is older than the column size: write it again</td>" & vbLf
+    s = s & "</tr>" & vbLf
+    s = s & "<tr>" & vbLf
+    s = s & "<td><code>Column of P&lt;n&gt;: ... the bridge model has ...</code></td>" & vbLf
+    s = s & "<td>the size on <code>INPUT</code> differs from the bridge model</td>" & vbLf
+    s = s & "</tr>" & vbLf
+    s = s & "<tr>" & vbLf
+    s = s & "<td><code>INPUT: column type ... is not known</code></td>" & vbLf
+    s = s & "<td>write KUTU, DIKDORTGEN, OVAL or DAIRESEL in the pier list</td>" & vbLf
+    s = s & "</tr>" & vbLf
+    s = s & "<tr>" & vbLf
+    s = s & "<td><code>The bridge model was read without the stiffness factors ...</code></td>" & vbLf
+    s = s & "<td>the pier folder is from an older version: run step 1 again</td>" & vbLf
+    s = s & "</tr>" & vbLf
+    s = s & "<tr>" & vbLf
+    s = s & "<td><code>Concrete of the bar file ...</code></td>" & vbLf
+    s = s & "<td>the concrete class differs between 8'7 and 9'6</td>" & vbLf
+    s = s & "</tr>" & vbLf
+    s = s & "<tr>" & vbLf
+    s = s & "<td><code>No pile hinges for P&lt;n&gt;</code></td>" & vbLf
+    s = s & "<td>run the kinematic model first, or pick <strong>Sabit</strong></td>" & vbLf
+    s = s & "</tr>" & vbLf
+    s = s & "<tr>" & vbLf
+    s = s & "<td><code>no movement of bearing link ... (is the model solved?)</code></td>" & vbLf
+    s = s & "<td>analyse the bridge model, then repeat step 1</td>" & vbLf
+    s = s & "</tr>" & vbLf
+    s = s & "<tr>" & vbLf
+    s = s & "<td><code>Model ... has been pushed already</code></td>" & vbLf
+    s = s & "<td>run step 2 again before another push</td>" & vbLf
+    s = s & "</tr>" & vbLf
+    s = s & "<tr>" & vbLf
+    s = s & "<td><code>The results of model ... were not read and its result files are gone</code></td>" & vbLf
+    s = s & "<td>another model was opened in between: run steps 2 and 3 again</td>" & vbLf
+    s = s & "</tr>" & vbLf
+    s = s & "<tr>" & vbLf
+    s = s & "<td><code>The inputs of model ... changed since step 2</code></td>" & vbLf
+    s = s & "<td>run step 2 again</td>" & vbLf
+    s = s & "</tr>" & vbLf
+    s = s & "</tbody>" & vbLf
+    s = s & "</table></div>" & vbLf
+    s = s & "</main>" & vbLf
+    s = s & "</div>" & vbLf
+    s = s & "</body>" & vbLf
+    s = s & "</html>" & vbLf
+    P4_3 = s
+End Function
+
+Private Function P5_1() As String
+    Dim s As String
+    s = s & "<!DOCTYPE html>" & vbLf
+    s = s & "<html lang=""en"">" & vbLf
+    s = s & "<head>" & vbLf
+    s = s & "<meta charset=""utf-8"">" & vbLf
+    s = s & "<meta name=""viewport"" content=""width=device-width, initial-scale=1"">" & vbLf
     s = s & "<title>MIDAS_KAZIK - reference manual</title>" & vbLf
     s = s & "<style>" & vbLf
     s = s & ":root{--ink:#1d2733;--muted:#5b6876;--line:#d9dfe6;--tint:#f3f5f8;--accent:#1f5f99}" & vbLf
@@ -1435,10 +1872,10 @@ Private Function P4_1() As String
     s = s & "  missing earthquake sign or a model without mass is warned. Whether the amount of mass is right stays your check.</li>" & vbLf
     s = s & "<li><strong>Where:</strong> <code>KAZIK_UC</code> columns Y:AP (names <code>M_KAZIK_EYL</code>, <code>_HAM</code>, <code>_DAMGA</code>, <code>_ADET</code>, <code>_KAYNAK</code>, <code>_DURUM</code>, <code>_OZET</code>). Section 8.6.7" & vbLf
     s = s & "  and the Eylem. column of GEO_KAZIK read it. The Deprem Min / Mak summaries take the worst of both models.</li>" & vbLf
-    P4_1 = s
+    P5_1 = s
 End Function
 
-Private Function P4_2() As String
+Private Function P5_2() As String
     Dim s As String
     s = s & "<li><strong>okunmad&#305;</strong> is shown until the first read, and again when the pile list, the element numbers or the pile positions of" & vbLf
     s = s & "  <code>KAZIK_UC</code> change after the read: read Eylemsizlik again.</li>" & vbLf
@@ -1559,10 +1996,10 @@ Private Function P4_2() As String
     s = s & "</div>" & vbLf
     s = s & "</body>" & vbLf
     s = s & "</html>" & vbLf
-    P4_2 = s
+    P5_2 = s
 End Function
 
-Private Function P5_1() As String
+Private Function P6_1() As String
     Dim s As String
     s = s & "<!DOCTYPE html>" & vbLf
     s = s & "<html lang=""en"">" & vbLf
@@ -1744,10 +2181,10 @@ Private Function P5_1() As String
     s = s & "<td>Sat&#305;r (ger&#231;ek)</td>" & vbLf
     s = s & "<td>Sat&#305;r (ger&#231;ek) / Ortalama (&#167;10b)</td>" & vbLf
     s = s & "<td>Yay tipi = p-y ba&#351;lang&#305;&#231; or Sekant</td>" & vbLf
-    P5_1 = s
+    P6_1 = s
 End Function
 
-Private Function P5_2() As String
+Private Function P6_2() As String
     Dim s As String
     s = s & "</tr>" & vbLf
     s = s & "</tbody>" & vbLf
@@ -1929,10 +2366,10 @@ Private Function P5_2() As String
     s = s & "<tbody>" & vbLf
     s = s & "<tr>" & vbLf
     s = s & "<td><code>RAIL_OVER_BALLAST</code></td>" & vbLf
-    P5_2 = s
+    P6_2 = s
 End Function
 
-Private Function P5_3() As String
+Private Function P6_3() As String
     Dim s As String
     s = s & "<td>0.16 m</td>" & vbLf
     s = s & "<td>Sleeper and rail above the ballast</td>" & vbLf
@@ -2114,10 +2551,10 @@ Private Function P5_3() As String
     s = s & "<th>Value</th>" & vbLf
     s = s & "</tr>" & vbLf
     s = s & "</thead>" & vbLf
-    P5_3 = s
+    P6_3 = s
 End Function
 
-Private Function P5_4() As String
+Private Function P6_4() As String
     Dim s As String
     s = s & "<tbody>" & vbLf
     s = s & "<tr>" & vbLf
@@ -2299,10 +2736,10 @@ Private Function P5_4() As String
     s = s & "<td>WL</td>" & vbLf
     s = s & "<td>Wv, transverse, at rail level + 4 m</td>" & vbLf
     s = s & "<td>Static</td>" & vbLf
-    P5_4 = s
+    P6_4 = s
 End Function
 
-Private Function P5_5() As String
+Private Function P6_5() As String
     Dim s As String
     s = s & "</tr>" & vbLf
     s = s & "<tr>" & vbLf
@@ -2484,10 +2921,10 @@ Private Function P5_5() As String
     s = s & "<td>Envelope</td>" & vbLf
     s = s & "</tr>" & vbLf
     s = s & "</tbody>" & vbLf
-    P5_5 = s
+    P6_5 = s
 End Function
 
-Private Function P5_6() As String
+Private Function P6_6() As String
     Dim s As String
     s = s & "</table></div>" & vbLf
     s = s & "<hr />" & vbLf
@@ -2669,10 +3106,10 @@ Private Function P5_6() As String
     s = s & "<tr>" & vbLf
     s = s & "<th>Part</th>" & vbLf
     s = s & "<th>How</th>" & vbLf
-    P5_6 = s
+    P6_6 = s
 End Function
 
-Private Function P5_7() As String
+Private Function P6_7() As String
     Dim s As String
     s = s & "</tr>" & vbLf
     s = s & "</thead>" & vbLf
@@ -2854,10 +3291,10 @@ Private Function P5_7() As String
     s = s & "<td>Piers on piles with Temel = Kaz&#305;k grubu (&#167;10b), piled abutments in the seismic model with Kenar ayak = Kaz&#305;kl&#305; model (&#167;10c); YUZEYSEL piers and abutments, and the RTI model stay fixed</td>" & vbLf
     s = s & "</tr>" & vbLf
     s = s & "<tr>" & vbLf
-    P5_7 = s
+    P6_7 = s
 End Function
 
-Private Function P5_8() As String
+Private Function P6_8() As String
     Dim s As String
     s = s & "<td>Abutment structure</td>" & vbLf
     s = s & "<td>Fixed bearing bottoms, except the seismic model with Kenar ayak = Kaz&#305;kl&#305; model (&#167;10c)</td>" & vbLf
@@ -2879,10 +3316,10 @@ Private Function P5_8() As String
     s = s & "</div>" & vbLf
     s = s & "</body>" & vbLf
     s = s & "</html>" & vbLf
-    P5_8 = s
+    P6_8 = s
 End Function
 
-Private Function P6_1() As String
+Private Function P7_1() As String
     Dim s As String
     s = s & "<!DOCTYPE html>" & vbLf
     s = s & "<html lang=""en"">" & vbLf
@@ -3064,10 +3501,10 @@ Private Function P6_1() As String
     s = s & "<h2 id=""5-when-it-stops"">5. When it stops</h2>" & vbLf
     s = s & "<div class=""tw""><table>" & vbLf
     s = s & "<thead>" & vbLf
-    P6_1 = s
+    P7_1 = s
 End Function
 
-Private Function P6_2() As String
+Private Function P7_2() As String
     Dim s As String
     s = s & "<tr>" & vbLf
     s = s & "<th>Message</th>" & vbLf
@@ -3132,10 +3569,10 @@ Private Function P6_2() As String
     s = s & "</div>" & vbLf
     s = s & "</body>" & vbLf
     s = s & "</html>" & vbLf
-    P6_2 = s
+    P7_2 = s
 End Function
 
-Private Function P7_1() As String
+Private Function P8_1() As String
     Dim s As String
     s = s & "<!DOCTYPE html>" & vbLf
     s = s & "<html lang=""en"">" & vbLf
@@ -3198,7 +3635,7 @@ Private Function P7_1() As String
     s = s & "</nav>" & vbLf
     s = s & "<main>" & vbLf
     s = s & "<h1 id=""midas_temel-reference-manual"">MIDAS_TEMEL - reference manual</h1>" & vbLf
-    s = s & "<p>Macro <code>scripts/midas/MIDAS_TEMEL.bas</code>, version <strong>2026-12-21a</strong> (SCRIPT_ID <code>midas-foundation-build</code>)." & vbLf
+    s = s & "<p>Macro <code>scripts/midas/MIDAS_TEMEL.bas</code>, version <strong>2026-12-29a</strong> (SCRIPT_ID <code>midas-foundation-build</code>)." & vbLf
     s = s & "It builds the piled foundation model of <strong>one foundation group</strong> (footing, piles, pile springs, the" & vbLf
     s = s & "column forces of every pier of the group as load cases) in <strong>MIDAS Civil NX</strong> through the MAPI REST API." & vbLf
     s = s & "You run it from <code>global/8'8_GEN_XXXXX_ALT_T_1AS.xlsm</code>, from the <strong>MAKROLAR</strong> window, group" & vbLf
@@ -3274,6 +3711,11 @@ Private Function P7_1() As String
     s = s & "<td>Which rows are built, below</td>" & vbLf
     s = s & "</tr>" & vbLf
     s = s & "<tr>" & vbLf
+    s = s & "<td><strong>Temel a&#287; boyu (m)</strong></td>" & vbLf
+    s = s & "<td>a number, or empty</td>" & vbLf
+    s = s & "<td>Plate mesh size; empty = the macro asks, with <code>T_AG_BOYU</code> of the group as the proposed value. Scripted runs without a value take <code>T_AG_BOYU</code></td>" & vbLf
+    s = s & "</tr>" & vbLf
+    s = s & "<tr>" & vbLf
     s = s & "<td><strong>Zemin yaylar&#305;</strong></td>" & vbLf
     s = s & "<td><code>Do&#287;rusal (kh tablosu)</code> / <code>p-y: statik do&#287;rusal, deprem sekant</code> / <code>p-y: statik ve deprem sekant</code> / <code>p-y: ba&#351;lang&#305;&#231; (statik ve deprem)</code></td>" & vbLf
     s = s & "<td>Pile spring gate, below</td>" & vbLf
@@ -3312,16 +3754,16 @@ Private Function P7_1() As String
     s = s & "Grup No); an empty cell takes the group's <code>T_KAZIK_BOY</code>. Setup 3 builds the picked pier with its own length. When" & vbLf
     s = s & "the piers of setup 1 or 2 have one length, the model takes it. When they differ, the window asks which of the" & vbLf
     s = s & "lengths to use (each length is listed with its piers), and a warning names the piers that are built with another" & vbLf
+    P8_1 = s
+End Function
+
+Private Function P8_2() As String
+    Dim s As String
     s = s & "length than their own; to build every pier with its own length, use setup 3 per pier. The scripted entries take" & vbLf
     s = s & "the length as their last argument <code>pileLen</code> (it must be one of the lengths) and stop without it. The tip kv stays" & vbLf
     s = s & "the group's EK-2 value whatever the length.</p>" & vbLf
     s = s & "<h3 id=""model"">Model</h3>" & vbLf
     s = s & "<div class=""tw""><table>" & vbLf
-    P7_1 = s
-End Function
-
-Private Function P7_2() As String
-    Dim s As String
     s = s & "<thead>" & vbLf
     s = s & "<tr>" & vbLf
     s = s & "<th>Choice</th>" & vbLf
@@ -3440,17 +3882,22 @@ Private Function P7_2() As String
     s = s & "<li><strong>Frame:</strong> origin at the footing centre = pier centre; X along the bridge (footing Boy), Y along the cap" & vbLf
     s = s & "  (footing En), Z up; Z = 0 is the footing mid-plane. Column c of n sits at (0, (c - (n+1)/2) x spacing).</li>" & vbLf
     s = s & "<li><strong>Footing:</strong> thick plates on a regular grid built from fixed lines (outline, pile axes, pile inscribed" & vbLf
-    s = s & "  squares, column outlines, 45-degree points of round and oval columns).</li>" & vbLf
+    s = s & "  squares, column outlines, 45-degree points of round and oval columns). A 45-degree line that would cut a pile" & vbLf
+    s = s & "  square is left out, in both directions. Mesh size: window field <code>Temel a&#287; boyu (m)</code>; empty = the macro asks" & vbLf
+    s = s & "  and offers <code>T_AG_BOYU</code> of the group.</li>" & vbLf
     s = s & "<li><strong>Piles:</strong> a centred grid <code>T_KAZIK_ADET_X</code> x <code>T_KAZIK_ADET_Y</code>, weightless frame elements of" & vbLf
-    s = s & "  <code>T_KAZIK_ELEMAN</code> length with the soil springs of &#167;3, a rigid link from the footing node to each pile top.</li>" & vbLf
+    s = s & "  <code>T_KAZIK_ELEMAN</code> length with the soil springs of &#167;3. Each pile hangs on the footing node above it by its own" & vbLf
+    s = s & "  vertical rigid elastic link, also under a column.</li>" & vbLf
     s = s & "<li><strong>Pier load nodes:</strong> one per column at the footing top, rigidly linked to the footing nodes of the wall" & vbLf
     s = s & "  ring (hollow section) or of the whole outline (solid section).</li>" & vbLf
     s = s & "<li><strong>Load cases:</strong> one per pier and combination row (setup 1 and 3), named <code>&lt;combination&gt;_&lt;pier&gt;</code>. Column" & vbLf
     s = s & "  forces enter as nodal loads on the load nodes; self weight is a body force x the DC factor; the fill is a" & vbLf
     s = s & "  pressure of fill height x unit weight x the EV factor on every footing plate outside the column outlines." & vbLf
     s = s & "  No seismic inertia of footing and fill is applied.</li>" & vbLf
+    s = s & "<li><strong>Groups:</strong> <code>KAZIK</code>, <code>TEMEL</code>, <code>KAZIK_RJT</code> (every footing plate on a pile square) and <code>AYAK_BAG</code> (footing plates" & vbLf
+    s = s & "  under a column). The figure macro leaves the last two out of the moments and shears.</li>" & vbLf
     s = s & "<li><strong>Envelopes per pier:</strong> <code>ENV_SER_&lt;pier&gt;</code>, <code>ENV_STR_&lt;pier&gt;</code>, <code>ENV_DEP_&lt;pier&gt;</code>, read by" & vbLf
-    s = s & "  <a href=""midas-kazik-manual.html"">midas-kazik-manual.html</a>.</li>" & vbLf
+    s = s & "  <a href=""midas-kazik-manual.html"">midas-kazik-manual.html</a>. <strong>Over all piers:</strong> <code>ENV_STR</code> and <code>ENV_DEP</code>, for the figures.</li>" & vbLf
     s = s & "</ul>" & vbLf
     s = s & "<hr />" & vbLf
     s = s & "<h2 id=""6-stops-and-warnings"">6. Stops and warnings</h2>" & vbLf
@@ -3492,6 +3939,11 @@ Private Function P7_2() As String
     s = s & "</tr>" & vbLf
     s = s & "</thead>" & vbLf
     s = s & "<tbody>" & vbLf
+    P8_2 = s
+End Function
+
+Private Function P8_3() As String
+    Dim s As String
     s = s & "<tr>" & vbLf
     s = s & "<td>FX</td>" & vbLf
     s = s & "<td>-Vz</td>" & vbLf
@@ -3502,11 +3954,6 @@ Private Function P7_2() As String
     s = s & "</tr>" & vbLf
     s = s & "<tr>" & vbLf
     s = s & "<td>FZ</td>" & vbLf
-    P7_2 = s
-End Function
-
-Private Function P7_3() As String
-    Dim s As String
     s = s & "<td>-Pu</td>" & vbLf
     s = s & "</tr>" & vbLf
     s = s & "<tr>" & vbLf
@@ -3534,10 +3981,10 @@ Private Function P7_3() As String
     s = s & "</div>" & vbLf
     s = s & "</body>" & vbLf
     s = s & "</html>" & vbLf
-    P7_3 = s
+    P8_3 = s
 End Function
 
-Private Function P8_1() As String
+Private Function P9_1() As String
     Dim s As String
     s = s & "<!DOCTYPE html>" & vbLf
     s = s & "<html lang=""en"">" & vbLf
@@ -3719,10 +4166,10 @@ Private Function P8_1() As String
     s = s & "<td>None</td>" & vbLf
     s = s & "</tr>" & vbLf
     s = s & "<tr>" & vbLf
-    P8_1 = s
+    P9_1 = s
 End Function
 
-Private Function P8_2() As String
+Private Function P9_2() As String
     Dim s As String
     s = s & "<td>Roll restraint <code>BG_GECICI</code></td>" & vbLf
     s = s & "<td>CS1 only</td>" & vbLf
@@ -3904,10 +4351,10 @@ Private Function P8_2() As String
     s = s & "</tr>" & vbLf
     s = s & "</thead>" & vbLf
     s = s & "<tbody>" & vbLf
-    P8_2 = s
+    P9_2 = s
 End Function
 
-Private Function P8_3() As String
+Private Function P9_3() As String
     Dim s As String
     s = s & "<tr>" & vbLf
     s = s & "<td>X = a and Lg - a (support diaphragm)</td>" & vbLf
@@ -4089,10 +4536,10 @@ Private Function P8_3() As String
     s = s & "<td>kE</td>" & vbLf
     s = s & "</tr>" & vbLf
     s = s & "<tr>" & vbLf
-    P8_3 = s
+    P9_3 = s
 End Function
 
-Private Function P8_4() As String
+Private Function P9_4() As String
     Dim s As String
     s = s & "<td>SDy = transverse</td>" & vbLf
     s = s & "<td>fixed spring</td>" & vbLf
@@ -4274,10 +4721,10 @@ Private Function P8_4() As String
     s = s & "    (AASHTO 2020 Table 3.4.1-3: PS 1.0 and CR/SH 1.0 for a non-segmental concrete superstructure)." & vbLf
     s = s & "    Tendon Primary is left out because the prestress is on the resistance side (Mn uses fps).</li>" & vbLf
     s = s & "<li><strong>Creep Primary and Shrinkage Primary are never used.</strong> The Civil NX help page ""Construction Stage" & vbLf
-    P8_4 = s
+    P9_4 = s
 End Function
 
-Private Function P8_5() As String
+Private Function P9_5() As String
     Dim s As String
     s = s & "    Analysis Control"" (<code>docs/midas/stages/</code>) calls them ""imaginary forces required to cause creep" & vbLf
     s = s & "    (shrinkage) strain"". They are not member forces, and MIDAS's Summation of forces (1+2+3+4+6+8)" & vbLf
@@ -4349,10 +4796,10 @@ Private Function P8_5() As String
     s = s & "</div>" & vbLf
     s = s & "</body>" & vbLf
     s = s & "</html>" & vbLf
-    P8_5 = s
+    P9_5 = s
 End Function
 
-Private Function P9_1() As String
+Private Function P10_1() As String
     Dim s As String
     s = s & "<!DOCTYPE html>" & vbLf
     s = s & "<html lang=""en"">" & vbLf
@@ -4534,10 +4981,10 @@ Private Function P9_1() As String
     s = s & "<td>Scripted, no boxes. lat = lon = 0 is INPUT mode (writeIt writes without asking); any other coordinate is check only. level 0 = all, 1-4 = DD1-DD4, 5 = DD2a</td>" & vbLf
     s = s & "</tr>" & vbLf
     s = s & "<tr>" & vbLf
-    P9_1 = s
+    P10_1 = s
 End Function
 
-Private Function P9_2() As String
+Private Function P10_2() As String
     Dim s As String
     s = s & "<td><code>TDTH_FORMTEST lat, lon, reportFile, doWrite</code></td>" & vbLf
     s = s & "<td>Scripted window test: built twice, loaded, filled, read back</td>" & vbLf
@@ -4555,10 +5002,10 @@ Private Function P9_2() As String
     s = s & "</div>" & vbLf
     s = s & "</body>" & vbLf
     s = s & "</html>" & vbLf
-    P9_2 = s
+    P10_2 = s
 End Function
 
-Private Function P10_1() As String
+Private Function P11_1() As String
     Dim s As String
     s = s & "<!DOCTYPE html>" & vbLf
     s = s & "<html lang=""en"">" & vbLf
@@ -4663,10 +5110,10 @@ Private Function P10_1() As String
     s = s & "</div>" & vbLf
     s = s & "</body>" & vbLf
     s = s & "</html>" & vbLf
-    P10_1 = s
+    P11_1 = s
 End Function
 
-Private Function P11_1() As String
+Private Function P12_1() As String
     Dim s As String
     s = s & "<!DOCTYPE html>" & vbLf
     s = s & "<html lang=""en"">" & vbLf
@@ -4713,6 +5160,7 @@ Private Function P11_1() As String
     s = s & "<a href=""ek2-py-manual.html"">EK2_PY - reference manual</a>" & vbLf
     s = s & "<a href=""makrolar-window-manual.html"">MAKROLAR window - reference manual</a>" & vbLf
     s = s & "<a href=""midas-dyn-manual.html"">MIDAS_DYN - reference manual</a>" & vbLf
+    s = s & "<a href=""midas-itme-manual.html"">MIDAS_ITME - reference manual</a>" & vbLf
     s = s & "<a href=""midas-kazik-manual.html"">MIDAS_KAZIK - reference manual</a>" & vbLf
     s = s & "<a href=""midas-kopru-manual.html"">MIDAS_KOPRU - reference manual</a>" & vbLf
     s = s & "<a href=""midas-oa-sekil-manual.html"">MIDAS_OA_SEKIL - reference manual</a>" & vbLf
@@ -4723,5 +5171,5 @@ Private Function P11_1() As String
     s = s & "</div>" & vbLf
     s = s & "</body>" & vbLf
     s = s & "</html>" & vbLf
-    P11_1 = s
+    P12_1 = s
 End Function
