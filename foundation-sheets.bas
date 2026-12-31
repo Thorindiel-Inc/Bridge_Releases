@@ -24,6 +24,9 @@ Option Explicit
 '   pages         = rows whose gate (M_TEMEL_KAPI) is 0 are hidden with the pictures anchored on them, print area = the
 '                   open pages (page index M_TEMEL_SAYFA, printed columns M_TEMEL_BASKI); a _Y sheet prints all its pages
 '                   when it has these two names, else it keeps the print area of its template
+'   page 2        = only in a workbook with the name T_KKZE_SAYFA (first phase, owner 2026-12-29): 0 (no KKZE in AKIS row
+'                   T-15) hides the common model picture and fits the foundation model picture to the whole page, 1 shows
+'                   both; TEMEL_GRUP_KKZE_SESSIZ does only this (DEGER_CAGIRMA calls it after a pull)
 '   numbers       = M_TEMEL_ZINCIR (2 rows x 4): row 1 = group, last table / figure / page before the sheet, row 2 = the
 '                   sheet's own last ones; the first group continues from G_ONCEKI_NUMARA, each next one from the group
 '                   sheet before it, G_SON_NUMARA = the last group's
@@ -76,8 +79,8 @@ Option Explicit
 '   out by stage E.
 
 Private Const SCRIPT_ID As String = "foundation-sheets"
-Private Const SCRIPT_VERSION As String = "2026-12-21a"
-Private Const SCRIPT_CHANGELOG As String = "Second phase (DD1) foundation workbook: the first phase base forces of 8'7 are not pulled and the window does not ask about them; new group sheets are linked faster. 2026-12-19a: Run from the project input app, the app gives the file (the Excel file window stays for every other start). 2026-12-11a: PY egrilerini ice aktar and the PY band upkeep of the group run removed: the p-y bands live in the EK-2 workbook (EK2_PY), MIDAS_TEMEL reads them there. 2026-12-03b: PY egrilerini ice aktar also writes the depth of each p-y curve (P-Y row 2) and the top / bottom of each t-z layer (its 'a - b m arasi' text); y, z and Pm stay the owner's typing. 2026-11-27a: template apply no longer changes picture sizes. 2026-11-26a: one report sheet, _Y sheet and MIDAS_ data sheet per foundation group from the templates, per-pile pages, GEO blocks, base forces from 8'7, template tools"
+Private Const SCRIPT_VERSION As String = "2026-12-29b"
+Private Const SCRIPT_CHANGELOG As String = "New group sheets and GEO keep their pictures also when the Excel option to copy objects with cells is off. 2026-12-29a: Page 2 of a group sheet follows the KKZE choice (T_KKZE_SAYFA, AKIS row T-15): without KKZE the common model picture is hidden and the foundation model takes the page; workbooks without that name as before. 2026-12-21a: Second phase (DD1) foundation workbook: the first phase base forces of 8'7 are not pulled and the window does not ask about them; new group sheets are linked faster. 2026-12-19a: Run from the project input app, the app gives the file (the Excel file window stays for every other start). 2026-12-11a: PY egrilerini ice aktar and the PY band upkeep of the group run removed: the p-y bands live in the EK-2 workbook (EK2_PY), MIDAS_TEMEL reads them there."
 ' macro-window row(s) of this module (PANEL reads them): order|group|title|macro|sheet|text|fields[|modules]
 '@TOOL 40|Girdiler|Temel grubu sayfalar\u0131|TEMEL_GRUP.TEMEL_GRUP_SAYFALARI||Ayak tablosundaki Grup No s\u00FCtununa (T_GRUP_NO) g\u00F6re her temel grubu i\u00E7in bir rapor sayfas\u0131, yatay sayfas\u0131 (_Y) ve veri sayfas\u0131 (MIDAS_) a\u00E7ar. Bir gruptaki ayaklar\u0131n temel tipi, kal\u0131nl\u0131\u011F\u0131, eni, boyu ve kaz\u0131k \u00E7ap\u0131 ayn\u0131 olmal\u0131. Sayfa ad\u0131 grup numaras\u0131 ve grubun ayaklar\u0131d\u0131r; ayaklar de\u011Fi\u015Fince ad da de\u011Fi\u015Fir, sayfadaki de\u011Ferlere dokunulmaz. Temel tipine g\u00F6re sayfalar\u0131 g\u00F6sterir / gizler, kaz\u0131k tablosunu kaz\u0131k say\u0131s\u0131na g\u00F6re b\u00FCy\u00FCt\u00FCr, GEO sayfas\u0131n\u0131, numaralar\u0131 ve listeleri yeniler. Temel tesirlerinin 8'7'den de \u00E7ekilip \u00E7ekilmeyece\u011Fini ba\u015Fta sorar (ikinci a\u015Fama DD1 dosyas\u0131nda sormaz).|
 '@TOOL 41|Girdiler|Temel \u015Fablonlar\u0131n\u0131 g\u00F6ster / gizle|TEMEL_GRUP.TEMEL_GRUP_SABLON_GOSTER||Gizli temel \u015Fablonlar\u0131n\u0131 (SABLON_TEMEL, SABLON_TEMEL_Y ve GEO bloklar\u0131) d\u00FCzenlemek i\u00E7in a\u00E7ar; tekrar bas\u0131l\u0131nca gizler. B\u00FCt\u00FCn grup sayfalar\u0131na gidecek bir d\u00FCzeltmeyi \u015Fablonda bir kez yap\u0131n, sonra 'Temel \u015Fablonlar\u0131n\u0131 grup sayfalar\u0131na uygula'. GEO sayfas\u0131 her \u00E7al\u0131\u015Fmada bloklar\u0131ndan yeniden kurulur.|
@@ -139,6 +142,12 @@ Private Const OA_TPL As String = "SABLON_MIDAS"         ' 8'7: template of its d
 Private Const OA_BLOCK As String = "M_TESIR_BLOK"       ' 8'7 data sheet: counter, No, name, Pu, My, Mz, Vy, Vz, T
 Private Const OA_ELEM As String = "M_TESIR_ELEMAN"      ' 8'7 data sheet: element list, 2nd column 'P1: 473-477, base 477 J'
 Private Const BASE_END As String = "J"                  ' column base = J end of the lowest element
+Private Const N_KKZE As String = "T_KKZE_SAYFA"         ' INPUT cell, 0 = no KKZE: page 2 without the common model
+Private Const N_KKZE_SEL As String = "G_KKZE_1AS"       ' the choice of AKIS row T-15 (DEGER_CAGIRMA brings it)
+Private Const PIC_MODEL As String = "TS_MODEL"          ' pictures placed by MIDAS_TEMEL_SEKIL
+Private Const PIC_COMMON As String = "TS_ORTAK"
+Private Const MODEL_CAP As String = "Temel Analiz Modeli"   ' caption of page 2 (with KKZE '... (Ortak Model)')
+Private Const COL_KIND As Long = 31, COL_CAP As Long = 33   ' group sheet: figure / table mark, caption text
 Private Const KIND_G As Long = 1
 Private Const KIND_Y As Long = 2
 Private Const KIND_D As Long = 3
@@ -170,6 +179,34 @@ End Sub
 Public Function TEMEL_GRUP_YENILE_SESSIZ() As String
     scripted = True
     TEMEL_GRUP_YENILE_SESSIZ = RefreshTop()
+End Function
+
+' page 2 of every group sheet by the KKZE choice; the lists are rebuilt when a sheet changed. "" in a workbook without
+' the name T_KKZE_SAYFA, a log, or "FAIL:..."
+Public Function TEMEL_GRUP_KKZE_SESSIZ() As String
+    Dim wb As Workbook, gs() As Worksheet, k As Long, n As Long, sel As Range, s As String
+    Set wb = ThisWorkbook
+    If WbName(wb, N_KKZE) Is Nothing Then Exit Function
+    scripted = True: lg = ""
+    On Error GoTo Fail
+    Application.ScreenUpdating = False
+    NameRange(wb, N_KKZE).Calculate
+    FindSheets wb, NameRange(wb, N_GTAB).Rows.Count, KIND_G, gs
+    For k = LBound(gs) To UBound(gs)
+        If Not gs(k) Is Nothing Then
+            If KkzeModelPage(gs(k)) Then n = n + 1
+        End If
+    Next k
+    If n > 0 Then Application.Calculate: RunLists wb
+    Application.ScreenUpdating = True
+    If Not WbName(wb, N_KKZE_SEL) Is Nothing Then s = CellText(NameRange(wb, N_KKZE_SEL).Cells(1, 1).Value) & " -> "
+    TEMEL_GRUP_KKZE_SESSIZ = "KKZE (AKIS T-15): " & s & IIf(KkzeOn(wb), U("2. sayfada ortak model ve temel modeli"), U("2. sayfada yaln\u0131z temel modeli")) & _
+        IIf(n > 0, ", " & n & U(" grup sayfas\u0131 de\u011Fi\u015Fti"), U(" (de\u011Fi\u015Fiklik yok)")) & vbLf & lg
+    Exit Function
+Fail:
+    s = Err.Description
+    Application.ScreenUpdating = True
+    TEMEL_GRUP_KKZE_SESSIZ = "FAIL:" & s & vbLf
 End Function
 
 Public Sub TEMEL_GRUP_TESIR()
@@ -781,7 +818,7 @@ End Function
 ' was not there before the copy: measured 2026-11-26, a copy placed after a very hidden last sheet lands right after
 ' its template instead, so the sheet at the expected index is another one.
 Private Function MakeCopy(wb As Workbook, ByVal tplName As String, ByVal newName As String) As Worksheet
-    Dim tpl As Worksheet, ws As Worksheet, vis As Long, e As Long, d As String, seen As Object, w As Worksheet, anchor As Worksheet, nNew As Long
+    Dim tpl As Worksheet, ws As Worksheet, vis As Long, e As Long, d As String, seen As Object, w As Worksheet, anchor As Worksheet, nNew As Long, cow As Boolean
     If Not SheetExists(wb, tplName) Then Err.Raise vbObjectError + 25, , U("\u015Eablon sayfa yok: ") & tplName
     Set tpl = wb.Worksheets(tplName)
     vis = tpl.Visible
@@ -794,8 +831,12 @@ Private Function MakeCopy(wb As Workbook, ByVal tplName As String, ByVal newName
     On Error Resume Next
     tpl.Visible = xlSheetVisible
     Application.DisplayAlerts = False
+    ' the Excel option 'copy objects with cells' (kept in the user's profile) must be on: without it the copy has no pictures
+    cow = Application.CopyObjectsWithCells
+    If Not cow Then Application.CopyObjectsWithCells = True
     If anchor Is Nothing Then tpl.Copy After:=tpl Else tpl.Copy After:=anchor
     e = Err.Number: d = Err.Description
+    If Not cow Then Application.CopyObjectsWithCells = False
     For Each w In wb.Worksheets
         If Not seen.Exists(w.Name) Then Set ws = w: nNew = nNew + 1
     Next w
@@ -1405,7 +1446,10 @@ Private Function ApplyGate(ws As Worksheet, Optional ByVal gated As Boolean = Tr
     Next i
     If ApplyGate = 0 Then Err.Raise vbObjectError + 29, , ws.Name & U(": a\u00E7\u0131k sayfa yok.")
     SetPrintAreaLong ws, Mid$(addr, 2), pa
-    If gated Then GateShapes ws, g, r0
+    If gated Then
+        GateShapes ws, g, r0
+        If Not IsTemplateSheet(ws.Name) Then KkzeModelPage ws
+    End If
 End Function
 
 ' a _Y sheet with a page index and printed columns: print area = all its pages; else its template's print area stays (0)
@@ -1451,6 +1495,100 @@ Private Sub GateShapes(ws As Worksheet, g As Variant, ByVal r0 As Long)
     Next sh
 End Sub
 
+' the KKZE gate of the workbook; stops when the cell is not 0 or 1
+Private Function KkzeOn(wb As Workbook) As Boolean
+    Dim v As Variant
+    v = NameRange(wb, N_KKZE).Cells(1, 1).Value
+    If IsError(v) Then Err.Raise vbObjectError + 45, , N_KKZE & U(" h\u00FCcresi hata de\u011Feri g\u00F6steriyor.")
+    If CStr(v) <> "0" And CStr(v) <> "1" Then Err.Raise vbObjectError + 45, , N_KKZE & U(" 0 veya 1 olmal\u0131.")
+    KkzeOn = (CStr(v) = "1")
+End Function
+
+' page 2 of a group sheet by the KKZE choice (owner 2026-12-29, docs/plans/foundation-figures-plan.md). In the 36 rows above
+' the caption '... Temel Analiz Modeli': foundation model = TS_MODEL, else the lowest picture; every other picture and
+' group there = the common model. No KKZE: the common model is hidden, the foundation model fills rows -36 to -1. KKZE: the
+' common model is shown, the foundation model goes back to rows -23 to -1 only when it stands higher. A picture that is
+' already in its part of the page keeps the place and size it has. Nothing is deleted; True = something changed (a hidden
+' common model that GateShapes has just opened counts as changed). A closed page or a sheet without the caption: nothing.
+Private Function KkzeModelPage(ws As Worksheet) As Boolean
+    Dim isOn As Boolean, r As Long, n As Long, v As Variant, tx As String, s As Shape, fm As Shape, cm As New Collection, it As Variant
+    Dim tl As Range, fr As Long, r1 As Long, rb As Range, hp As Shape, t1 As Double, t2 As Double, x1 As Double, x2 As Double
+    Dim w As Double, h As Double, a As Double, la As Long, eN As Long, eD As String
+    If WbName(ws.Parent, N_KKZE) Is Nothing Then Exit Function
+    isOn = KkzeOn(ws.Parent)
+    n = ws.UsedRange.Row + ws.UsedRange.Rows.Count - 1
+    v = ws.Range(ws.Cells(1, COL_KIND), ws.Cells(n, COL_CAP)).Value
+    For r = 38 To n
+        If Not IsError(v(r, 1)) And Not IsError(v(r, 3)) Then
+            If CStr(v(r, 1)) = ChrW(&H15E) Then
+                tx = Trim$(Replace(CStr(v(r, 3)), " (Ortak Model)", ""))
+                If Right$(tx, Len(MODEL_CAP)) = MODEL_CAP Then Exit For
+            End If
+        End If
+    Next r
+    If r > n Then Exit Function
+    If ws.Rows(r).Hidden Or ws.Rows(r - 1).Hidden Or ws.Rows(r - 36).Hidden Then Exit Function
+    For Each s In ws.Shapes
+        If s.Type = msoPicture Or s.Type = msoLinkedPicture Or s.Type = msoGroup Then
+            Set tl = TopLeftOf(s)
+            If Not tl Is Nothing Then
+                If tl.Row >= r - 37 And tl.Row < r Then
+                    If s.Type = msoGroup Or s.Name = PIC_COMMON Then
+                        cm.Add s
+                    ElseIf fm Is Nothing Then
+                        Set fm = s: fr = tl.Row
+                    ElseIf s.Name = PIC_MODEL Or (fm.Name <> PIC_MODEL And tl.Row > fr) Then
+                        cm.Add fm
+                        Set fm = s: fr = tl.Row
+                    Else
+                        cm.Add s
+                    End If
+                End If
+            End If
+        End If
+    Next s
+    For Each it In cm
+        ' without KKZE both start at the top of the page: the name keeps them apart
+        If Not isOn And it.Type <> msoGroup And it.Name <> PIC_COMMON Then it.Name = PIC_COMMON
+        If (it.Visible = msoTrue) <> isOn Then it.Visible = IIf(isOn, msoTrue, msoFalse): KkzeModelPage = True
+    Next it
+    If fm Is Nothing Then
+        lg = lg & ws.Name & U(": 2. sayfada temel modeli resmi yok.") & vbLf
+        Exit Function
+    End If
+    If isOn Then
+        If cm.Count = 0 Or fr >= r - 24 Then Exit Function
+        r1 = r - 23
+    Else
+        If fr <= r - 34 Then Exit Function
+        r1 = r - 36
+    End If
+    ' the edges come from the helper shape, not from Range.Top (see EdgeTop)
+    Set rb = SheetRange(ws, M_PRINT)
+    a = fm.Width / fm.Height
+    Set hp = EdgeHelper(ws)
+    On Error GoTo Clean
+    hp.Top = fm.Top: hp.Left = fm.Left
+    t1 = EdgeTop(hp, r1): t2 = EdgeTop(hp, r)
+    x1 = EdgeLeft(hp, rb.Column): x2 = EdgeLeft(hp, rb.Column + rb.Columns.Count)
+    hp.Delete
+    Set hp = Nothing
+    h = t2 - t1 - 12: w = h * a                    ' 6 pt free above and below, as the pasted pictures have
+    If w > x2 - x1 - 4 Then w = x2 - x1 - 4: h = w / a
+    la = SetLock(fm, msoFalse)
+    fm.Height = h: fm.Width = w
+    fm.Top = t1 + (t2 - t1 - h) / 2: fm.Left = x1 + (x2 - x1 - w) / 2
+    SetLock fm, la
+    KkzeModelPage = True
+    Exit Function
+Clean:
+    eN = Err.Number: eD = Err.Description
+    On Error Resume Next
+    If Not hp Is Nothing Then hp.Delete
+    On Error GoTo 0
+    Err.Raise eN, , eD
+End Function
+
 Private Sub RunLists(wb As Workbook)
     Dim r As Variant
     On Error Resume Next
@@ -1473,16 +1611,18 @@ Private Function BuildGeo(wb As Workbook, groups As Collection, gs() As Workshee
     Dim geo As Worksheet, i As Long, k As Long, tpl As Worksheet, nR As Long, nC As Long, maxC As Long, made As Boolean
     Dim gr As Range, nP As Long, have As Long, d As Long, lastR As Long, c1 As Long, c2 As Long, tot As Long
     Dim cm As Long, s As String, cnt As Long, h() As Long, top As Long, eNo As Long, eTx As String, addr As String, cur As String
-    Dim pr1() As Long, pr2() As Long, pc1() As Long, pc2() As Long, tpa As Range, part As Range, pa As Range
+    Dim pr1() As Long, pr2() As Long, pc1() As Long, pc2() As Long, tpa As Range, part As Range, pa As Range, cow As Boolean
     If Not SheetExists(wb, TPL_GEO_K) And Not SheetExists(wb, TPL_GEO_Y) Then
         BuildGeo = U("Not: GEO blok \u015Fablonlar\u0131 (") & TPL_GEO_K & " / " & TPL_GEO_Y & U(") yok; GEO sayfas\u0131 kurulmad\u0131.") & vbLf
         Exit Function
     End If
     If groups.Count = 0 Then Exit Function
     cm = Application.Calculation
+    cow = Application.CopyObjectsWithCells          ' the pictures of a block come with its rows only when it is on
     Set geo = GeoSheet(wb, afterSh, made)
     If Application.Calculation <> xlCalculationManual Then Application.Calculation = xlCalculationManual
     On Error GoTo Bad
+    If Not cow Then Application.CopyObjectsWithCells = True
     ClearGeo geo
     ReDim h(1 To groups.Count): ReDim pr1(1 To groups.Count): ReDim pr2(1 To groups.Count): ReDim pc1(1 To groups.Count): ReDim pc2(1 To groups.Count)
     For i = groups.Count To 1 Step -1
@@ -1559,12 +1699,14 @@ Private Function BuildGeo(wb As Workbook, groups As Collection, gs() As Workshee
             On Error GoTo Bad
         End If
     End If
+    If Not cow Then Application.CopyObjectsWithCells = False
     If Application.Calculation <> cm Then Application.Calculation = cm
     BuildGeo = geo.Name & ": " & cnt & U(" blok, ") & tot & U(" sat\u0131r") & IIf(made, U(" (yeni sayfa)"), "") & "." & vbLf & s
     Exit Function
 Bad:
     eNo = Err.Number: eTx = Err.Description
     Application.CutCopyMode = False
+    If Not cow Then Application.CopyObjectsWithCells = False
     If Application.Calculation <> cm Then Application.Calculation = cm
     Err.Raise eNo, , "GEO: " & eTx
 End Function

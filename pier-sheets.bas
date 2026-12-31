@@ -75,8 +75,8 @@ Option Explicit
 ' VERI_SABLON_UYGULA_SESSIZ [doApply, force]: the same without questions; returns the log.
 
 Private Const SCRIPT_ID As String = "pier-sheets"
-Private Const SCRIPT_VERSION As String = "2026-11-27a"
-Private Const SCRIPT_CHANGELOG As String = "A template apply or list pass no longer changes the size of the template's pictures (the cell-edge search moves a 1 x 1 point helper shape instead of the picture; five dry passes had changed the size of 22 of the 40 SABLON_AYAK pictures, by up to 8 points). 2026-11-26a: a new group or data sheet is copied after the last visible sheet and found by its new name (with a very hidden last sheet the old copy renamed the wrong sheet). Earlier: data-template tools for SABLON_MIDAS (cells, formats, merged cells, no pictures), picture place and size carried by the template apply, template tools for SABLON_AYAK (three-way against the last apply, cells changed by hand on a group sheet are listed and kept)"
+Private Const SCRIPT_VERSION As String = "2026-12-29a"
+Private Const SCRIPT_CHANGELOG As String = "New group sheets keep their pictures also when the Excel option to copy objects with cells is off. 2026-11-27a: A template apply or list pass no longer changes the size of the template's pictures (the cell-edge search moves a 1 x 1 point helper shape instead of the picture; five dry passes had changed the size of 22 of the 40 SABLON_AYAK pictures, by up to 8 points). 2026-11-26a: a new group or data sheet is copied after the last visible sheet and found by its new name (with a very hidden last sheet the old copy renamed the wrong sheet). Earlier: data-template tools for SABLON_MIDAS (cells, formats, merged cells, no pictures), picture place and size carried by the template apply, template tools for SABLON_AYAK (three-way against the last apply, cells changed by hand on a group sheet are listed and kept)"
 ' macro-window row(s) of this module (PANEL reads them): order|group|title|macro|sheet|text|fields[|modules]
 '@TOOL 30|Girdiler|Ayak grubu sayfalar\u0131|ORTA_AYAK.GRUP_SAYFALARI||Ayak tablosundaki Grup No s\u00FCtununa g\u00F6re her ayak grubu i\u00E7in bir rapor sayfas\u0131 a\u00E7ar. Sayfa ad\u0131 grup numaras\u0131 ve grubun ayaklar\u0131d\u0131r (1_P1-P3,P16-P17); ayaklar de\u011Fi\u015Fince ad da de\u011Fi\u015Fir, sayfadaki de\u011Ferlere dokunulmaz. Kesit tipine g\u00F6re sayfalar\u0131 g\u00F6sterir / gizler, yazd\u0131rma alan\u0131n\u0131, numaralar\u0131 ve listeleri yeniler.|
 '@TOOL 31|Girdiler|\u015Eablonu g\u00F6ster / gizle|ORTA_AYAK.SABLON_GOSTER||Gizli \u015Fablon sayfas\u0131n\u0131 (SABLON_AYAK) d\u00FCzenlemek i\u00E7in a\u00E7ar; tekrar bas\u0131l\u0131nca gizler. B\u00FCt\u00FCn grup sayfalar\u0131na gidecek bir d\u00FCzeltmeyi \u015Fablonda bir kez yap\u0131n, sonra '\u015Eablonu grup sayfalar\u0131na uygula'.|
@@ -495,7 +495,7 @@ End Function
 ' hidden last sheet lands right after its template, so the sheet at Worksheets.Count is another one (here the
 ' baseline SABLON_MIDAS_IZ would have been renamed). e / d = error number and text, Nothing when e <> 0.
 Private Function CopyTemplate(wb As Workbook, tpl As Worksheet, ByRef e As Long, ByRef d As String) As Worksheet
-    Dim seen As Object, w As Worksheet, anchor As Worksheet, ws As Worksheet, nNew As Long
+    Dim seen As Object, w As Worksheet, anchor As Worksheet, ws As Worksheet, nNew As Long, cow As Boolean
     Set seen = CreateObject("Scripting.Dictionary")
     seen.CompareMode = vbTextCompare
     For Each w In wb.Worksheets
@@ -503,8 +503,12 @@ Private Function CopyTemplate(wb As Workbook, tpl As Worksheet, ByRef e As Long,
         If w.Visible = xlSheetVisible Then Set anchor = w
     Next w
     On Error Resume Next
+    ' the Excel option 'copy objects with cells' (kept in the user's profile) must be on: without it the copy has no pictures
+    cow = Application.CopyObjectsWithCells
+    If Not cow Then Application.CopyObjectsWithCells = True
     If anchor Is Nothing Then tpl.Copy After:=tpl Else tpl.Copy After:=anchor
     e = Err.Number: d = Err.Description
+    If Not cow Then Application.CopyObjectsWithCells = False
     Err.Clear
     On Error GoTo 0
     If e <> 0 Then Exit Function
