@@ -48,6 +48,9 @@ Option Explicit
 '   for every pier of a group the 8'7 data sheet whose element list (M_TESIR_ELEMAN) names the pier, and its rows of
 '   M_TESIR_BLOK at the column base (J end), into M_TEMEL_TESIR of the group's data sheet (pier, combination, element,
 '   end, Pu, My, Mz, Vy, Vz, T); rows not used are cleared; stamp file | saved | read in M_TEMEL_TESIR_DAMGA.
+'   The template's block holds 352 rows (8 piers x 44). A group with more rows makes its block longer (owner 2026-12-31): the
+'   name M_TEMEL_TESIR grows downwards over empty cells. A shallow group with more rows is not written, because its
+'   stability table reads 352 rows. A group that cannot be written is named and the others go on.
 '   TEMEL_GRUP_TESIR_SESSIZ [file] / TEMEL_GRUP_TESIR_RUN report [, file]: the same without dialogs.
 '   Second phase workbook (T_DEPREM_DUZEYI = DD1, owner 2026-12-21): the pull stops with a message before any file is looked
 '   for (the 8'7 forces are of the first phase; second phase base forces come from the pier pushover, 9'6); a group run
@@ -79,8 +82,8 @@ Option Explicit
 '   out by stage E.
 
 Private Const SCRIPT_ID As String = "foundation-sheets"
-Private Const SCRIPT_VERSION As String = "2026-12-29b"
-Private Const SCRIPT_CHANGELOG As String = "New group sheets and GEO keep their pictures also when the Excel option to copy objects with cells is off. 2026-12-29a: Page 2 of a group sheet follows the KKZE choice (T_KKZE_SAYFA, AKIS row T-15): without KKZE the common model picture is hidden and the foundation model takes the page; workbooks without that name as before. 2026-12-21a: Second phase (DD1) foundation workbook: the first phase base forces of 8'7 are not pulled and the window does not ask about them; new group sheets are linked faster. 2026-12-19a: Run from the project input app, the app gives the file (the Excel file window stays for every other start). 2026-12-11a: PY egrilerini ice aktar and the PY band upkeep of the group run removed: the p-y bands live in the EK-2 workbook (EK2_PY), MIDAS_TEMEL reads them there."
+Private Const SCRIPT_VERSION As String = "2026-12-31a"
+Private Const SCRIPT_CHANGELOG As String = "Temel tesirleri: a group with more than 8 piers makes its force block longer instead of stopping the pull; a group that cannot be written is named and the others are still filled. 2026-12-29b: New group sheets and GEO keep their pictures also when the Excel option to copy objects with cells is off. 2026-12-29a: Page 2 of a group sheet follows the KKZE choice (T_KKZE_SAYFA, AKIS row T-15): without KKZE the common model picture is hidden and the foundation model takes the page; workbooks without that name as before. 2026-12-21a: Second phase (DD1) foundation workbook: the first phase base forces of 8'7 are not pulled and the window does not ask about them; new group sheets are linked faster. 2026-12-19a: Run from the project input app, the app gives the file (the Excel file window stays for every other start)."
 ' macro-window row(s) of this module (PANEL reads them): order|group|title|macro|sheet|text|fields[|modules]
 '@TOOL 40|Girdiler|Temel grubu sayfalar\u0131|TEMEL_GRUP.TEMEL_GRUP_SAYFALARI||Ayak tablosundaki Grup No s\u00FCtununa (T_GRUP_NO) g\u00F6re her temel grubu i\u00E7in bir rapor sayfas\u0131, yatay sayfas\u0131 (_Y) ve veri sayfas\u0131 (MIDAS_) a\u00E7ar. Bir gruptaki ayaklar\u0131n temel tipi, kal\u0131nl\u0131\u011F\u0131, eni, boyu ve kaz\u0131k \u00E7ap\u0131 ayn\u0131 olmal\u0131. Sayfa ad\u0131 grup numaras\u0131 ve grubun ayaklar\u0131d\u0131r; ayaklar de\u011Fi\u015Fince ad da de\u011Fi\u015Fir, sayfadaki de\u011Ferlere dokunulmaz. Temel tipine g\u00F6re sayfalar\u0131 g\u00F6sterir / gizler, kaz\u0131k tablosunu kaz\u0131k say\u0131s\u0131na g\u00F6re b\u00FCy\u00FCt\u00FCr, GEO sayfas\u0131n\u0131, numaralar\u0131 ve listeleri yeniler. Temel tesirlerinin 8'7'den de \u00E7ekilip \u00E7ekilmeyece\u011Fini ba\u015Fta sorar (ikinci a\u015Fama DD1 dosyas\u0131nda sormaz).|
 '@TOOL 41|Girdiler|Temel \u015Fablonlar\u0131n\u0131 g\u00F6ster / gizle|TEMEL_GRUP.TEMEL_GRUP_SABLON_GOSTER||Gizli temel \u015Fablonlar\u0131n\u0131 (SABLON_TEMEL, SABLON_TEMEL_Y ve GEO bloklar\u0131) d\u00FCzenlemek i\u00E7in a\u00E7ar; tekrar bas\u0131l\u0131nca gizler. B\u00FCt\u00FCn grup sayfalar\u0131na gidecek bir d\u00FCzeltmeyi \u015Fablonda bir kez yap\u0131n, sonra 'Temel \u015Fablonlar\u0131n\u0131 grup sayfalar\u0131na uygula'. GEO sayfas\u0131 her \u00E7al\u0131\u015Fmada bloklar\u0131ndan yeniden kurulur.|
@@ -134,6 +137,7 @@ Private Const M_PILES As String = "M_KAZIK_ADET"        ' data sheet: pile count
 Private Const M_GEO_ROWS As String = "M_KAZIK_GEO"      ' GEO block template: its per-pile rows
 Private Const M_BASE As String = "M_TEMEL_TESIR"        ' data sheet: base-force block (10 columns)
 Private Const M_BASE_STAMP As String = "M_TEMEL_TESIR_DAMGA"
+Private Const STAB_ROWS As Long = 352                   ' base-force rows the stability table of a shallow group reads (8 piers x 44)
 Private Const DATA_SKIP As String = "M_TESIR_*|M_KAZIK_*|M_GSD_*|M_TEMEL_TESIR*|M_KIN_*"   ' areas the data apply never compares
 Private Const PILES_PER_PAGE As Long = 36
 Private Const MAX_PILES As Long = 1000
@@ -213,7 +217,11 @@ Public Sub TEMEL_GRUP_TESIR()
     Dim s As String
     scripted = False
     s = RunPullTop("")
-    If Left$(s, 5) = "FAIL:" Then ShowMsg Mid$(s, 6), vbExclamation Else ShowMsg s, vbInformation
+    If Left$(s, 5) = "FAIL:" Then
+        ShowMsg Mid$(s, 6), vbExclamation
+    Else
+        ShowMsg s, IIf(InStr(s, U("tesiri yaz\u0131lmayan grup")) > 0, vbExclamation, vbInformation)
+    End If
 End Sub
 
 Public Function TEMEL_GRUP_TESIR_SESSIZ(Optional ByVal oaPath As String = "") As String
@@ -1771,7 +1779,7 @@ Private Function PullForces(wb As Workbook, ByVal oaPath As String) As String
     Dim v As Variant, i As Long, pier As String, ct As String, elem As String, ent As Collection, e As Variant, sh0 As String
     Dim pv As Variant, outRows As Collection, tb As Range, n As Long, o() As Variant, j As Long, st As Range, miss As String
     Dim saved As String, fn As String, cnt As Long, rw As Variant, two As String, multi As String, eNo As Long, eTx As String
-    Dim piers As Collection, src As String, arr As Variant, nDs As Long
+    Dim piers As Collection, src As String, arr As Variant, nDs As Long, why As String, notW As String, oldRows As Long
     On Error GoTo Bad
     If IsSecondPhase(wb) Then Err.Raise vbObjectError + 56, , U("Bu dosya ikinci a\u015Fama (DD1) temel dosyas\u0131: birinci a\u015Faman\u0131n (8'7) temel tesirleri buraya \u00E7ekilmez. \u0130kinci a\u015Fama temel tesirleri orta ayak itme analizinden (9'6) gelir.")
     p = FindOaFile(wb, oaPath)
@@ -1819,9 +1827,12 @@ Private Function PullForces(wb As Workbook, ByVal oaPath As String) As String
             nDs = nDs + 1
             Set tb = SheetRangeOpt(dsA(k), M_BASE)
             If tb Is Nothing Then
+                notW = notW & ", " & k
                 out = out & dsA(k).Name & ": " & M_BASE & U(" ad\u0131 yok; tesir yaz\u0131lmad\u0131.") & vbLf
+            ElseIf tb.Columns.Count < 10 Then
+                notW = notW & ", " & k
+                out = out & dsA(k).Name & ": " & M_BASE & U(" en az 10 s\u00FCtun olmal\u0131 (ayak, kombinasyon, eleman, u\u00E7, Pu, My, Mz, Vy, Vz, T); tesir yaz\u0131lmad\u0131.") & vbLf
             Else
-                If tb.Columns.Count < 10 Then Err.Raise vbObjectError + 52, , dsA(k).Name & ": " & M_BASE & U(" en az 10 s\u00FCtun olmal\u0131 (ayak, kombinasyon, eleman, u\u00E7, Pu, My, Mz, Vy, Vz, T).")
                 Set outRows = New Collection
                 miss = "": two = "": multi = "": src = ""
                 Set piers = PiersOf(wb, k)
@@ -1844,7 +1855,13 @@ Private Function PullForces(wb As Workbook, ByVal oaPath As String) As String
                     End If
                 Next pv
                 n = outRows.Count
-                If n > tb.Rows.Count Then Err.Raise vbObjectError + 53, , dsA(k).Name & ": " & n & U(" sat\u0131r, ") & M_BASE & " " & tb.Rows.Count & U(" sat\u0131r al\u0131yor.")
+                oldRows = tb.Rows.Count
+                why = GrowBase(wb, dsA(k), k, n, tb)
+                If Len(why) > 0 Then
+                    notW = notW & ", " & k
+                    out = out & dsA(k).Name & ": " & why & vbLf
+                    GoTo NextGroup
+                End If
                 If n > 0 Then
                     ReDim o(1 To n, 1 To 10)
                     i = 0
@@ -1863,18 +1880,21 @@ Private Function PullForces(wb As Workbook, ByVal oaPath As String) As String
                 Else
                     st.Cells(1, 1).Value = fn & " | " & saved & " | " & Format$(Now, "yyyy-mm-dd hh:nn")
                 End If
-                out = out & dsA(k).Name & ": " & n & U(" sat\u0131r") & IIf(Len(src) > 0, " (" & Mid$(src, 3) & ")", "") & vbLf
+                out = out & dsA(k).Name & ": " & n & U(" sat\u0131r") & IIf(Len(src) > 0, " (" & Mid$(src, 3) & ")", "") & _
+                    IIf(tb.Rows.Count > oldRows, U("; tesir alan\u0131 ") & oldRows & " -> " & tb.Rows.Count & U(" sat\u0131r b\u00FCy\u00FCt\u00FCld\u00FC"), "") & vbLf
                 If Len(miss) > 0 Then out = out & U("  Uyar\u0131: 8'7'de tesiri bulunmayan ayak:") & miss & vbLf
                 If Len(two) > 0 Then out = out & U("  Uyar\u0131: iki 8'7 veri sayfas\u0131nda listelenen ayak (ilki al\u0131nd\u0131):") & two & vbLf
                 If Len(multi) > 0 Then out = out & U("  Not: birden \u00E7ok kolonlu ayak, her kolon taban\u0131 ayr\u0131 sat\u0131r (toplanmad\u0131):") & Replace(multi, "  ", " ") & vbLf
             End If
         End If
+NextGroup:
     Next k
     If nDs = 0 Then out = out & U("Grup veri sayfas\u0131 (" & DATA_PFX & "<ayaklar>) yok; \u00F6nce 'Temel grubu sayfalar\u0131' \u00E7al\u0131\u015Ft\u0131r\u0131lmal\u0131.") & vbLf
     If Not wasOpen Then ob.Close SaveChanges:=False
     Set ob = Nothing
     Application.Calculate
-    PullForces = U("Temel tesirleri: ") & fn & U(" (kay\u0131t ") & saved & "), " & idx.Count & U(" ayak 8'7 eleman listelerinde.") & vbLf & out
+    PullForces = U("Temel tesirleri: ") & fn & U(" (kay\u0131t ") & saved & "), " & idx.Count & U(" ayak 8'7 eleman listelerinde.") & vbLf & _
+        IIf(Len(notW) > 0, U("Uyar\u0131: tesiri yaz\u0131lmayan grup: ") & Mid$(notW, 3) & U(" (sayfas\u0131nda eski sat\u0131rlar duruyor)") & vbLf, "") & out
     Exit Function
 Bad:
     eNo = Err.Number: eTx = Err.Description
@@ -1883,6 +1903,40 @@ Bad:
     If Not ob Is Nothing And Not wasOpen Then ob.Close SaveChanges:=False
     On Error GoTo 0
     Err.Raise eNo, , eTx
+End Function
+
+' room for n rows in the base-force block tb of group k's data sheet: "" = there is room (the block and its name are made
+' longer when needed), else the reason and nothing is changed. The rows below the template's block belong to nothing: the
+' stability conversion beside it stays at STAB_ROWS rows, so a shallow group never gets more than its table can check.
+Private Function GrowBase(wb As Workbook, ds As Worksheet, ByVal k As Long, ByVal n As Long, ByRef tb As Range) As String
+    Dim ext As Range
+    If n > STAB_ROWS Then
+        If GroupHasShallow(wb, k) Then
+            GrowBase = n & U(" sat\u0131r; YUZEYSEL temelin stabilite tablosu en \u00E7ok ") & STAB_ROWS & U(" sat\u0131r okur, tesir yaz\u0131lmad\u0131. Grubu b\u00F6l\u00FCn.")
+            Exit Function
+        End If
+    End If
+    If n <= tb.Rows.Count Then Exit Function
+    Set ext = tb.Offset(tb.Rows.Count, 0).Resize(n - tb.Rows.Count)
+    If Application.WorksheetFunction.CountA(ext) > 0 Then
+        GrowBase = n & U(" sat\u0131r; ") & M_BASE & " " & tb.Rows.Count & U(" sat\u0131r al\u0131yor ve alt\u0131ndaki ") & ext.Address(False, False) & U(" alan\u0131 bo\u015F de\u011Fil, tesir yaz\u0131lmad\u0131.")
+        Exit Function
+    End If
+    SheetNameObj(ds, M_BASE).RefersTo = "='" & Replace(ds.Name, "'", "''") & "'!" & tb.Resize(n).Address
+    Set tb = SheetRangeOpt(ds, M_BASE)
+End Function
+
+' True when a pier of group k has a shallow foundation (pier table column Temel Tip)
+Private Function GroupHasShallow(wb As Workbook, ByVal k As Long) As Boolean
+    Dim t As Variant, g As Variant, i As Long
+    t = NameRange(wb, N_TABLE).Value
+    g = NameRange(wb, N_GROUP).Value
+    For i = 1 To UBound(g, 1)
+        If i > UBound(t, 1) Then Exit For
+        If Trim$(CellText(g(i, 1))) = CStr(k) Then
+            If NormType(t(i, COL_TYPE)) = TYPE_SHALLOW Then GroupHasShallow = True: Exit Function
+        End If
+    Next i
 End Function
 
 ' True for a second phase foundation workbook (T_DEPREM_DUZEYI = DD1)

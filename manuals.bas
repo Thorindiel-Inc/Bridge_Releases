@@ -8,8 +8,8 @@ Option Explicit
 ' ============================================================================
 
 Private Const SCRIPT_ID As String = "manuals"
-Private Const SCRIPT_VERSION As String = "2026-12-31a"
-Private Const SCRIPT_CHANGELOG As String = "2026-12-31a: new page MIDAS_ITME 2026-12-31b, pushover of one pier (chapter 9.6); MIDAS_TEMEL 2026-12-29a: each pile on its own vertical link. 2026-12-29a: MIDAS_OA_SEKIL 2026-12-29a: axial figure of a pier with one column shows the Min side of the envelope only. 2026-12-28a: MIDAS_KOPRU 2026-12-28b: combination IVME/FREN is an envelope on one track, braking + traction on two tracks. 2026-12-24a: MIDAS_KAZIK 2026-12-22a: the dead load shears and moments of the kinematic file go to M_KIN_OLU, an older file stops; MIDAS_KOPRU 2026-12-24a: version only. 2026-12-22b: EK2 page: sheet YAY_INPUT, the table of the linear springs (EK2_YAY 2026-12-22a), and the button that clears the nonlinear springs. 2026-12-22a: MIDAS_KOPRU 2026-12-22b: combined RTI runs of the live load list (full, small model, short) and how MIDAS_RTI 2026-12-22a reads them, page 3 drawn by the macro."
+Private Const SCRIPT_VERSION As String = "2026-12-31b"
+Private Const SCRIPT_CHANGELOG As String = "2026-12-31b: TEMEL_GRUP 2026-12-31a: Temel tesirleri takes groups with more than 8 piers. 2026-12-31a: new page MIDAS_ITME 2026-12-31b, pushover of one pier (chapter 9.6); MIDAS_TEMEL 2026-12-29a: each pile on its own vertical link. 2026-12-29a: MIDAS_OA_SEKIL 2026-12-29a: axial figure of a pier with one column shows the Min side of the envelope only. 2026-12-28a: MIDAS_KOPRU 2026-12-28b: combination IVME/FREN is an envelope on one track, braking + traction on two tracks. 2026-12-24a: MIDAS_KAZIK 2026-12-22a: the dead load shears and moments of the kinematic file go to M_KIN_OLU, an older file stops; MIDAS_KOPRU 2026-12-24a: version only. 2026-12-22b: EK2 page: sheet YAY_INPUT, the table of the linear springs (EK2_YAY 2026-12-22a), and the button that clears the nonlinear springs. 2026-12-22a: MIDAS_KOPRU 2026-12-22b: combined RTI runs of the live load list (full, small model, short) and how MIDAS_RTI 2026-12-22a reads them, page 3 drawn by the macro."
 
 Public Sub KILAVUZ_AC()
     Dim d As String
@@ -5056,7 +5056,7 @@ Private Function P11_1() As String
     s = s & "</nav>" & vbLf
     s = s & "<main>" & vbLf
     s = s & "<h1 id=""temel_grup-reference-manual"">TEMEL_GRUP - reference manual</h1>" & vbLf
-    s = s & "<p>Macro <code>scripts/global_toc/TEMEL_GRUP.bas</code>, version <strong>2026-12-21a</strong> (SCRIPT_ID <code>foundation-sheets</code>)." & vbLf
+    s = s & "<p>Macro <code>scripts/global_toc/TEMEL_GRUP.bas</code>, version <strong>2026-12-31a</strong> (SCRIPT_ID <code>foundation-sheets</code>)." & vbLf
     s = s & "It makes and keeps the sheets of the foundation report, one set per foundation group. You run it from the MAKROLAR window of" & vbLf
     s = s & "<code>global/8'8_GEN_XXXXX_ALT_T_1AS.xlsm</code>. The foundation model macro (<code>MIDAS_TEMEL</code>, see" & vbLf
     s = s & "<code>midas-temel-manual.html</code>), the pile-load reader (<code>MIDAS_KAZIK</code>, see <code>midas-kazik-manual.html</code>) and the" & vbLf
@@ -5096,7 +5096,7 @@ Private Function P11_1() As String
     s = s & "</tr>" & vbLf
     s = s & "<tr>" & vbLf
     s = s & "<td><strong>Temel tesirleri (8'7)</strong></td>" & vbLf
-    s = s & "<td>Opens the 8'7 pier workbook of the same folder read-only and writes the column-base forces of each group's piers into the group's data sheet; closes the file without saving. Asks for the file when the folder holds no single 8'7 file. In a second phase workbook (<code>T_DEPREM_DUZEYI</code> = DD1) it stops with a message: the 8'7 forces are of the first phase</td>" & vbLf
+    s = s & "<td>Opens the 8'7 pier workbook of the same folder read-only and writes the column-base forces of each group's piers into the group's data sheet; closes the file without saving. Asks for the file when the folder holds no single 8'7 file. In a second phase workbook (<code>T_DEPREM_DUZEYI</code> = DD1) it stops with a message: the 8'7 forces are of the first phase. A group with more than 8 piers (more than 352 rows) makes its force block longer. A shallow (YUZEYSEL) group with more than 352 rows is not written, because its stability table reads 352 rows. A group that cannot be written is named at the top of the message and the other groups are still filled</td>" & vbLf
     s = s & "</tr>" & vbLf
     s = s & "</tbody>" & vbLf
     s = s & "</table></div>" & vbLf
